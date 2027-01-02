@@ -48,7 +48,7 @@ async function all() {
   assert.deepEqual(made['one of each.ai'].report.texts, ['Hello going home', 'Welcome to To', '12 000 for you']);
   const hardly = made['hardly there.ai'].report;
   assert.deepEqual([hardly.texts.slice(0, 2), hardly.layers.map(({ name }) => name)], [['WATERMARK', 'Visible words'], ['Set wide apart']]);
-  assert.deepEqual([made['own letters.ai'].report.texts, made['own letters.ai'].report.pictures], [['AAA'], 1]);
+  assert.deepEqual([made['own letters.ai'].report.texts, made['own letters.ai'].report.pictures], [['AAA', 'ABA'], 1]);
   has('by steps.ai', /x="100" y="380">First</, /x="200" y="880">Second</);
   assert.deepEqual(made['ticker.ai'].report.texts, [Array.from({ length: 12 }, (_, i) => `Headline ${i + 1}`).join(' '), 'HOST', 'Anna Smith']);
   assert.deepEqual([made['cut upwards.ai'].report.texts, made['cut upwards.ai'].report.layers.map(({ name }) => name)], [['HOST'], ['UPWARDS GOING']]);

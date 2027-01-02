@@ -336,7 +336,7 @@ function written(now, glyphs) {
   const mirrored = upright[0] * upright[3] - upright[1] * upright[2] > 0;
   const rough = bad || !square || mirrored || Math.abs(long / tall - 1) > 0.02;
   const box = boxed(upright, [0, -0.3 * Math.abs(size), x, Math.abs(size)]);
-  const apart = Math.abs(now.words) > 0.08 * Math.abs(size) && letters.some((one) => one.text === ' ');
+  const apart = Math.abs(now.words) > 0.08 * Math.abs(size) && glyphs.some((one) => one.isSpace);
   return { apart, text: letters.map((one) => one.text).join(''), letters, rough, advance, x0, y0, x1, y1, turn, size: tall, font, box };
 }
 
@@ -350,11 +350,13 @@ const needed = (clips, body) => clips.filter((clip) => !(clip.rect && !clip.roun
 
 /** What two pieces have to share, so that they can be one text: one of them gives the look of all. */
 const look = ({ fill, stroke, fillAlpha, strokeAlpha, line, blend }) => JSON.stringify([fill, fillAlpha, stroke, stroke && [strokeAlpha, line], blend]);
+/** Without the sign of a part of a typeface: a browser spreads the letters of one over several. */
+const typeName = (font) => String(font.name ?? '').replace(/^[A-Z]{6}\+/, '');
 const keyOf = (clips) => JSON.stringify(clips.map(({ d, rule }) => [d, rule]));
 const cutAlike = (a, b) => keyOf(a.within) === keyOf(b.within) || keyOf(a.clips) === keyOf(b.clips);
 /** Of two in the same cut, what either of them needs of it. */
 const both = (a, b) => (keyOf(a.within) === keyOf(b.within) ? { clips: a.within.filter((clip, i) => a.clips.includes(clip) || b.clips.includes(b.within[i])) } : { within: a.clips });
-const alike = (a, b) => a.kind === 'text' && b?.kind === 'text' && a.font === b.font && Math.abs(a.size - b.size) < 0.01 * a.size && Math.abs(a.turn - b.turn) < 0.001 && look(a) === look(b) && cutAlike(a, b) && a.nest.length === b.nest.length && a.nest.every((one, i) => one === b.nest[i]);
+const alike = (a, b) => a.kind === 'text' && b?.kind === 'text' && (a.font === b.font || (typeName(a.font) && typeName(a.font) === typeName(b.font))) && Math.abs(a.size - b.size) < 0.01 * a.size && Math.abs(a.turn - b.turn) < 0.001 && look(a) === look(b) && cutAlike(a, b) && a.nest.length === b.nest.length && a.nest.every((one, i) => one === b.nest[i]);
 
 /** Pieces of one line, and lines of one text, as the person typed them. */
 function texts(all) {
@@ -577,7 +579,7 @@ export async function layersOf(lib, pdf, number, { paper }) {
   const inks = (one) => `fill="${one.fill ? inkOf(one.fill) : 'none'}"${one.fill ? few('fill-opacity', one.fillAlpha) : ''}${one.stroke ? ` stroke="${inkOf(one.stroke)}" stroke-width="${n2(one.line.width)}"${few('stroke-opacity', one.strokeAlpha)}${one.line.cap ? ` stroke-linecap="${['butt', 'round', 'square'][one.line.cap]}"` : ''}${one.line.join ? ` stroke-linejoin="${['miter', 'round', 'bevel'][one.line.join]}"` : one.line.miter !== 4 ? ` stroke-miterlimit="${n2(Math.max(1, one.line.miter))}"` : ''}${one.line.dash.some((v) => v > 0) ? ` stroke-dasharray="${one.line.dash.map(n2).join(' ')}"${one.line.offset ? ` stroke-dashoffset="${n2(one.line.offset)}"` : ''}` : ''}` : ''}`;
   const faces = [];
   const faceOf = (font) => {
-    const name = String(font.name ?? '').replace(/^[A-Z]{6}\+/, '');
+    const name = typeName(font);
     const at = faces.findIndex((one) => one.name === name);
     return at >= 0 ? at : faces.push({ name, bold: Boolean(font.bold || font.black), italic: Boolean(font.italic), missing: Boolean(font.missingFile), drawn: Boolean(font.isType3Font), texts: [] }) - 1;
   };

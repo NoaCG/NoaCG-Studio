@@ -83,11 +83,11 @@ BT /F1 40 Tf 1 0 0 1 200 300 Tm (12\\240000 for you) Tj ET`),
   'hardly there.ai': () => pdf(`/G1 gs 0 g ${text('WATERMARK', 200, 700)}/G0 gs BT /F1 60 Tf 1 0 0 1 1500 185 Tm (Visible words) Tj 1 0 0 rg ( tail) Tj ET BT /F1 40 Tf 30 Tw 1 0 0 1 200 400 Tm (Set wide apart) Tj ET`, {
     resources: '/ExtGState << /G1 << /ca 0.2 >> /G0 << /ca 1 >> >>',
   }),
-  // A typeface that the file draws by itself: one in the colour of the text, one in red.
-  'own letters.ai': () => pdf(`0 0 1 rg ${text('AAA', 200, 700, 60, 'F2')}${text('AAA', 200, 400, 60, 'F3')}`, {
-    resources: '/Font << /F2 20 0 R /F3 21 0 R >>',
+  // A typeface that the file draws by itself: one in the colour of the text, one in red, and one whose letters lie in two parts.
+  'own letters.ai': () => pdf(`0 0 1 rg ${text('AAA', 200, 700, 60, 'F2')}${text('AAA', 200, 400, 60, 'F3')}BT 1 0 0 1 200 200 Tm /F4 60 Tf (A) Tj /F5 60 Tf (B) Tj /F4 60 Tf (A) Tj ET`, {
+    resources: '/Font << /F2 20 0 R /F3 21 0 R /F4 24 0 R /F5 25 0 R >>',
     more: {
-      ...Object.fromEntries([[20, 22], [21, 23]].map(([font, letter]) => [font, `<< /Type /Font /Subtype /Type3 /Name /Drawn /FontDescriptor << /Type /FontDescriptor /FontName /Drawn /Flags 4 >> /FontBBox [0 0 700 700] /FontMatrix [0.001 0 0 0.001 0 0] /FirstChar 65 /LastChar 65 /Widths [800] /Encoding << /Type /Encoding /Differences [65 /A] >> /CharProcs << /A ${letter} 0 R >> /Resources << >> >>`])),
+      ...Object.fromEntries([[20, 22], [21, 23], [24, 22, 'A', 'Spread'], [25, 22, 'B', 'Spread']].map(([font, letter, sign = 'A', name = 'Drawn']) => [font, `<< /Type /Font /Subtype /Type3 /Name /${name} /FontDescriptor << /Type /FontDescriptor /FontName /${name} /Flags 4 >> /FontBBox [0 0 700 700] /FontMatrix [0.001 0 0 0.001 0 0] /FirstChar ${sign.charCodeAt(0)} /LastChar ${sign.charCodeAt(0)} /Widths [800] /Encoding << /Type /Encoding /Differences [${sign.charCodeAt(0)} /${sign}] >> /CharProcs << /${sign} ${letter} 0 R >> /Resources << >> >>`])),
       22: stream('', '800 0 0 0 700 700 d1 0 0 700 700 re f'), 23: stream('', '800 0 d0 1 0 0 rg 0 0 700 700 re f'),
     },
   }),
