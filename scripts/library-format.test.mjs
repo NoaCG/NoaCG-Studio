@@ -62,7 +62,7 @@ function transaction() {
       if (faults.refuse || faults.refusePut?.(key, value)) throw Object.assign(new Error('No room'), { name: 'QuotaExceededError' });
       // Chromium's limit for one value. The put ends the transaction there and then and tells no request, or
       // (`late`) fails as a request does, whose error event comes before `tx.error` is there. Both were seen.
-      if (typeof value === 'string' && value.length > 1e6 && value.length * (/[\u0100-\uffff]/.test(value) ? 2 : 1) > 133_169_152 - 40) {
+      if (typeof value === 'string' && value.length * 2 > LIMIT && value.length * (/[\u0100-\uffff]/.test(value) ? 2 : 1) > LIMIT - 40) {
         const why = Object.assign(new Error('The serialized keys and/or value are too large'), { name: 'UnknownError' });
         if (faults.late) return ask(() => { throw why; });
         tx.error = why;
@@ -156,13 +156,16 @@ Object.defineProperty(globalThis, 'navigator', {
 const folder = mkdtempSync(join(tmpdir(), 'library-format-'));
 process.on('exit', () => rmSync(folder, { recursive: true, force: true }));
 const model = fileURLToPath(new URL('../src/model/', import.meta.url));
+/** Chromium's limit for one stored value a hundred times smaller, in the code too: a tab here is never let go,
+ *  and at the real size they fill the memory. Real sizes are in scripts/list-limit.test.mjs and e2e/library-full.spec.ts. */
+const LIMIT = 1_331_692;
 async function bundled(name, more = '') {
   const input = join(folder, name);
   writeFileSync(input, `export * from ${JSON.stringify(join(model, 'durableStore.ts'))};\nexport * from ${JSON.stringify(join(model, 'heldRecords.ts'))};\nexport { onReserveCopy } from ${JSON.stringify(join(model, 'accountScope.ts'))};\n${more}`);
   const bundle = await rolldown({ input, platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
   const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
   await bundle.close();
-  return output[0].code;
+  return output[0].code.replace(/\b133_?169_?152\b/, String(LIMIT));
 }
 const code = await bundled('entry.ts');
 /** The same with the functions that save a set of graphics as a production. */
@@ -1751,8 +1754,8 @@ test('a database that has its library leaves the notes of both copies alone', as
 // ── One stored text has a limit in Chromium (#5493) ───────────────────────────
 const FULL = /^This browser can't hold more productions\. This change was not saved, everything before it was\./;
 const PLAIN = 'Your work could not be saved to browser storage.';
-const much = (letter) => letter.repeat(35e6);
-/** `name` on a record, whichever path saves it. Twice 35 million characters is too much once one is a dash. */
+const much = (letter) => letter.repeat(35e4);
+/** `name` on a record, whichever path saves it. Twice 350,000 characters is too much once one is a dash. */
 const grow = (t, id, name) => t.edit(id, to(name));
 
 for (const [late, how] of [[false, ''], [true, ', told a moment later']]) {
@@ -1765,7 +1768,7 @@ for (const [late, how] of [[false, ''], [true, ', told a moment later']]) {
     assert.match(await a.store.commitDurableWrites(), FULL);
     await settled(a);
     assert.equal(a.shows().y, 'Y');
-    assert.equal((await stored()).x.length, 35e6 + 1);
+    assert.equal((await stored()).x.length, 35e4 + 1);
     a.edit('y', to('Y2'));
     assert.equal(await a.store.commitDurableWrites(), null, 'a small edit still fits');
     a.store.durable.setItem(SHOWS, a.store.writeHeld(SHOWS, a.list().filter((r) => r.id !== 'x')));
@@ -1782,7 +1785,7 @@ for (const [late, how] of [[false, ''], [true, ', told a moment later']]) {
     await settled(a);
     grow(b, 'y', much('B'));
     assert.match(await b.store.commitDurableWrites(), FULL);
-    assert.equal((await stored()).x.length, 35e6 + 1);
+    assert.equal((await stored()).x.length, 35e4 + 1);
     // The same for a press, which is made again on what the other tab stored (#5479). Its own refusal keeps its words.
     const again = (onto) => b.store.durable.setItem(SHOWS, b.store.writeHeld(SHOWS, b.list().map((r) => (r.id === 'y' ? { ...r, name: 'Y2' } : r))), undefined, onto);
     await settled(b);
@@ -1795,7 +1798,7 @@ for (const [late, how] of [[false, ''], [true, ', told a moment later']]) {
     await settled(a);
     again(() => ({ refused: 'Gone.' }));
     assert.equal(await b.store.commitDurableWrites(), 'Gone.');
-    assert.equal((await stored()).x.length, 35e6 + 1);
+    assert.equal((await stored()).x.length, 35e4 + 1);
   });
 
   test(`a guarded edit, an undo and an edit of a list written back as text are refused in the same words${how}`, async () => {
@@ -1837,7 +1840,7 @@ test('by record the same list has room, and it is not made one text again', asyn
   grow(a, 'y', much('B'));
   assert.equal(await a.store.commitDurableWrites(), null);
   assert.equal(await a.store.moveLibrary('text'), 'failed');
-  assert.deepEqual(Object.values(await stored()).map((name) => name.length), [35e6 + 1, 35e6]);
+  assert.deepEqual(Object.values(await stored()).map((name) => name.length), [35e4 + 1, 35e4]);
 });
 
 test('a small text refused under the same name, or another document, keeps the plain words', async () => {
