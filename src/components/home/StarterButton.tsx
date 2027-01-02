@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { STARTER_TILES } from '../../model/basics';
-import { fetchStarter } from '../../packs/basicsFiles';
+import { fetchStarter, NO_GRAPHICS } from '../../packs/basicsFiles';
 
 /** The starter show in one press (docs/work-specs/basics/start-rules.md), on Home and in an empty rundown.
  *  `onReady` gets the graphics and answers with what went wrong, or null. It is called after the button is
@@ -23,7 +23,7 @@ export default function StarterButton({ testid, className, disabled = false, onR
     setError(null);
     setHere(0);
     const starter = await fetchStarter(setHere).catch(() => null);
-    const error = starter ? await onReady(starter) : 'Could not get the graphics. Check the connection and try again.';
+    const error = starter ? await onReady(starter) : NO_GRAPHICS;
     if (!shown.current) return;
     setError(error);
     setHere(null);

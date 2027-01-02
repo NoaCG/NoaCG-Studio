@@ -1,4 +1,5 @@
 import { deleteSavedVideoProject, type SavedVideoRecord } from '../../../model/videoProject';
+import NearlyFull from '../../save/NearlyFull';
 import { IconFilm, IconTrash } from '../../icons';
 
 /** The saved-video rows, shared by the dashboard's short list and the full Videos section. */
@@ -44,6 +45,7 @@ export default function VideosSection({
   return (
     <>
       <h2><IconFilm size={18} /> Videos <span className="muted">({videos.length})</span></h2>
+      <NearlyFull of="spx-gfx-video-saved" />
       {videos.length === 0 && (
         <p className="hint">Nothing yet. Create one with “Video or animation with AI” in the wizard.</p>
       )}

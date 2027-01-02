@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { startNewGraphic } from '../NewGraphicButton';
 import {
   addOgrafGraphic,
-  addBasicsCue, addStarterCues,
+  addBasics, newGraphicCueIntoRefusal,
   addPlayoutItems,
   type fillWantedFile,
   loadShows,
@@ -72,10 +72,10 @@ import { MAX_PICTURES } from '../../templates/picture';
 import { quizFields } from '../../control/quizSheet';
 import { sheetFields } from '../../control/cueSheet';
 import LibMenu from './LibMenu';
-import BasicsTiles from './BasicsTiles';
+import BasicsPicker from './BasicsPicker';
 import StarterButton from './StarterButton';
-import { basicsTemplate, fetchBasics, keepBasics } from '../../packs/basicsFiles';
-import type { BasicsTile } from '../../model/basics';
+import { basicsTemplate, fetchBasics, keepBasics, NO_GRAPHICS } from '../../packs/basicsFiles';
+import { basicsInPool, basicsWithCue, type BasicsTile } from '../../model/basics';
 import { SlotRemaining } from './ClipClock';
 import { OnAirFor } from './AirClock';
 import FolderRow from './FolderRow';
@@ -470,13 +470,16 @@ export default function CueRundown({
   const [addArmed, setAddArmed] = useState<string | null>(null);
   useEffect(() => setAddArmed(null), [addPick, show.id]);
   const [addOpen, setAddOpen] = useState(false);
-  /** The Basics tiles whose graphic a press waits for. */
-  const [basicsWaiting, setBasicsWaiting] = useState<readonly string[]>([]);
+  /** + Add shows the basic graphics in place of its entries. */
+  const [basicsOpen, setBasicsOpen] = useState(false);
+  const [basicsTicked, setBasicsTicked] = useState<ReadonlySet<string>>(new Set());
+  const [basicsBusy, setBasicsBusy] = useState(false);
   /** The show in front, for what comes back after it was closed; null once this is gone. */
   const openShow = useRef<string | null>(null);
   useEffect(() => {
     openShow.current = show.id;
-    setBasicsWaiting([]);
+    setBasicsTicked(new Set());
+    setBasicsBusy(false);
     return () => { openShow.current = null; };
   }, [show.id]);
   /** The cue or the folder that the next Take is for. */
@@ -930,25 +933,39 @@ export default function CueRundown({
     }, 'Add cue', 'Nothing was added', undoable);
     return saved ? made : null;
   };
-  /** A press on a Basics tile: a cue on the graphic the show has, or the graphic with its first cue. */
-  const addBasics = async (tile: BasicsTile) => {
+  /** Basic graphics in one write. The cursor goes to the first once they are stored, for only then is it known to be
+   *  there: another tab may have changed what was left to add. */
+  const addAll = async (picks: Parameters<typeof addBasics>[1], how: Parameters<typeof addBasics>[2], before: string | null) => {
+    const made = await add(() => addBasics(show.id, picks, how), () => null);
+    if (made?.cueId && openShow.current === show.id && nextTakeNow.current === before) selectCue(made.cueId);
+    return made;
+  };
+  /** The picked basic graphics, a cue on each, in one write (docs/work-specs/basics/picker-rules.md). */
+  const addPicked = async (tiles: readonly BasicsTile[], missing: boolean) => {
     const into = heldFolderId ?? undefined;
     const before = nextTake;
-    const made = await add(() => addBasicsCue(show.id, tile, basicsTemplate(tile.id), into), (r) => r.cueId, before);
-    if (!made?.needs) return;
-    setBasicsWaiting((ids) => [...ids, tile.id]);
-    setRundownNote(`Adding ${tile.name}…`);
-    const template = await fetchBasics(tile.id).catch(() => null);
-    // The show was closed meanwhile: nothing is written to it.
-    if (openShow.current !== show.id) return;
-    setBasicsWaiting((ids) => ids.filter((id) => id !== tile.id));
-    if (!template) { setRundownNote(`Could not get ${tile.name}. Check the connection and try again.`); return; }
-    await add(() => addBasicsCue(show.id, tile, template, into), (r) => r.cueId, before);
+    // A folder that takes none of them says so before the wait.
+    const refused = into === undefined ? null : newGraphicCueIntoRefusal(show.id, into, tiles[0].name);
+    if (refused) { setRundownNote(refused); return; }
+    const needed = tiles.filter((tile) => !basicsInPool(show.graphics, tile.id) && !basicsTemplate(tile.id));
+    if (needed.length) {
+      setBasicsBusy(true);
+      const count = (here: number) => { if (openShow.current === show.id) setRundownNote(`Adding ${tiles.length - needed.length + here} of ${tiles.length}…`); };
+      count(0);
+      const here = await fetchBasics(needed, count).catch(() => null);
+      // The show was closed meanwhile: nothing is written to it.
+      if (openShow.current !== show.id) return;
+      setBasicsBusy(false);
+      setRundownNote(here ? null : NO_GRAPHICS);
+      if (!here) return;
+    }
+    const made = await addAll(tiles.map((tile) => ({ tile, template: basicsTemplate(tile.id), missing })), { into }, before);
+    if (made && openShow.current === show.id) setBasicsTicked(new Set());
   };
   /** The starter show into this empty rundown. What went wrong is said beside the rundown: the button is gone as soon
    *  as there are cues. */
-  const addStarter = async (starter: Parameters<typeof addStarterCues>[1]): Promise<string | null> => {
-    if (openShow.current === show.id) await add(() => addStarterCues(show.id, starter), (r) => r.cueId, null);
+  const addStarter = async (starter: Parameters<typeof addBasics>[1]): Promise<string | null> => {
+    if (openShow.current === show.id) await addAll(starter, { empty: true }, null);
     return null;
   };
   // One definition owns both entry points: terminology, help, availability and action.
@@ -1079,18 +1096,30 @@ export default function CueRundown({
           <button
             aria-haspopup="menu"
             aria-expanded={addOpen}
-            onClick={() => { setPickerOpen(false); setObsPickerOpen(false); setOgrafPickerOpen(false); setAddOpen((o) => !o); }}
+            onClick={() => { setPickerOpen(false); setObsPickerOpen(false); setOgrafPickerOpen(false); setBasicsOpen(false); setAddOpen((o) => !o); }}
             data-testid="rundown-add"
           >
             + Add
           </button>
-          <LibMenu open={addOpen} onClose={() => setAddOpen(false)} testid="rundown-add-menu" className="pd-rundown-add-menu">
-            <BasicsTiles disabled={!authoring} waiting={basicsWaiting} onPick={(tile) => pickAdd(() => void addBasics(tile))()} />
+          {/* Keyed, so the list is placed on the screen by its own size. */}
+          <LibMenu key={basicsOpen ? 'basics' : 'menu'} open={addOpen} onClose={() => setAddOpen(false)} testid="rundown-add-menu" className="pd-rundown-add-menu">
+            {basicsOpen ? (
+              <BasicsPicker
+                disabled={!authoring || basicsBusy}
+                ticked={basicsTicked}
+                inShow={basicsWithCue(show)}
+                onTick={(id) => setBasicsTicked((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; })}
+                onAdd={(tiles, missing) => pickAdd(() => void addPicked(tiles, missing))()}
+                onBack={() => setBasicsOpen(false)}
+              />
+            ) : (<>
+            <button role="menuitem" disabled={!authoring} data-testid="menu-basics" onClick={() => setBasicsOpen(true)}>Basic graphics…</button>
             <div role="separator" className="pd-setup-sep" />
             {addActions.map(action => <button key={action.id} role="menuitem" disabled={!authoring || action.disabled} title={action.help} data-testid={action.id === 'add-cue' ? action.id : `menu-${action.id}`} onClick={pickAdd(action.run)}>{action.label}</button>)}
             <div role="separator" className="pd-setup-sep" />
             {openCueBook && <button role="menuitem" disabled={!authoring || !cues.length} onClick={pickAdd(openCueBook)} data-testid="rundown-cue-book">Cues in a spreadsheet…</button>}
             <button role="menuitem" disabled={refreshing} onClick={pickAdd(() => void refreshRundown())} data-testid="rundown-refresh">{refreshing ? 'Refreshing…' : 'Refresh rundown'}</button>
+            </>)}
           </LibMenu>
           {(vmixOn ? vmixMediaReady : playoutConfigured(playoutSettings)) && <PlayoutItemPicker
             // Named media shortcuts start on their own tab each time they open.

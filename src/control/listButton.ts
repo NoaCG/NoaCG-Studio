@@ -34,6 +34,8 @@ export interface ListCue {
   aired: Values | null;
   /** The fields that another computer moved on air last, whose save is not here yet: nothing of them waits (#5463). */
   newer?: ReadonlySet<string>;
+  /** The fields that only counts moved on from what the cue holds (#5507). */
+  counted?: ReadonlySet<string>;
 }
 
 /** What this page last chose with one list: what each cue held, what it got, and what was on air then. */
@@ -214,8 +216,9 @@ function staged(r: Read, f: Fill, choice: Choice | undefined, same: SameRow | un
   // The name alone differs, no row has it and the one on air is a row's: put right by hand.
   const pair = JSON.stringify([airs, holds]);
   if (rowsWith(r.table, r.names!, holds).length > 0 || rowsWith(r.table, r.names!, airs).length === 0) return true;
-  if (differ.length === 1) same?.set(cue.id, pair);
-  return differ.length > 1 && same?.get(cue.id) !== pair;
+  const own = differ.filter((key) => !(cue.figures.has(key) && cue.counted?.has(key)));
+  if (own.length === 1) same?.set(cue.id, pair);
+  return own.length > 1 && same?.get(cue.id) !== pair;
 }
 
 /** The two names are two rows of the table, so a figure that differs is the other row's own. */
@@ -223,6 +226,46 @@ const twoRows = (r: Read, f: Fill): boolean => {
   const [holds, airs] = [nameIn(r, f, f.cue.values), nameIn(r, f, f.cue.aired ?? {})];
   return holds !== null && airs !== null && holds !== airs && rowsWith(r.table, r.names!, holds).length > 0 && rowsWith(r.table, r.names!, airs).length > 0;
 };
+
+/** The row that a cue holds and the one its graphic shows, or showed last, by one list, as a press would leave them
+ *  (L11). `airs`: null where it is the same row, or none. */
+export interface RowPress {
+  holds: RowNamed;
+  airs: RowNamed | null;
+  fields: string[];
+  /** Some of the row's fields would stay as another computer put them, and others would change. */
+  half: boolean;
+}
+export interface RowNamed { id: string; name: string }
+
+/** What a press makes of the row in a cue. `own`: what the cue would send by itself, `sends`: what goes, without the
+ *  fields that stay as they are, `airs`: what its graphic shows. Null where the cue's texts tell no single row. */
+export function rowPress(table: ShowDataset | undefined, cues: readonly ListCue[], side: string | undefined, cueId: string, own: Values, sends: Values, airs: Values): RowPress | null {
+  if (!table) return null;
+  const r = read(table, cues, side);
+  const f = r.fills.find(({ cue }) => cue.id === cueId);
+  if (!f) return null;
+  const texts = Object.entries(f.fill).filter(([key]) => !f.cue.figures.has(key) && f.cue.fields.find((d) => d.key === key)?.kind !== 'number');
+  const naming = texts.find(([, column]) => column === r.names);
+  /** The one row that has all the texts, or else the name, or else those of them that only one row has: another text
+   *  can have been put right by hand. */
+  const rowOf = (values: Values): RowNamed | null => {
+    if (texts.every(([key]) => cell(values, key).trim() === '')) return null;
+    const having = ([key, column]: [string, string]) => rowsWith(r.table, column, cell(values, key));
+    const whole = having(texts[0]).filter((row) => texts.every(([key, column]) => cell(row.values, column) === cell(values, key)));
+    const named = whole.length > 0 ? whole : naming ? having(naming) : [];
+    const rows = named.length > 0 ? named : [...new Set(texts.map(having).filter((found) => found.length === 1).flat())];
+    return rows.length === 1 ? { id: rows[0].id, name: nameOf(r.table, rows[0], r.names) } : null;
+  };
+  const [holds, shows] = [rowOf(own), rowOf(airs)];
+  if (!holds) return null;
+  const fields = Object.keys(f.fill).filter((key) => key in own);
+  if (!shows || shows.id === holds.id) return { holds, airs: null, fields, half: false };
+  // A figure left out of the send has a press without an answer, so nobody knows what it shows.
+  const unsure = (key: string) => !(key in sends);
+  const stays = (key: string) => unsure(key) || cell(sends, key) === cell(airs, key);
+  return { holds, airs: shows, fields, half: fields.some((key) => stays(key) && (unsure(key) || cell(own, key) !== cell(airs, key))) && fields.some((key) => !stays(key)) };
+}
 
 /** How many figures a question names. */
 const FIGURES_NAMED = 4;

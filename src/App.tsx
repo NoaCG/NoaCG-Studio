@@ -43,6 +43,7 @@ import { parseRoute, useRouter, type Route } from './app/router';
 import { loadedToDraw } from './app/drawHash';
 import { practised } from './model/practicePage';
 import { RouteTitle } from './app/pageTitle';
+import { fullList } from './model/listLimit';
 import { raiseStorageAlert } from './store/storageAlert';
 import AnalyticsConsentBanner from './components/AnalyticsConsentBanner';
 import StorageHealthNotice from './components/StorageHealthNotice';
@@ -347,7 +348,9 @@ export default function App() {
       raiseStorageAlert({
         action: 'Saving to this browser',
         error: detail?.message ?? 'Your work could not be saved to browser storage.',
-        outcome: `Your work is still open here.${ifRoomHelps(' Export it or free some room, then save again.')}`,
+        // A full list is back at its last good copy, and the words say what to do; so do the open graphics'.
+        outcome: fullList(detail?.message ?? '') === undefined
+          ? `Your work is still open here.${ifRoomHelps(' Export it or free some room, then save again.')}` : undefined,
         background: true,
       });
       // The topbar must not keep reading "Saved" for a write that did not land.

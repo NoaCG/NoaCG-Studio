@@ -398,7 +398,7 @@ async function judged(press: AgentPress, page: AgentPage, send: <T>(run: () => P
         const sample = page.sampleOf?.(cue) ?? null;
         const taken = await send(() => page.verbs.takeGraphic(cue, press.verb === 'take' ? 'Take' : 'Re-take', true));
         if (!taken) return said('refused', 'Its graphic is no longer in the production.');
-        return taken.ok ? said('ran', taken.unconfirmed ? taken.note : sample ? sampleAired(sample) : '') : said(taken.uncertain ? 'unknown' : taken.replaced ? 'refused' : 'failed', taken.note);
+        return taken.ok ? said('ran', taken.unconfirmed ? taken.note : sample ? sampleAired(sample) : '') : said(taken.uncertain ? 'unknown' : taken.replaced || taken.asks ? 'refused' : 'failed', taken.note);
       }
       case 'out': {
         const out = await send(() => page.verbs.outGraphic(graphic));

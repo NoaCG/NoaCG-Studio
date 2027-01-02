@@ -20,6 +20,12 @@ export const changedNote = (graphic: string) => `Nothing sent: the cue on ${grap
 export const correctionKeptNote = (graphic: string) => `${graphic}: another page just corrected this cue, so the correction was kept. To change it, edit the cue here.`;
 /** A press that replaced one whose save never reached this page. */
 export const correctionReplacedNote = (graphic: string) => `${graphic}: another page's correction was never saved to this page, so what is shown here was sent.`;
+/** A press that would put half of one row and half of another on air (#5473). `again`: what sends the cue's own. */
+export const halfRowNote = (cue: string, holds: string, airs: string, several: boolean, again: string) => `${cue}: ${airs} ${several ? 'are' : 'is'} on air and this cue has ${holds}. Nothing was sent. ${again} to put ${holds} on air.`;
+/** The same press again, where the cue holds another row by now. */
+export const rowChangedNote = (cue: string, holds: string, again: string) => `${cue}: this cue now has ${holds}. Nothing was sent. ${again} to send it.`;
+/** A Take that sent the cue's own row, where another computer had put another one on air. */
+export const ownRowNote = (cue: string, holds: string, airs: string) => `${cue}: ${holds} was sent, not ${airs} from another computer.`;
 /** A live press on a graphic with nothing on its layer. */
 export const offAirNote = (graphic: string) => `${graphic} is off air`;
 /** A figure counted off air, where more than one cue could be the one it is for. */

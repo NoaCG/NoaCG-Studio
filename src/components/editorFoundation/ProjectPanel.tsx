@@ -9,6 +9,7 @@ import { workspaceRefusal } from '../../model/project';
 import { activeEditorSession } from './documentAdapter';
 import { installProjectGraphics, retryProjectInstallation } from '../../control/projectInstallation';
 import type { AuthoringWorkspace } from '../../model/authoringDocument';
+import NearlyFull from '../save/NearlyFull';
 import BrandEditor from '../brand/BrandEditor';
 const ProjectStarter = lazy(() => import('./ProjectStarter'));
 
@@ -46,6 +47,7 @@ export default function ProjectPanel({ beforeAction = () => {} }: { beforeAction
   return <section className="ef-authoring-project" data-testid="authoring-project">
     <div className="ef-toolbar"><span className="ef-section-label">Graphics</span><button onClick={() => setNewProject(true)} disabled={locked}>New project</button></div>
     {refusal && <p role="alert">{refusal}</p>}
+    <NearlyFull of="spx-gfx-project" />
     {project && <>
       <select aria-label="Open project" value={project.id} disabled={locked} onChange={e => { setChosenProject(e.target.value); setSelected([]); }}>
         {w.projects.map(p => <option value={p.id} key={p.id}>{p.name}</option>)}
