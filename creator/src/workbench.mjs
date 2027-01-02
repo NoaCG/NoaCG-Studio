@@ -1545,8 +1545,9 @@ export class Workbench {
       const like = message.like && open.stage.graphics.find(({ name }) => name === message.like) ? message.like : undefined;
       if (message.like && !like) open.notice = 'The graphic whose look this one should take over is gone. It gets a new look.';
       const before = new Set(open.stage.graphics.map(({ name }) => name));
+      const look = await this.#lookOf(open, { fresh, like, versions });
       const back = this.#aside(open);
-      const went = await talk.send(agent, text, { id: message.id, kept, again, like, base, look: await this.#lookOf(open, { fresh, like, versions }), points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions, picks) }), fresh, on, style: project.style, unchecked: [...open.owed], model: () => this.#modelToSend(open, agent, picks), level: this.#levelToSend(open, agent, picks), auto: this.#autoOf(open), material, halted: open.halted }).finally(back);
+      const went = await talk.send(agent, text, { id: message.id, kept, again, like, base, look, points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions, picks) }), fresh, on, style: project.style, unchecked: [...open.owed], model: () => this.#modelToSend(open, agent, picks), level: this.#levelToSend(open, agent, picks), auto: this.#autoOf(open), material, halted: open.halted }).finally(back);
       if (went === false) return void await this.#keep(open, message);
       if (await talk.keep()) await kept();
       // The first time the agent only now said which models it has.
