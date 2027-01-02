@@ -62,7 +62,7 @@ function transaction() {
       if (faults.refuse || faults.refusePut?.(key, value)) throw Object.assign(new Error('No room'), { name: 'QuotaExceededError' });
       // Chromium's limit for one value. The put ends the transaction there and then and tells no request, or
       // (`late`) fails as a request does, whose error event comes before `tx.error` is there. Both were seen.
-      if (typeof value === 'string' && value.length > 1e6 && value.length * (/[^\x00-\xff]/.test(value) ? 2 : 1) > 133_169_152 - 40) {
+      if (typeof value === 'string' && value.length > 1e6 && value.length * (/[\u0100-\uffff]/.test(value) ? 2 : 1) > 133_169_152 - 40) {
         const why = Object.assign(new Error('The serialized keys and/or value are too large'), { name: 'UnknownError' });
         if (faults.late) return ask(() => { throw why; });
         tx.error = why;

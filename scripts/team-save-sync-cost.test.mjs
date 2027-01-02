@@ -84,6 +84,7 @@ function page() {
     './auth': { getSignedInUserId: async () => 'owner', subscribeAuth: noop, consumeDeliberateSignOut: () => true },
     './accountLibrary': { followLibraryChangesInOtherTabs: noop, bindLibraryToAccount: async () => 'ready' },
     // The real event readers; the library is an account's, so sync runs.
+    '../model/listLimit': { syncFullWords: () => null },
     '../model/durableStore': {
       libraryInUse: () => 'owner', canAuthorAccount: () => true, commitDurableWrites: async () => null, closingTaken: async () => {},
       markOwnWritesSynced: noop, setAccountAuthoringEnabled: noop,

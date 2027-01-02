@@ -10,7 +10,7 @@ const NEARLY = 0.8;
 /** A text as the browser stores it: two bytes a character once one is outside Latin-1. */
 function bytesFrom(text: string, least: number): boolean {
   if (text.length >= least) return true;
-  return text.length * 2 >= least && /[^\x00-\xff]/.test(text);
+  return text.length * 2 >= least && /[\u0100-\uffff]/.test(text);
 }
 
 /** Was `text` refused for its size? Chromium's name for it, `UnknownError`, is its name for other faults too. */
