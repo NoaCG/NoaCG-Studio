@@ -30,7 +30,7 @@ function pieces(value: string, at: RegExp): { text: string; from: number }[] {
   const push = (to: number) => {
     const raw = value.slice(from, to);
     const text = raw.trim();
-    if (text || at.source === ',') out.push({ text, from: from + (raw.length - raw.trimStart().length) });
+    if (text || !at.source.includes('s')) out.push({ text, from: from + (raw.length - raw.trimStart().length) });
   };
   for (let i = 0; i < value.length; i++) {
     const c = value[i];
@@ -45,15 +45,40 @@ function pieces(value: string, at: RegExp): { text: string; from: number }[] {
   return out;
 }
 
-const NUM = '[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?';
-const LENGTH = new RegExp(`^(?:[+-]?0(?:\\.0+)?|${NUM}(?:px|em|rem|%|vw|vh|vmin|vmax|pt|pc|cm|mm|in|ch|ex)|calc\\([^()"']*\\))$`, 'i');
+const NUM = '[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:e[+-]?\\d+)?';
+const DIMENSION = `${NUM}(?:px|em|rem|%|vw|vh|vmin|vmax|pt|pc|cm|mm|in|ch|ex)`;
+const LENGTH = new RegExp(`^(?:[+-]?0(?:\\.0+)?|${DIMENSION}|calc\\(\\s*${DIMENSION}(?:\\s+[+-]\\s+${DIMENSION})*\\s*\\))$`, 'i');
 const ANGLE = new RegExp(`^${NUM}(?:deg|rad|turn|grad)$`, 'i');
 const STANDING = /^(?:transparent|currentcolor)$/i;
-const LINE_STYLE = /^(?:none|hidden|solid|dashed|dotted|double|groove|ridge|inset|outset|auto)$/i;
+const LINE_STYLE = /^(?:none|solid|dashed|dotted|double|groove|ridge|inset|outset)$/i;
 const PLAIN_URL = /^url\(\s*(?:"[^"]*"|'[^']*'|[^"'()\s]*)\s*\)$/i;
-const GRADIENT = /^(?:repeating-)?(?:linear|radial)-gradient\(([\s\S]*)\)$/i;
-const GRADIENT_SHAPE = /^(?:to|left|right|top|bottom|center|circle|ellipse|closest-side|closest-corner|farthest-side|farthest-corner|at)$/i;
-const BACKGROUND_WORD = /^(?:left|right|top|bottom|center|auto|cover|contain|repeat|no-repeat|repeat-x|repeat-y|space|round|scroll|fixed|local|border-box|padding-box|content-box|none)$/i;
+const GRADIENT = /^(?:repeating-)?(linear|radial)-gradient\(([\s\S]*)\)$/i;
+const SIDE = /^to (?:(?:left|right)(?: (?:top|bottom))?|(?:top|bottom)(?: (?:left|right))?)$/i;
+const ACROSS = /^(?:left|right)$/i;
+const DOWN = /^(?:top|bottom)$/i;
+
+/** A length that may not be negative: a size. */
+const isSize = (w: string) => LENGTH.test(w) && !/^-|calc/i.test(w);
+/** One or two words that place something; the longer forms aren't known here. */
+function isPosition(words: readonly string[]): boolean {
+  const any = (w: string) => /^center$/i.test(w) || LENGTH.test(w);
+  const [a, b] = words;
+  if (words.length === 1) return any(a) || ACROSS.test(a) || DOWN.test(a);
+  return words.length === 2 && (((any(a) || ACROSS.test(a)) && (any(b) || DOWN.test(b))) || (DOWN.test(a) && (/^center$/i.test(b) || ACROSS.test(b))) || (/^center$/i.test(a) && ACROSS.test(b)));
+}
+
+/** What may stand before a gradient's first color. */
+function isGradientLine(kind: string, words: readonly string[]): boolean {
+  if (kind === 'linear') return words.length === 1 ? ANGLE.test(words[0]) : SIDE.test(words.join(' '));
+  const at = words.findIndex((w) => /^at$/i.test(w));
+  const form = (at < 0 ? words : words.slice(0, at)).join(' ');
+  if (at >= 0 && !isPosition(words.slice(at + 1))) return false;
+  if (form === '') return at === 0;
+  if (/^(?:circle|ellipse)?(?:(?:^| )(?:closest|farthest)-(?:side|corner))?$/i.test(form)) return true;
+  const sizes = words.slice(/^(?:circle|ellipse)$/i.test(words[0]) ? 1 : 0, at < 0 ? undefined : at);
+  if (!sizes.every(isSize)) return false;
+  return sizes.length === 2 ? !/^circle/i.test(form) : sizes.length === 1 && !/^ellipse|%/i.test(form);
+}
 
 /** Where a value's colors stand, `[from, to]` in order, or null when any part of it isn't known. */
 type Spans = [number, number][];
@@ -62,7 +87,7 @@ const isLiteral = (text: string) => readColour(text) !== null;
 const spanOf = (p: { text: string; from: number }, base = 0): [number, number] => [base + p.from, base + p.from + p.text.length];
 
 function gradientSpans(value: string): Spans | null {
-  const inner = GRADIENT.exec(value)?.[1];
+  const [, kind, inner] = GRADIENT.exec(value) ?? [];
   if (inner === undefined) return null;
   const base = value.indexOf('(') + 1;
   const args = pieces(inner, /,/);
@@ -80,7 +105,7 @@ function gradientSpans(value: string): Spans | null {
       stops++;
       hinted = false;
     } else if (n === 0) {
-      if (!words.every((w) => GRADIENT_SHAPE.test(w.text) || LENGTH.test(w.text) || ANGLE.test(w.text))) return null;
+      if (!isGradientLine(kind.toLowerCase(), words.map((w) => w.text))) return null;
     } else {
       if (hinted || n === args.length - 1 || words.length !== 1 || !LENGTH.test(head.text)) return null;
       hinted = true;
@@ -92,26 +117,72 @@ function gradientSpans(value: string): Spans | null {
 /** An image of a background: its colors, or null. */
 const imageSpans = (text: string): Spans | null => (PLAIN_URL.test(text) ? [] : gradientSpans(text));
 
+const BOX = /^(?:border|padding|content)-box$/i;
+const REPEAT = /^(?:(?:repeat|no-repeat|space|round)(?: (?:repeat|no-repeat|space|round))?|repeat-[xy])$/i;
+
+/** One layer of a background. Every part at most once, and the size only behind a slash behind the place. */
+function layerSpans(layer: string, last: boolean): Spans | null {
+  const halves = pieces(layer, /\//);
+  if (halves.length > 2 || halves.some((h) => h.text === '')) return null;
+  const out: Spans = [];
+  const groups = { place: [] as string[], repeat: [] as string[] };
+  const seen = { image: 0, colour: 0, attachment: 0, box: 0 };
+  let before = '';
+  for (const [half, { text, from }] of halves.entries()) {
+    const words = pieces(text, /\s/);
+    if (half === 1) {
+      // The size: a word, or one or two lengths.
+      if (before !== 'place') return null;
+      if (/^(?:cover|contain)$/i.test(words[0].text)) words.shift();
+      else {
+        let n = 0;
+        while (n < 2 && words.length > 0 && (/^auto$/i.test(words[0].text) || isSize(words[0].text))) {
+          words.shift();
+          n++;
+        }
+        if (n === 0) return null;
+      }
+      before = 'size';
+    }
+    for (const w of words) {
+      let now: string;
+      if (isLiteral(w.text) || STANDING.test(w.text)) {
+        now = 'colour';
+        if (!last || ++seen.colour > 1) return null;
+        if (isLiteral(w.text)) out.push(spanOf(w, from));
+      } else if (/^none$/i.test(w.text) || (w.text.includes('(') && !LENGTH.test(w.text))) {
+        now = 'image';
+        const found = /^none$/i.test(w.text) ? [] : imageSpans(w.text);
+        if (!found || ++seen.image > 1) return null;
+        out.push(...found.map(([a, b]): [number, number] => [a + from + w.from, b + from + w.from]));
+      } else if (/^(?:scroll|fixed|local)$/i.test(w.text)) {
+        now = 'attachment';
+        if (++seen.attachment > 1) return null;
+      } else if (BOX.test(w.text)) {
+        now = 'box';
+        if (++seen.box > 2) return null;
+      } else {
+        now = /repeat|^(?:space|round)$/i.test(w.text) ? 'repeat' : 'place';
+        const group = groups[now as 'repeat' | 'place'];
+        // Its words stand together.
+        if (group.length > 0 && before !== now) return null;
+        group.push(w.text);
+      }
+      before = now;
+    }
+  }
+  if (groups.place.length > 0 && !isPosition(groups.place)) return null;
+  if (groups.repeat.length > 0 && !REPEAT.test(groups.repeat.join(' '))) return null;
+  return out;
+}
+
 function backgroundSpans(value: string, imagesOnly: boolean): Spans | null {
   const out: Spans = [];
   const layers = pieces(value, /,/);
-  for (const [n, layer] of layers.entries()) {
-    const words = pieces(layer.text, /[\s/]/);
-    if (words.length === 0) return null;
-    let images = 0;
-    let colours = 0;
-    for (const w of words) {
-      if (/\(/.test(w.text) && !LENGTH.test(w.text) && !isLiteral(w.text)) {
-        const found = imageSpans(w.text);
-        if (!found || ++images > 1) return null;
-        out.push(...found.map(([a, b]): [number, number] => [a + layer.from + w.from, b + layer.from + w.from]));
-      } else if (imagesOnly) {
-        if (!/^none$/i.test(w.text) || words.length > 1) return null;
-      } else if (isLiteral(w.text) || STANDING.test(w.text)) {
-        if (n !== layers.length - 1 || ++colours > 1) return null;
-        if (isLiteral(w.text)) out.push(spanOf(w, layer.from));
-      } else if (!BACKGROUND_WORD.test(w.text) && !LENGTH.test(w.text)) return null;
-    }
+  for (const [n, { text, from }] of layers.entries()) {
+    const spans = text === '' ? null : imagesOnly ? (/^none$/i.test(text) ? [] : imageSpans(text)) : layerSpans(text, n === layers.length - 1);
+    if (!spans) return null;
+    out.push(...spans.map(([a, b]): [number, number] => [a + from, b + from]));
   }
   return out;
 }
@@ -129,7 +200,7 @@ function spansIn(prop: string, value: string): Spans | null {
     if (words.length > 4 || !words.every((w) => isLiteral(w.text) || STANDING.test(w.text))) return null;
     return words.filter((w) => isLiteral(w.text)).map((w) => spanOf(w));
   }
-  const kinds = words.map((w) => (isLiteral(w.text) ? 'colour' : LINE_STYLE.test(w.text) ? 'style' : /^(?:thin|medium|thick)$/i.test(w.text) || (LENGTH.test(w.text) && !/%|^-/.test(w.text)) ? 'width' : 'unknown'));
+  const kinds = words.map((w) => (isLiteral(w.text) ? 'colour' : LINE_STYLE.test(w.text) || (prop === 'outline' ? /^auto$/i : /^hidden$/i).test(w.text) ? 'style' : /^(?:thin|medium|thick)$/i.test(w.text) || (LENGTH.test(w.text) && !/%|^-/.test(w.text)) ? 'width' : 'unknown'));
   if (kinds.includes('unknown') || new Set(kinds).size !== kinds.length) return null;
   return words.filter((_, i) => kinds[i] === 'colour').map((w) => spanOf(w));
 }
@@ -190,9 +261,13 @@ const uncommented = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '');
 interface RuleRefs {
   selector: string;
   refs: string[];
+  /** It gives a color that what stands inside takes over. */
+  hands: boolean;
 }
 
 const URL_ID = /url\(\s*["']?#([^"')\s]+)["']?\s*\)/gi;
+/** A named color in a property that is inherited, `fill=`, `fill:` and the like. */
+const HANDS = /(?:^|[\s;{"'/])(fill|stroke|color)\s*[:=]\s*["']?\s*var\(--(?:paint|ink)-/i;
 const refsIn = (text: string) => [...text.matchAll(URL_ID)].map((m) => m[1]);
 
 function declarations(body: string, found: Found): string {
@@ -201,8 +276,11 @@ function declarations(body: string, found: Found): string {
   let depth = 0;
   const one = (to: number) => {
     const text = body.slice(from, to);
-    const m = /^((?:\s|\/\*[\s\S]*?\*\/)*([a-zA-Z-]+)\s*:)([\s\S]*)$/.exec(text);
-    out += m && !m[2].startsWith('--') && !m[3].includes('/*') ? m[1] + paintValue(m[2].toLowerCase(), m[3], found) : text;
+    let head = 0;
+    while (/\s/.test(text[head] ?? '') || text.startsWith('/*', head)) head = text[head] === '/' ? skip(text, head) : head + 1;
+    const m = /^([a-zA-Z-]+)\s*:/.exec(text.slice(head));
+    const value = m ? text.slice(head + m[0].length) : '';
+    out += m && !m[1].startsWith('--') && !value.includes('/*') ? text.slice(0, head) + m[0] + paintValue(m[1].toLowerCase(), value, found) : text;
   };
   for (let i = 0; i < body.length; ) {
     const next = skip(body, i);
@@ -269,8 +347,8 @@ function sheet(css: string, found: Found, rules: RuleRefs[]): string {
       const selector = uncommented(head).trim();
       let inner = body;
       if (!selector.startsWith('@')) {
-        rules.push({ selector, refs: refsIn(body) });
         inner = declarations(body, found);
+        rules.push({ selector, refs: refsIn(body), hands: HANDS.test(inner) });
       } else if (HOLDS_RULES.test(selector)) inner = sheet(body, found, rules);
       out += `${head}{${inner}}`;
       from = end + 1;
@@ -278,6 +356,8 @@ function sheet(css: string, found: Found, rules: RuleRefs[]): string {
     }
     i++;
   }
+  // A rule written behind this would be read as part of it.
+  if (uncommented(css.slice(from)).trim()) throw new Unsure('cut off');
   return out + css.slice(from);
 }
 
@@ -295,6 +375,7 @@ interface Node {
   id: string;
   classes: string[];
   refs: string[];
+  hands: boolean;
 }
 
 /** A `style` attribute's text. An entity may be a quote or a semicolon, so one leaves it alone. */
@@ -337,7 +418,7 @@ function markup(html: string, found: Found, rules: RuleRefs[], scripts: string[]
       if (up) parent = up.parent;
       continue;
     }
-    const node: Node = { name, at: out.length + tag[0].length, parent, id: '', classes: [], refs: refsIn(rest) };
+    const node: Node = { name, at: out.length + tag[0].length, parent, id: '', classes: [], refs: refsIn(rest), hands: false };
     nodes.push(node);
     const inSvg = svg > 0 || name === 'svg';
     const attributes = rest.replace(ATTRIBUTE, (whole: string, key: string, eq: string, raw: string) => {
@@ -347,10 +428,11 @@ function markup(html: string, found: Found, rules: RuleRefs[], scripts: string[]
       if (k === 'id') node.id = value;
       else if (k === 'class') node.classes = value.split(/\s+/).filter(Boolean);
       else if ((k === 'href' || k === 'xlink:href') && value.startsWith('#')) node.refs.push(value.slice(1));
-      const next = k === 'style' ? styleAttribute(value, found) : inSvg && PAINT_ATTRIBUTE.test(k) ? paintValue(k, value, found) : value;
-      // A named color holds spaces and a comma, so a value written without quotes gets them.
-      return next === value ? whole : `${key}${eq}${quote || '"'}${next}${quote || '"'}`;
+      // A named color holds spaces and a comma, which a value without quotes can't.
+      const next = !quote ? value : k === 'style' ? styleAttribute(value, found) : inSvg && PAINT_ATTRIBUTE.test(k) ? paintValue(k, value, found) : value;
+      return next === value ? whole : `${key}${eq}${quote}${next}${quote}`;
     });
+    node.hands = HANDS.test(attributes);
     out += tag[0] + attributes + '>';
     const closed = rest.trimEnd().endsWith('/');
     if (name === 'svg' && !closed) svg++;
@@ -360,7 +442,8 @@ function markup(html: string, found: Found, rules: RuleRefs[], scripts: string[]
       if (!stop) throw new Unsure('cut off');
       const text = html.slice(i, i + stop.index);
       if (name === 'script') scripts.push(text);
-      out += name === 'style' ? sheet(text, found, rules) : text;
+      const [, before, css, after] = /^(\s*<!\[CDATA\[)([\s\S]*)(\]\]>\s*)$/.exec(text) ?? ['', '', text, ''];
+      out += name === 'style' ? before + sheet(css, found, rules) + after : text;
       i += stop.index;
       parent = node;
     } else if (!closed && !VOID.test(name)) parent = node;
@@ -369,6 +452,10 @@ function markup(html: string, found: Found, rules: RuleRefs[], scripts: string[]
 }
 
 const KEEPS_ITS_COLOUR = /^(?:mask|clippath|filter)$/;
+/** Whether a rule may be about an element, by its name, a class or its id: more than it must, on purpose. */
+function mayMatch(selector: string, el: Node): boolean {
+  return [...el.classes.map((c) => `.${c}`), ...(el.id ? [`#${el.id}`] : [])].some((s) => selector.includes(s)) || selector.toLowerCase().includes(el.name) || selector.includes('*') || selector.includes(':');
+}
 const PAINT_SERVER = /^(?:lineargradient|radialgradient|pattern)$/;
 
 /** Mark every mask, clip and filter, and every gradient or pattern one of them uses. */
@@ -383,8 +470,7 @@ function markMasks(html: string, nodes: readonly Node[], rules: readonly RuleRef
       let up: Node | null = el;
       while (up && up !== top) up = up.parent;
       if (!up) continue;
-      const names = [...el.classes.map((c) => `.${c}`), ...(el.id ? [`#${el.id}`] : [])];
-      const byRule = withRefs.filter((r) => names.some((s) => r.selector.includes(s)) || r.selector.toLowerCase().includes(el.name) || r.selector.includes('*'));
+      const byRule = withRefs.filter((r) => mayMatch(r.selector, el));
       for (const id of [...el.refs, ...byRule.flatMap((r) => r.refs)]) {
         for (const target of nodes) {
           if (target.id !== id || reached.has(target)) continue;
@@ -394,10 +480,18 @@ function markMasks(html: string, nodes: readonly Node[], rules: readonly RuleRef
       }
     }
   }
+  const hands = new Map<Node, boolean>();
+  const handsDown = (n: Node | null): boolean => {
+    if (!n) return false;
+    if (!hands.has(n)) hands.set(n, n.hands || rules.some((r) => r.hands && mayMatch(r.selector, n)) || handsDown(n.parent));
+    return hands.get(n)!;
+  };
   let out = '';
   let at = 0;
   for (const n of nodes) {
     if (!reached.has(n) || !(KEEPS_ITS_COLOUR.test(n.name) || PAINT_SERVER.test(n.name))) continue;
+    // It takes over the color of what it stands in, which no rule on it can set back to the one written.
+    if (handsDown(n.parent)) throw new Unsure('a mask in a color');
     out += `${html.slice(at, n.at)} ${AS_DRAWN}`;
     at = n.at;
   }
@@ -415,6 +509,9 @@ const SCRIPT_READS = [
   /\b(?:get|set|remove)Attribute(?:NS)?\((?:[^()]*,)?\s*["'](?:fill|stroke|stop-color|color)["']/i,
   /\.style\.(?:fill|stroke|stopColor|color|background(?:Color|Image)?|border\w*Color)\b/,
   /\.style\.(?:get|set|remove)Property(?:Value)?\(\s*["'](?:fill|stroke|stop-color|color|background(?:-color|-image)?)["']/,
+  /\bgetAttribute(?:Node)?(?:NS)?\((?!\s*["'][^"']*["']\s*\))|\bgetAttribute\(\s*["']style["']\s*\)/i,
+  /\.(?:cssText|outerHTML)\b(?!\s*=[^=])|\.attributes\b|\.style\s*\[|\.innerHTML\s*\.\s*(?:replace|match|indexOf|includes|split|search)\b/,
+  /\battr["']?\s*:\s*\{[^{}]*\b(?:fill|stroke|stop-color|color|style)["']?\s*:/,
   /["']?\b(?:fill|stroke|stopColor|backgroundColor|color)\b["']?\s*:\s*(?:["'[{]|gsap\b|function\b)/,
 ];
 
@@ -437,7 +534,48 @@ const RUNTIME_LINES: readonly string[] = [
   "g.setAttribute('stroke', 'none');",
   "plate.setAttribute('fill', '#ffffff');",
   "modules.setAttribute('fill', '#000000');",
+  // These read a transform, a size, a place or a style of their own writing, never a color out of one.
+  "el.getAttribute('style');",
+  'var was = svgFitPose[line.id].getAttribute(names[n]);',
+  'return el.getAttribute(svgGrowAxis(rule, el).attr) != null;',
+  'if (ax.sign !== dir) base[ax.origin] = el.getAttribute(ax.origin);',
+  "if (!element.style || element.style[css] !== '' || (css === 'transform' && element.getAttribute && element.getAttribute('transform'))) return;",
+  "if (!element.style || element.style[css] !== '') return;",
+  'base[ax.attr] = el.getAttribute(ax.attr);',
+  'var v = el.hasAttribute(name) ? parseFloat(el.getAttribute(name)) : NaN;',
+  "var style = el.hasAttribute('transform') ? null : el.getAttribute('style');",
+  'var raw = el.getAttribute(name);',
+  'var own = element.__noacgInline, now = own && element.style.cssText;',
+  'var num = function (name) { var v = parseFloat(shape.getAttribute(name)); return isNaN(v) ? 0 : v; };',
+  'var before = noacgInlineNoted.map(function (element) { return element.style.cssText; });',
+  "var base = mode === 'grow' ? svgGrowBase(rule, node, dir) : node.getAttribute('transform');",
+  "var base = mode === 'grow' ? node.getAttribute(svgGrowBaseAttr(rule, node)) : node.getAttribute('transform');",
+  "var base = mode === 'grow' ? node.getAttribute(svgGrowAttr(rule)) : node.getAttribute('transform');",
+  'try { return shape[name].baseVal.value; } catch (e) { var v = parseFloat(shape.getAttribute(name)); return isNaN(v) ? 0 : v; }',
+  'svgGrowElBy(rule, f.el, f.el.getAttribute(svgGrowBaseAttr(rule, f.el)), step);',
+  'svgGrowElBy(rule, el, el.getAttribute(svgGrowBaseAttr(rule, el)), grant / svgUserScale(el));',
+  'return function (el) { var v = parseFloat(el.style[prop]); return isNaN(v) ? null : v; };',
+  "note.cssText = all[i].getAttribute('style');",
+  'memory[token] = { attr: attr, drawn: el.getAttribute(attr), box: box, state: { share: 1 }, squeezed: false };',
+  "is.kept[name] = el.getAttribute('data-stage-' + name);",
+  'if (rest.drawn === null) rest.drawn = parseFloat(el.getAttribute(attr)) || 0;',
+  "if (rest.drawn === null) rest.drawn = el.getAttribute(attr) || '0';",
+  'if (element.style.cssText === before[i]) return;',
+  'if (el.hasAttribute(name)) first.setAttribute(name, el.getAttribute(name));',
+  'for (var side in across) rows[r].style[side] = across[side];',
+  'for (var key in rowsFitted[i].was) rowsFitted[i].el.style[key] = rowsFitted[i].was[key];',
+  'for (var key in pins) was[key] = el.style[key];',
+  'for (key in pins) el.style[key] = pins[key];',
+  "else part.el.style[part.kind] = value + '%';",
+  'el.noacgGaugeShape = { attr: attr, drawn: el.getAttribute(attr), box: drawn, state: { share: 1 }, squeezed: false };',
+  'el.noacgGaugeShape = { attr: attr, drawn: el.getAttribute(attr), box: box, state: { share: 1 }, squeezed: false };',
+  'all[i].__noacgInline = note.cssText;',
+  "['fontSize', 'maxWidth', 'height', 'whiteSpace', 'overflowWrap', 'textAlign', 'display'].forEach(function (set) { lines[l].style[set] = ''; });",
+  'STAGE_PINS.forEach(function (name) { is.set[name] = el.style[name]; });',
+  "STAGE_PINS.forEach(function (name) { el.style[name] = is ? is.set[name] : ''; });",
+  'var src = el.getAttribute(attr);',
 ];
+const RUNTIME = new Set(RUNTIME_LINES);
 
 /** Why a graphic's colors stay as written, or null when they can be named. */
 export type PaintsHeld = 'not a drawing' | 'remembers a color' | 'looks at a color' | 'unsure' | 'no colors';
@@ -460,8 +598,7 @@ function remembersColour(js: string): boolean {
 }
 
 function looksAtColour(js: string): boolean {
-  let own = js;
-  for (const line of RUNTIME_LINES) own = own.split(line).join('');
+  const own = js.split('\n').filter((line) => !RUNTIME.has(line.trim())).join('\n');
   return SCRIPT_READS.some((re) => re.test(own));
 }
 
@@ -477,7 +614,7 @@ function paint(t: { html: string; css: string; js: string }): Painted {
   let css: string;
   try {
     css = sheet(t.css, found, rules);
-    html = markup(t.html, found, rules, scripts, nodes);
+    html = markMasks(markup(t.html, found, rules, scripts, nodes), nodes, rules);
   } catch (e) {
     if (e instanceof Unsure) return as('unsure');
     throw e;
@@ -485,7 +622,6 @@ function paint(t: { html: string; css: string; js: string }): Painted {
   if (found.size === 0) return as('no colors');
   if (rules.some((r) => SELECTS_BY_COLOUR.test(r.selector)) || [t.js, ...scripts].some(looksAtColour)) return as('looks at a color');
   const names = [...found];
-  html = markMasks(html, nodes, rules);
   const text = names.map((n) => `--paint-${n}: var(--ink-${n});`).join(' ');
   const drawn = html.includes(AS_DRAWN) ? `${DRAWN_RULE} { ${names.map((n) => `--paint-${n}: initial; --ink-${n}: initial;`).join(' ')} }\n` : '';
   return { html, css: `${css}\n${PAINTS_NOTE}\n${TEXT_RULE} { ${text} }\n${drawn}`, held: null };

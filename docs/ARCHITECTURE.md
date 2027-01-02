@@ -77,6 +77,7 @@ here and not in §6 are wrong - fix the code, not the table.
 - `validation` -> blocks, templates, preview
 - `preview`, `editor`, `format`, `backend`, `landing` -> (kernel only)
 - `preview/composeDocument.ts` -> `blocks/animMigration.ts` only: compose the same supported legacy Out runtime upgrade as save/export on a transient copy, preserving read-only source and runtime parity.
+- `preview/composeDocument.ts` -> `blocks/paints.ts` only: name an imported drawing's colors on a transient copy, the same rewrite a production export ships.
 - `store` -> blocks, validation, templates (`defaultTemplate` only - the store's initial document,
   when no project is saved, is the first catalog variant)
 - `ai` -> templates, blocks, validation, video, backend (`getAccessToken` only - proxy metering)

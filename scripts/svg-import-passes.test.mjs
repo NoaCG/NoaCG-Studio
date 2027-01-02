@@ -1,7 +1,7 @@
 // gate: factory
 // needs: browser
 // guards: src/assets/svgImport.ts, src/templates/importedDesign/**, src/templates/behaviours/**, src/components/wizard/import/**, src/components/wizard/CreationWizard.tsx, public/fonts/**, src/preview/composeDocument.ts, src/model/fonts.ts, src/validation/**, e2e/fixtures/svg-corpus/**, scripts/fixtures/svg-corpus-passes.json, scripts/ladder-values.mjs
-// guards: src/templates/shared/**, src/assets/graphicSoundRuntime.ts
+// guards: src/templates/shared/**, src/assets/graphicSoundRuntime.ts, src/blocks/paints.ts, src/model/paintNames.ts
 //
 // EVERY CORPUS FILE THROUGH EVERY PASS OF THE SVG IMPORT, IN ONE BLANK PAGE, AGAINST A RECORD.
 //
@@ -62,6 +62,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import './lib/tsResolve.mjs';
 import { withBundledPage } from './catalog-emit.mjs';
 import { installDrivenPage } from './driven-clock.mjs';
 import { LADDER_VALUES } from './ladder-values.mjs';
@@ -667,6 +668,22 @@ if (!LIBRARY) {
   test('the corpus is the files with a sidecar, and the record holds each of them', () => {
     assert.ok(corpus.length >= 49, `only ${corpus.length} corpus files`);
     assert.deepEqual(Object.keys(records), Object.keys(snapshot.files).sort(), 'a corpus file was added or removed: re-record');
+  });
+
+  test('the colors of every drawing get their names, and come off again to the same bytes (docs/work-specs/cue-colors/spec.md, R1, R7)', async () => {
+    const { namePaints, paintsHeld } = await import('../src/blocks/paints.ts');
+    const { unnamePaints } = await import('../src/model/paintNames.ts');
+    const held = {};
+    for (const [name, { template }] of Object.entries(raws)) {
+      if (!template) continue;
+      const why = paintsHeld(template);
+      if (why) (held[why] ??= []).push(name);
+      const once = namePaints(template);
+      assert.deepEqual([unnamePaints(once.html), unnamePaints(once.css)], [template.html, template.css], name);
+      assert.deepEqual([namePaints({ ...once }).html, namePaints({ ...once }).css], [once.html, once.css], `${name}: twice is once`);
+    }
+    // A line of our own that reads a color must be listed in blocks/paints.ts RUNTIME_LINES, or no drawing with it can be recolored.
+    assert.deepEqual(held, { 'remembers a color': ['illustrator-live-vote-band'] });
   });
 
   test('a drop names the graphic after its file unless the reader named it, and a clear takes only that name back', () => {

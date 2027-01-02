@@ -59,7 +59,7 @@ const NAMED = (() => {
   return out;
 })();
 
-const NUM = '[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?';
+const NUM = '[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:e[+-]?\\d+)?';
 const ALPHA = `${NUM}%?`;
 const fn = (name: string, one: string, two = one) => [
   new RegExp(`^${name}a?\\(\\s*(${one})\\s*,\\s*(${two})\\s*,\\s*(${two})\\s*(?:,\\s*(${ALPHA})\\s*)?\\)$`, 'i'),

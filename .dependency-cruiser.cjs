@@ -147,9 +147,9 @@ module.exports = {
 
     // ---- the §3 edge table ----------------------------------------------------------------
     {
-      comment: '§3: preview composition -> the pure animation migration shared with save/export',
+      comment: '§3: preview composition -> the pure animation migration shared with save/export, and the names of drawn colors shared with export',
       from: { path: '^src/preview/composeDocument\\.ts$' },
-      to: { path: '^src/blocks/animMigration\\.ts$' },
+      to: { path: '^src/blocks/(animMigration|paints)\\.ts$' },
     },
     {
       comment: '§3: templates -> blocks (animData, animMachine, shared runtime)',

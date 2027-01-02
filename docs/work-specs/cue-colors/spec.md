@@ -94,7 +94,7 @@ runtime text is exempt: a ring's script compares the stroke of arcs it made itse
 graphics and the texts placed on a flat picture. Nothing in a saved template tells an agent-made one from a
 copy of a catalog design today: the library record has an `origin`, which is meant as information and
 doesn't travel into a show. Phase 3 settles the mark, and until then those graphics keep
-the colors they offer today. Catalog designs are never rewritten.
+the colors they offer today. Catalog designs are never rewritten, except the one that is an imported drawing (`svg01`).
 
 **Limits the person meets as "no swatch", never as a dead one:** colors a script draws or animates, Lottie
 files, an SVG used as a picture, SVG's own animation values, color forms not listed above. A shadow or
@@ -333,27 +333,31 @@ Written on 2 January 2027, before any code.
 - R1. Only a drawing with `SVG_DESIGN_MARKER` in its script is rewritten, and only if it isn't held back: a
   `NOACG_BEHAVIOUR` literal that `parseBehaviourData` can't read, a `ring` rule, both a `write` and a `look`
   rule, or `function stopCreditsRoll`. Left alone too: one whose selector tests the value of `fill`, `stroke`, `style`,
-  `color` or `stop-color`, or whose script reads or animates one of them as text outside NoaCG's own runtime lines, which are
-  known by their exact text, those of earlier builds whose drawings are still in use included. Reading a computed style
+  `color` or `stop-color`, or whose script reads or animates one of them as text, or any attribute by a name it puts together
+  (`getAttribute(name)`, `attributes`, `cssText`, `outerHTML`), outside NoaCG's own runtime lines, which are
+  known by the exact text of the whole line, those of earlier builds whose drawings are still in use included. Reading a computed style
   isn't reading a color as text. A test runs drawings saved by earlier builds, and AC-1 names each one left alone because of an
   unknown line. Everything else composes to the same bytes as on main, script included.
 - R2. `composeDocument` rewrites only a document that can be told a style (`liveControl`) and isn't the
-  editor's (`authoring`, `canvasControl`, `simulate`). Thumbnails, validation and the editor keep main's bytes.
+  editor's (`authoring`, `canvasControl`, `simulate`). Thumbnails and the editor keep main's bytes. The wizard's preview and the
+  check of a graphic's network requests (`validation/networkBench.ts`) do tell one, so they draw the same copy an output does.
 - R3. The CSS reader knows style rules, and the same inside `@media`, `@supports`, `@layer`, `@container` and
-  `@keyframes`. Any other at-rule is passed over whole. Unbalanced text or a rule nested in a rule leaves the
-  whole graphic as it is, never half of it.
+  `@keyframes`. Any other at-rule is passed over whole. Unbalanced text, a rule nested in a rule, or text
+  behind the last rule leaves the whole graphic as it is, never half of it.
 - R4. A value is rewritten only when every part of it is known, since a browser drops a declaration it can't
   read and uses the one before, but doesn't do so once the value holds a `var()`. So: one color literal for
   `color`, `fill`, `stroke`, `stop-color`, `background-color` and the single border and outline colors; one
   to four for `border-color`; known widths, styles and one literal for the border and outline shorthands; known
   positions, sizes, repeats, `url()` and linear or radial gradients for `background` and `background-image`.
+  Order counts as it does for a browser: `linear-gradient(left, …)` or a size with no slash before it is dropped by one.
   Anything else in the value leaves that declaration alone. `!important` stays where it is.
 - R5. In the markup only the paint attributes of elements inside `<svg>`, `style` attributes and `<style>`.
-  Never comments, scripts or CDATA. What a mask shows must not change with a color: every `<mask>`, `<clipPath>` and
+  Never comments, scripts or a value without quotes, which can't hold a name. What a mask shows must not change with a color: every `<mask>`, `<clipPath>` and
   `<filter>`, and every gradient or pattern one of them reaches by `url(#…)` or `href`, through chains, by attribute, style or
   class, gets an attribute of our own, also when a painted shape uses the same gradient. One rule sets every `--paint-*` and
   `--ink-*` the graphic has to `initial` there and in all it holds, so the color as written paints. The rule names no id, since
-  OGraf stops renaming an id a selector names.
+  OGraf stops renaming an id a selector names. It can't undo a color the mask takes over from what it stands in (`<g fill="#fff"><mask>`),
+  so such a graphic is left as it is.
   The two rules, for text and for this, stand at the end of the stylesheet, outside any layer, the text rule first.
 - R6. A color is read strictly as CSS reads it. Alpha 0 is left alone. The name holds the color, and its alpha when below 1.
 - R7. Twice gives the same text as once, and the unwrap gives back the exact bytes from before, rules and attribute included.

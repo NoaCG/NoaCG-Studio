@@ -1,19 +1,17 @@
-// guards: src/blocks/paints.ts, src/model/paintNames.ts, src/assets/colourUpdate.ts, src/control/localReceiver.ts, src/model/adjust.ts, src/control/cueAdjust.ts, src/output/stage.ts, src/preview/composeDocument.ts
+// guards: src/blocks/paints.ts, src/model/paintNames.ts, src/assets/colourUpdate.ts, src/control/localReceiver.ts, src/model/adjust.ts, src/control/cueAdjust.ts, src/model/importTemplate.ts
 //
 // THE COLORS OF AN IMPORTED DRAWING (docs/work-specs/cue-colors/spec.md, phase 1, R1 to R14): which values get a
 // name and which never do, what a mask keeps, that a name comes off again to the same bytes, what the record
 // and the wire take, and when an Update that only changes a color leaves the graphic's update() alone.
-// The whole SVG corpus goes through the names in scripts/svg-import-passes.test.mjs; the pages an export
-// writes are in e2e/playout-adjust-documents.spec.ts.
+// The whole SVG corpus goes through the names in scripts/svg-import-passes.test.mjs; the output stage and the relay
+// are in scripts/paints-page.test.mjs, and the pages an export writes in e2e/playout-adjust-documents.spec.ts.
 
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import './lib/tsResolve.mjs';
-import { withBundledPage } from './catalog-emit.mjs';
 
 const N = await import('../src/model/paintNames.ts');
 const P = await import('../src/blocks/paints.ts');
@@ -70,6 +68,12 @@ describe('what gets a name', () => {
       ['@media print{@supports (fill: red){a{fill:red}}}', '@media print{@supports (fill: red){a{fill:var(--paint-ffgggg, red)}}}'],
       ['@keyframes k{from{fill:#111}50%{fill:#222}}', '@keyframes k{from{fill:var(--paint-hhhhhh, #111)}50%{fill:var(--paint-iiiiii, #222)}}'],
       ['/* fill:red; */ a{/* { */fill:red}', '/* fill:red; */ a{/* { */fill:var(--paint-ffgggg, red)}'],
+      ['a{/* was */ /* fill:red; */ fill:red}', 'a{/* was */ /* fill:red; */ fill:var(--paint-ffgggg, red)}'],
+      ['a{background:#222 url(x.png) left 10px top}', 'a{background:#222 url(x.png) left 10px top}'],
+      ['a{background:repeat-x fixed 50% 0/auto 20px #222 border-box}', 'a{background:repeat-x fixed 50% 0/auto 20px var(--paint-iiiiii, #222) border-box}'],
+      ['a{background:radial-gradient(circle closest-side at left 20%, #111, #222)}', 'a{background:radial-gradient(circle closest-side at left 20%, var(--paint-hhhhhh, #111), var(--paint-iiiiii, #222))}'],
+      ['a{background:linear-gradient(to top right, #111, #222)}', 'a{background:linear-gradient(to top right, var(--paint-hhhhhh, #111), var(--paint-iiiiii, #222))}'],
+      ['a{outline:auto #111}', 'a{outline:auto var(--paint-hhhhhh, #111)}'],
       ['@import url(a;b.css); a{fill:red}', '@import url(a;b.css); a{fill:var(--paint-ffgggg, red)}'],
     ]) assert.equal(cssOf(css), want);
     // Left as written beside one that is named, so the graphic itself is not what is left alone.
@@ -77,6 +81,11 @@ describe('what gets a name', () => {
       'a{fill:#111;fill:color(display-p3 1 0 0)}', 'a{fill:url(#g) red}', 'a{background:linear-gradient(in oklch, #111, #222)}', 'a{background:conic-gradient(#111, #222)}',
       'a{background:#111, #222}', 'a{background:linear-gradient(#111)}', 'a{background:linear-gradient(#111, 20%, 30%, #222)}', 'a{border:2px solid wavy #111}', 'a{box-shadow:0 0 2px #111}',
       'a{filter:drop-shadow(0 0 2px #111)}', 'a{--fill:#111}', 'a{fill:transparent}', 'a{fill:#11111100}', 'a{fill:var(--accent, #111)}', 'a{fill:#111/**/}', 'a{content:"fill:#111"}',
+      // A browser drops each of these and paints the declaration before it, so none may hold a var().
+      ...['left', 'circle', 'to', 'to left right', 'top left', '90deg 10px', 'at center'].map((line) => `a{background:linear-gradient(${line}, #111, #222)}`),
+      ...['90deg', 'to left', 'circle 10%', 'circle 1px 2px', 'ellipse 1px', '-1px', 'at left right', 'side', 'circle at'].map((line) => `a{background:radial-gradient(${line}, #111, #222)}`),
+      ...['url(x.png) center cover', 'left url(x.png) top', 'left right', 'top 10px', '/ cover', 'center /', 'center / cover 10px', 'center / 1px / 2px', 'repeat-x repeat-y', 'repeat repeat repeat', 'fixed local', '10px 10px 10px', 'none url(x.png)', 'wide'].map((rest) => `a{background:${rest} #111}`),
+      'a{background-image:#111 linear-gradient(#111, #222)}', 'a{border:5.px solid #111}', 'a{border:1px auto #111}', 'a{outline:1px hidden #111}', 'a{background:linear-gradient(#111 calc(1px+2px), #222)}', 'a{color:rgb(1.,2,3)}',
       '@font-face{font-family:x;src:url(#111)}', '@page{color:#111}',
     ]) {
       const only = css.replace('fill:#111;fill:color', 'fill:var(--paint-hhhhhh, #111);fill:color');
@@ -86,7 +95,7 @@ describe('what gets a name', () => {
 
   test('in the markup: paint attributes inside an <svg>, style attributes and <style>, and nothing else', () => {
     const html = '<!-- <rect fill="red"/> --><font color="red">x</font><script>var s = \'<rect fill="red"/>\';</script><svg><!-- fill="red" --><style><![CDATA[.a{fill:red}]]></style><g data-fill="red" fill=red stroke=\'red\'><image href="data:,fill=red"/></g></svg><p style="color:red">y</p><font color="red">z</font>';
-    assert.equal(named({ html }).html, '<!-- <rect fill="red"/> --><font color="red">x</font><script>var s = \'<rect fill="red"/>\';</script><svg><!-- fill="red" --><style><![CDATA[.a{fill:var(--paint-ffgggg, red)}]]></style><g data-fill="red" fill="var(--paint-ffgggg, red)" stroke=\'var(--paint-ffgggg, red)\'><image href="data:,fill=red"/></g></svg><p style="color:var(--ink-ffgggg, red)">y</p><font color="red">z</font>');
+    assert.equal(named({ html }).html, '<!-- <rect fill="red"/> --><font color="red">x</font><script>var s = \'<rect fill="red"/>\';</script><svg><!-- fill="red" --><style><![CDATA[.a{fill:var(--paint-ffgggg, red)}]]></style><g data-fill="red" fill=red stroke=\'var(--paint-ffgggg, red)\'><image href="data:,fill=red"/></g></svg><p style="color:var(--ink-ffgggg, red)">y</p><font color="red">z</font>');
     // An entity may be a quote or a semicolon.
     const entity = svg('<text style="font-family:&quot;A;B&quot;;fill:red">x</text><rect fill="blue"/>');
     assert.ok(named({ html: entity }).html.includes('style="font-family:&quot;A;B&quot;;fill:red"'));
@@ -101,9 +110,15 @@ describe('a graphic left exactly as it is', () => {
     ['a stylesheet cut off', { css: 'a{fill:red} b{' }, 'unsure'],
     ['a string cut off', { css: 'a{fill:red} b{content:"x}' }, 'unsure'],
     ['a rule in a rule', { css: 'a{fill:red; b{fill:blue}}' }, 'unsure'],
+    ['text behind the last rule', { css: 'a{fill:red};' }, 'unsure'],
+    ['a mask in a group with a color', { html: svg('<g fill="#fff"><mask id="m"><rect/></mask></g>') }, 'unsure'],
+    ['a clip in an <svg> with a color, by a class', { css: '.art{fill:#fff}', html: '<svg class="art"><clipPath id="c"/></svg>' }, 'unsure'],
+    ['a mask under a text color', { css: 'body{color:#fff}', html: `<body>${svg('<mask id="m"><rect fill="currentColor"/></mask>')}</body>` }, 'unsure'],
     ['a tag cut off', { ...red, html: '<svg><rect fill="red' }, 'unsure'],
     ['a selector that looks for a color', { css: '[fill="red"]{stroke:red}' }, 'looks at a color'],
     ['a script that reads a color', { ...red, js: `${JS}\nvar c = el.getAttribute('fill');` }, 'looks at a color'],
+    ...["el.getAttribute('style')", "el.style['fill']", 'el.getAttribute(name)', 'el.style.cssText', 'el.outerHTML', 'el.attributes.fill', 'el.getAttribute(`fill`)', "el.innerHTML.indexOf('#fff')", 'gsap.to(a, { attr: { fill: TEAM } })']
+      .map((read) => [`a script with ${read}`, { ...red, js: `${JS}\nvar c = ${read};` }, 'looks at a color']),
     ['a script that animates one', { ...red, js: `${JS}\ngsap.to('#a', { fill: '#00f' });` }, 'looks at a color'],
     ['a script in the drawing that does', { ...red, html: svg('<script>x.style.fill = "red"</script>') }, 'looks at a color'],
     ['credits', { ...red, js: `${JS}\nfunction stopCreditsRoll() {}` }, 'remembers a color'],
@@ -113,6 +128,13 @@ describe('a graphic left exactly as it is', () => {
     assert.equal(P.namePaints(full), full, 'the same object');
     assert.equal(P.paintsHeld(full), why);
   });
+});
+
+test('a stylesheet with many comments is read at once', () => {
+  const css = `a{fill:red;${' /* fill:blue; */'.repeat(5000)}*zoom:1} b{${'/* x */'.repeat(5000)}}`;
+  const started = performance.now();
+  assert.equal(cssOf(css), css.replace('fill:red', 'fill:var(--paint-ffgggg, red)'));
+  assert.ok(performance.now() - started < 2000);
 });
 
 describe('graphics saved by earlier builds', () => {
@@ -274,92 +296,5 @@ describe('the relay receiver of an exported overlay', () => {
     assert.ok(!looks.includes('colourUpdate'));
     const js = localReceiverJs('X', { appearance: true, colours: true });
     assert.doesNotMatch(js, /=>|\blet\b|\bconst\b|`|\?\./, 'ES5, for Chromium 71');
-  });
-});
-
-// ── In the page: the output stage and an exported overlay behind its relay ──────────────────
-
-const src = (rel) => fileURLToPath(new URL(`../src/${rel}`, import.meta.url));
-const ORIGIN = 'http://paints.test';
-/** A drawing whose update() counts itself. */
-const DRAWN = {
-  html: '<!DOCTYPE html><html><head></head><body><svg id="art" width="400" height="100"><rect id="plate" width="400" height="100" fill="#ff0000"/><text id="f0" y="50" fill="#ff0000">x</text></svg></body></html>',
-  css: '',
-  js: `function fitSvgText() {}
-var calls = [];
-function update(d) { calls.push(d); var v = JSON.parse(d); if (v.f0 !== undefined) document.getElementById('f0').textContent = v.f0; }
-function play() {} function stop() {} function next() {}`,
-};
-const [PAINT, INK] = ['paint-ffgggg', 'ink-ffgggg'];
-
-test('on the output stage and behind the relay, a color reaches the drawing and update() is left alone', async () => {
-  await withBundledPage([{ entry: src('output/stage.ts'), globalName: 'STAGE' }, { entry: src('blocks/paints.ts'), globalName: 'PAINTS' }], async (page) => {
-    await page.evaluate(({ drawn }) => {
-      const root = document.createElement('div');
-      document.body.appendChild(root);
-      const size = { width: 400, height: 100, label: 'test' };
-      window.stage = window.STAGE.createOutputStage(root, { v: 1, resolution: size, graphics: [{ key: 'G', ...drawn, assets: [], resolution: size, fps: 50, layer: 1 }], cues: [] }, { fit: () => size });
-    }, { drawn: DRAWN });
-    await page.waitForFunction(() => document.querySelector('iframe')?.style.visibility === 'visible');
-    const frame = page.frames()[1];
-    const look = (vars, frameOf) => ({ v: 1, ...(frameOf ? { frame: frameOf } : {}), vars });
-    const seen = () => frame.evaluate(() => ({ calls: window.calls.splice(0).map((d) => JSON.parse(d)), plate: getComputedStyle(document.getElementById('plate')).fill, text: getComputedStyle(document.getElementById('f0')).fill }));
-    /** What the document holds once it has run the message: the stage asks for its state behind every one. */
-    const after = async (msg) => {
-      await page.evaluate((m) => new Promise((done) => {
-        const heard = (e) => { if (e.data?.type === 'spx-preview-state') { window.removeEventListener('message', heard); done(); } };
-        window.addEventListener('message', heard);
-        window.stage.apply('G', m);
-      }), msg);
-      return seen();
-    };
-    const [RED, GREEN, BLUE] = ['rgb(255, 0, 0)', 'rgb(0, 255, 0)', 'rgb(0, 0, 255)'];
-
-    assert.deepEqual(await after({ t: 'update', data: { f0: 'Ada' }, appearance: look({ [INK]: '#00ff00' }) }), { calls: [{ f0: 'Ada' }], plate: RED, text: GREEN }, 'a Take\'s own Update runs, and a text has a color of its own');
-    await after({ t: 'play' });
-    assert.deepEqual(await after({ t: 'update', data: { f0: 'Ada' }, appearance: look({ [PAINT]: '#0000ff' }) }), { calls: [], plate: BLUE, text: RED });
-    assert.deepEqual(await after({ t: 'update', data: {}, appearance: look({ [PAINT]: '#00ff00' }) }), { calls: [], plate: GREEN, text: RED }, 'a look sent alone');
-    assert.deepEqual((await after({ t: 'update', data: { f0: 'Ada' } })).calls, [{ f0: 'Ada' }], 'an Update without a color change runs as always');
-    assert.deepEqual((await after({ t: 'update', data: { f0: 'Bo' }, appearance: look({ [PAINT]: '#0000ff' }) })).calls, [{ f0: 'Bo' }], 'a value with the color');
-    assert.deepEqual((await after({ t: 'update', data: { f0: 'Bo' }, settle: true, appearance: look({ [PAINT]: '#00ff00' }) })).calls, [{ f0: 'Bo' }], 'a value sent right behind a press');
-    assert.deepEqual((await after({ t: 'update', data: { f0: 'Bo' }, appearance: look({ [PAINT]: '#0000ff' }, { dx: 4, dy: 0, s: 1, ox: 0, oy: 0 }) })).calls, [{ f0: 'Bo' }], 'a place with the color');
-    assert.deepEqual((await after({ t: 'update', data: { f0: 'Bo' }, appearance: look({ [PAINT]: '#00ff00', 'display-weight': '700' }, { dx: 4, dy: 0, s: 1, ox: 0, oy: 0 }) })).calls, [{ f0: 'Bo' }], 'a weight with the color');
-    // A typeface whose file never comes, and a color after the wait for it: its fit is still owed, so update() runs.
-    await page.route(`${ORIGIN}/never.woff2`, () => {});
-    const faces = `@font-face { font-family: "Never"; src: url("${ORIGIN}/never.woff2"); }`;
-    const tell = (cmd) => page.evaluate((c) => document.querySelector('iframe').contentWindow.postMessage({ type: 'spx-preview-cmd', ...c }, '*'), cmd);
-    for (const vars of [{ 'font-heading': 'Never' }, { 'font-heading': 'Never', [PAINT]: '#0000ff' }]) {
-      await tell({ cmd: 'style', vars, faces });
-      await tell({ cmd: 'update', data: '{"f0":"Bo"}', paint: true });
-    }
-    await frame.waitForFunction(() => window.calls.length >= 2);
-    await seen();
-    await after({ t: 'stop' });
-    assert.deepEqual((await after({ t: 'update', data: { f0: 'Bo' }, appearance: look({ [PAINT]: '#0000ff' }) })).calls, [{ f0: 'Bo' }], 'down again: a Take\'s Update');
-
-    // THE RELAY: a page of its own, with the log served beside it.
-    const overlay = await page.context().browser().newPage();
-    const drawn = await page.evaluate((t) => window.PAINTS.namePaints(t), DRAWN);
-    const rows = [];
-    let read = 0;
-    await overlay.route(`${ORIGIN}/**`, (route) => {
-      const url = new URL(route.request().url());
-      if (url.pathname === '/relay/ping') return route.fulfill({ json: { ok: true, relay: true, head: rows.length, log: 1 } });
-      if (url.pathname === '/relay/log') read = Number(url.searchParams.get('after'));
-      if (url.pathname === '/relay/log') return route.fulfill({ json: { rows: rows.filter((r) => r.id > Number(url.searchParams.get('after'))), head: rows.length, log: 1 } });
-      return route.fulfill({ contentType: 'text/html', body: drawn.html.replace('</head>', () => `<style>${drawn.css}</style></head>`).replace('</body>', () => `<script>${DRAWN.js}</script><script>${localReceiverJs('G', { appearance: true, colours: true })}</script></body>`) });
-    });
-    await overlay.goto(`${ORIGIN}/g.html`);
-    const relay = async (msg) => {
-      rows.push({ id: rows.length + 1, graphic: 'G', stream: 'program', at: Date.now(), msg });
-      // It asks for what comes after this row once it has run it.
-      while (read < rows.length) await overlay.waitForTimeout(20);
-      return overlay.evaluate(() => ({ calls: window.calls.splice(0).map((d) => JSON.parse(d)), plate: getComputedStyle(document.getElementById('plate')).fill }));
-    };
-    assert.deepEqual(await relay({ t: 'update', data: { f0: 'Ada' }, appearance: look({ [PAINT]: '#00ff00' }) }), { calls: [{ f0: 'Ada' }], plate: GREEN });
-    await relay({ t: 'play' });
-    assert.deepEqual(await relay({ t: 'update', data: { f0: 'Ada' }, appearance: look({ [PAINT]: '#0000ff' }) }), { calls: [], plate: BLUE });
-    assert.deepEqual((await relay({ t: 'update', data: { f0: 'Ada' }, appearance: look({ [PAINT]: '#0000ff' }) })).calls, [{ f0: 'Ada' }], 'nothing new in the look');
-    assert.deepEqual((await relay({ t: 'update', data: { f0: 'Ada' }, appearance: look({ [PAINT]: '#00ff00' }, { dx: 4, dy: 0, s: 1, ox: 0, oy: 0 }) })).calls, [{ f0: 'Ada' }], 'a place with the color');
   });
 });
