@@ -893,6 +893,43 @@ async function smallKeepsItsBox(figure: Locator) {
   });
   for (const { what, ...is } of seen) expect({ what, ...is }).toEqual({ what, box: [192, 44], halves: [[48, 44], [48, 44]], middle: 96, cut: [] });
 }
+/** The same for a Small button, whose name has two lines until it has a word to say; and what its frame and its
+ *  words look like in each state. */
+async function smallButtonKeepsItsBox(button: Locator) {
+  const seen = await button.evaluate((el) => {
+    const copy = el.cloneNode(true) as HTMLElement;
+    el.parentElement!.append(copy);
+    copy.style.transition = 'none';
+    const says = copy.querySelector('.pd-quick-says')!;
+    const look = (state: string, word = '', mark = '') => {
+      copy.className = `pd-key pd-quick pd-key-S ${state}`;
+      if (mark) copy.dataset.mark = mark; else delete copy.dataset.mark;
+      says.innerHTML = '<span>Second penalty Northview Basketball 2:00</span>';
+      if (word) says.append(Object.assign(document.createElement('i'), { textContent: word }));
+      const box = copy.getBoundingClientRect();
+      const css = getComputedStyle(copy);
+      const whole = [...says.children].every((x) => x.getBoundingClientRect().bottom <= box.bottom && x.getBoundingClientRect().top >= box.top);
+      return { box: [Math.round(box.width), Math.round(box.height)], whole, frame: css.borderTopColor, name: getComputedStyle(says.firstElementChild!).color, word: word && getComputedStyle(says.lastElementChild!).color };
+    };
+    // An inline style is how a button's own colour is set, so the copy has none for the others.
+    copy.removeAttribute('style');
+    const out = {
+      plain: look('is-button'), off: look('is-button refused', 'Off air'), sending: look('is-button', '…', 'sending'),
+      reset: look('is-button refused is-reset'), resetFailed: look('is-button refused is-reset said', 'Not sent', 'said'), resetOn: look('is-button is-on is-reset'),
+      onRefused: look('is-button is-on refused'), gone: look('is-gone refused', 'x'), goneFigure: look('is-gone refused was-figure'), figureRefused: look('is-figure refused'),
+    };
+    copy.remove();
+    return out;
+  });
+  const [bright, dim, brown, none] = ['rgb(242, 244, 248)', 'rgb(163, 173, 189)', 'rgb(168, 104, 60)', 'rgba(0, 0, 0, 0)'];
+  for (const [what, is] of Object.entries(seen)) expect([what, is.box, is.whole]).toEqual([what, [/figure/i.test(what) ? 192 : 152, 44], true]);
+  expect([seen.plain.frame, seen.plain.name]).toEqual([none, bright]);
+  expect([seen.off.name, seen.off.word], 'dim: a press does nothing').toEqual([dim, dim]);
+  expect([seen.reset.frame, seen.reset.name]).toEqual([brown, dim]);
+  expect([seen.resetFailed.frame, seen.resetFailed.word], 'what a press says is bright').toEqual(['rgb(207, 216, 230)', bright]);
+  expect([seen.resetOn.frame, seen.onRefused.name]).toEqual(['rgb(255, 255, 255)', bright]);
+  expect(seen.figureRefused.name).toBe(dim);
+}
 
 // ── A GRAPHIC'S OWN CONTROLS AS BUTTONS (docs/work-specs/dashboard-pages/quick-rules.md) ──────────────
 
@@ -936,6 +973,9 @@ test('a graphic\'s own controls run from the dashboard: a score counts off air a
   await expect(home).toHaveAccessibleName(/Off air/);
   await expect(home.locator('.pd-quick-says')).toHaveCSS('color', 'rgb(242, 244, 248)');
   await smallKeepsItsBox(home);
+  await smallButtonKeepsItsBox(control('Lock it in'));
+  const places = () => page.locator('.pd-key').evaluateAll((keys) => keys.map((k) => { const top = document.querySelector('.pd-key')!.getBoundingClientRect(); const r = k.getBoundingClientRect(); return [r.x, r.y - top.y, r.width, r.height].map(Math.round); }));
+  const stoodAt = await places();
   const start = Number(await home.locator('b').textContent());
   await shot(page, 'quick-1-off-air');
   await plus.click();
@@ -956,6 +996,7 @@ test('a graphic\'s own controls run from the dashboard: a score counts off air a
   await cue('Team score').click();
   await expect(score(page).getByText(String(start + 2), { exact: true }).first()).toBeVisible();
   await expect(word).toHaveCount(0);
+  expect(await places(), 'no button moves as the word goes').toEqual(stoodAt);
   await plus.click({ clickCount: 3 });
   await expect(home.locator('b')).toHaveText(String(start + 5));
   await expect(score(page).getByText(String(start + 5), { exact: true }).first()).toBeVisible();

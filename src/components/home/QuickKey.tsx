@@ -37,7 +37,7 @@ export default function QuickKey({ button, size, state, quiet, mark: at, color, 
   const refused = !onChoose && !!state.refused;
   const why = mark?.note ?? state.refused ?? undefined;
   const whole = [name || word, graphic].filter(Boolean).join(', ');
-  const className = `pd-key pd-quick pd-key-${size} is-${state.kind}${state.on ? ' is-on' : ''}${chosen ? ' chosen' : ''}${mark?.state === 'said' ? ' said' : ''}${refused ? ' refused' : ''}${size !== 'S' && word === 'Off air' ? ' is-idle' : ''}${state.resets ? ' is-reset' : ''}`;
+  const className = `pd-key pd-quick pd-key-${size} is-${state.kind}${state.on ? ' is-on' : ''}${chosen ? ' chosen' : ''}${mark?.state === 'said' ? ' said' : ''}${refused ? ' refused' : ''}${size !== 'S' && word === 'Off air' ? ' is-idle' : ''}${state.resets ? ' is-reset' : ''}${state.kind === 'gone' && button.control?.startsWith('step:') ? ' was-figure' : ''}`;
   const shown = quiet && word === state.word ? '' : word;
   const style = color && state.kind !== 'gone' ? ({ '--pd-own': BUTTON_COLORS[color] } as CSSProperties) : undefined;
   const middle = (

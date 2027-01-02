@@ -124,8 +124,13 @@ button.pd-group-name { min-height: 0; border-color: transparent; border-radius: 
 .pd-quick.pd-key-S .pd-quick-says > span { line-height: 1.15; }
 .pd-quick.pd-key-S .pd-quick-says:has(> i) > span { -webkit-line-clamp: 1; line-clamp: 1; }
 .pd-quick.pd-key-S .pd-quick-says > span:only-child { margin: auto 0; }
+/* A figure whose control is gone keeps its place. */
+.pd-key.pd-quick.pd-key-S.was-figure { width: 192px; }
 .pd-quick.pd-key-S.is-reset:not(.is-on, .said, .chosen) { border-color: #a8683c; }
-.pd-quick.pd-key-S.refused .pd-quick-says { color: #a3adbd; }
+/* On a colour of the button's own, brown would not be seen. */
+.pd-quick.pd-key-S.is-reset[style]:not(.is-on, .said, .chosen) { border-color: #f3c9a5; }
+.pd-quick.pd-key-S.refused:not(.is-on) .pd-quick-says { color: #a3adbd; }
+.pd-quick.pd-key-S.refused.is-on, .pd-quick.pd-key-S[data-mark] .pd-quick-says > i { color: #f2f4f8; }
 /* A figure's frame is drawn over it, so that minus and plus have the whole height. */
 .pd-key.pd-quick.is-figure.pd-key-S { width: 192px; border: 0; }
 .pd-key.pd-quick.is-figure.pd-key-S:not(:focus-visible) { outline: 2px solid transparent; outline-offset: -2px; }
