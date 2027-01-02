@@ -236,6 +236,10 @@ jobs:
         run: |
           npm install -g --no-audit --no-fund opencode-ai@1.19.6
           node test/programs.mjs opencode
+          # Version 2 comes in another package, and npm does not put its command over the one of the first.
+          npm uninstall -g opencode-ai
+          npm install -g --no-audit --no-fund @opencode/cli@2.7.0
+          node test/programs.mjs opencode
       # The real Claude Code with a made-up key and a stand-in for Anthropic: it reaches nobody and costs nothing.
       - name: Claude Code, paid with a key
         if: ${{ matrix.part != 'rules' }}

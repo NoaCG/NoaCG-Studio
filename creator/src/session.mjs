@@ -499,6 +499,7 @@ export class AgentSession {
 
   async #permission({ toolCall, options }, signal) {
     this.#letsGo(false);
+    const turn = this.#turns;
     // The request can be short: what the call does was told when the call began.
     // OpenCode can leave out what it told before, or ask a moment before it tells it. Without it the person is asked.
     const empty = this.agent.noacgTool && !Object.keys(toolCall.rawInput ?? {}).length;
@@ -506,13 +507,12 @@ export class AgentSession {
     call.asked = true;
     for (let waited = 0; empty && !Object.keys(call.rawInput ?? {}).length && waited < 2000 && !signal?.aborted; waited += 50) await later(50);
     const rule = call.mixed ? { allow: false, never: true, what: 'other', why: 'two steps came as one' } : this.#decide(call);
-    const request = { what: rule.what, why: rule.why, title: call.title ?? '', by: rule.allow || rule.never ? 'rule' : 'person', answer: rule.allow ? 'allow' : rule.never ? 'refuse' : 'none' };
+    const request = { what: rule.what, why: rule.why, ...(rule.places && { places: rule.places }), title: call.title ?? '', by: rule.allow || rule.never ? 'rule' : 'person', answer: rule.allow ? 'allow' : rule.never ? 'refuse' : 'none' };
     // What an unknown agent tells about a call, by name only, to make sense of a question later.
     if (!rule.allow) request.told = [call.kind, call.name, ...Object.keys(call.rawInput ?? {})].filter(Boolean).join(' ');
     this.requests.push(request);
-    if (request.by === 'person') {
-      request.answer = await this.#wait(this.answer(request, call), signal);
-    }
+    // A question of an earlier message is none of this one.
+    if (request.by === 'person' && turn === this.#turns) request.answer = await this.#wait(() => this.answer(request, call), signal);
     this.onEvent({ type: 'request', request });
     // Only ever this one time: an "always" answer would outlive the question.
     const kind = { allow: 'allow_once', refuse: 'reject_once' }[request.answer];
@@ -522,14 +522,16 @@ export class AgentSession {
   }
 
   /** Waits for the person: 'none' when the question ended without an answer. */
-  async #wait(answer, signal) {
+  async #wait(ask, signal) {
+    // One that comes after the stop is not for the person any more, however long the agent takes to end.
+    if (this.#stopped) return 'none';
     this.#set('waiting');
     let end;
     const ended = new Promise((resolve) => { end = () => resolve('none'); });
     this.#waiting.add(end);
     // The agent can take its question back.
     signal?.addEventListener('abort', end, { once: true });
-    const got = await Promise.race([answer, ended]);
+    const got = await Promise.race([ask(), ended]);
     this.#waiting.delete(end);
     if (this.state === 'waiting' && this.#waiting.size === 0) this.#set(this.#inTurn ? 'working' : 'ready');
     return got;
@@ -540,7 +542,7 @@ export class AgentSession {
     this.#letsGo(false);
     const form = this.ask && mode === 'form' ? readForm(message, requestedSchema) : null;
     if (!form) return { action: 'decline' };
-    const asked = this.#wait(this.ask(form), signal).then((answers) => {
+    const asked = this.#wait(() => this.ask(form), signal).then((answers) => {
       this.onEvent({ type: 'request', request: form });
       return answers;
     });

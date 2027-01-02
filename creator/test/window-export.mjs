@@ -223,6 +223,13 @@ async function faulty() {
 
 /** A backup of all, opened in a new project and once more in the same. */
 async function backup() {
+  const field = (name) => window.frameLocator('#fields iframe').locator(`.field[data-key="${name}"] input`);
+  const shown = () => window.frameLocator('#picture iframe').locator('#f0').first().innerText();
+  await window.click(tile('Clock'));
+  const sample = await field('f0').inputValue();
+  await field('f0').fill('Aino Laine');
+  await field('f0').press('Enter');
+  await until(shown, 'Aino Laine');
   await exportTo('pack');
   await window.waitForSelector('#to-pack:has-text("Backup file")');
   await see('10 backup');
@@ -246,7 +253,15 @@ async function backup() {
   await bring(4);
   const { stays: _, ...wanted } = order(project);
   assert.deepEqual((({ stays: __, ...came }) => came)(order(other)), wanted);
-  await see('11 on another computer');
+  // The words that were typed stand on the picture and below it, also once the project is opened again.
+  for (const again of [false, true]) {
+    if (again) await openFolder(other);
+    await window.click(tile('Clock'));
+    await until(() => field('f0').inputValue(), 'Aino Laine');
+    await until(shown, 'Aino Laine');
+    await see(`11 on another computer${again ? ', opened again' : ''}`);
+  }
+  assert.notEqual(sample, 'Aino Laine');
   await bring(8);
   await until(async () => (await window.innerText('#notice')).startsWith('Names that were taken got a number: “'), true);
   const twice = order(other);

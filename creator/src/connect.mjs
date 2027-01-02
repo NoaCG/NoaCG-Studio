@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { agentEnv, AS_NODE, findAgent, fits, hasKey, launch, noacgEntry, noLibrary, PAID, readVersion } from './agents.mjs';
+import { agentEnv, AS_NODE, findAgent, fits, hasKey, launch, noacgEntry, noLibrary, ofVersion, PAID, readVersion } from './agents.mjs';
 import { hasNotes, inPlainWords, readyClaude } from './claude.mjs';
 import { canGetPart, hasPart, partVersion } from './part.mjs';
 import { AgentSession } from './session.mjs';
@@ -52,8 +52,9 @@ export const toolServer = (agent, project, env = process.env) => {
  *  @param {{ key: object, folder: string }} [options.own] what an agent that is paid by the person's own key needs, with `limit` */
 export async function connect({ agent, project, resume, signal, auto, pays, tools = true, known, answer, ask, onEvent, own, limit }) {
   if (agent.ownKey) return connectOwn({ agent, project, resume, signal, auto, tools, known, answer, ask, onEvent, own, limit });
-  const { file, problem, help } = await look(agent);
+  const { file, version, problem, help } = await look(agent);
   if (problem) throw new Error([problem, help].filter(Boolean).join('. '));
+  agent = ofVersion(agent, version);
   const { env } = agentEnv(process.env, pays === 'key' ? agent : null, agent);
   const start = launch(agent, file, project, env);
   try {
