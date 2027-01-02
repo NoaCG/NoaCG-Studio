@@ -2277,8 +2277,22 @@ test('a running order that cannot be read is not written over by a backup', asyn
   }
 });
 
+test('a backup with tables and a dashboard opens with its graphics and its running order, and names what stays behind', async () => {
+  const cues = [{ graphic: 'strap', label: 'Anna', key: 'c1' }, { graphic: 'strap', label: 'Load data row', key: 'c2' }];
+  const tables = [{ key: 't1', name: 'Guests', columns: [], rows: [] }];
+  await bench.own.add([backup('night.json', { version: 4, cues, folders: [{ name: 'Dashboard buttons', cues: ['Load data row'] }], tables, dashboard: { on: true, pages: [], buttonsFolder: 'Dashboard buttons' } }, 'strap')]);
+  await bench.settled();
+  const { cues: now, folders } = await readRundown(project);
+  assert.deepEqual([now, folders], [cues.map(({ graphic, label }) => ({ graphic, label })), [{ name: 'Dashboard buttons', cues: ['Load data row'] }]]);
+  assert.match((await bench.view()).notice, /Not taken from the file: tables and the dashboard\./);
+  // Nothing stays behind of a file that has neither.
+  await bench.own.add([backup('plain.json', { version: 4, cues: [{ graphic: 'logo', label: 'Logo' }], tables: [] }, 'logo')]);
+  await bench.settled();
+  assert.doesNotMatch((await bench.view()).notice ?? '', /tables|dashboard/);
+});
+
 test('a file of a newer NoaCG, or with nothing for Creator in it, says so and changes nothing', async () => {
-  for (const [more, says] of [[{ version: 4 }, /newer NoaCG/], [{ graphics: [{ name: 'Poll', recipe: {} }] }, /no graphic in this file that Creator can open/]]) {
+  for (const [more, says] of [[{ version: 5 }, /newer NoaCG/], [{ graphics: [{ name: 'Poll', recipe: {} }] }, /no graphic in this file that Creator can open/]]) {
     await bench.own.add([backup('x.json', more, 'Strap')]);
     assert.match((await bench.view()).notice, says);
     assert.equal(bench.graphics.length, 0);

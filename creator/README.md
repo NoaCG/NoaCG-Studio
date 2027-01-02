@@ -86,7 +86,9 @@ The agent is told about both with its next message.
 ## What a person brings
 
 A Photoshop file stays where it is: its layers, its finished picture and a report come into `material` as a folder.
-An Illustrator file comes as the PDF that it holds.
+So does a page of an Illustrator file, and of a PDF that the person wants as a graphic: a closed window reads it
+(`app/pages.mjs`), with no way out to the internet or the disk. One that it cannot read well comes as the PDF itself,
+and the agent makes the graphic anew from its look. Any other PDF is a document.
 Files that are added, dropped or pasted are copied into `material` in the project, so undo and every
 agent know them. A table is kept there as CSV. `material/data.json` says which graphic follows which
 table and row, in the form that `src/material.mjs` tells the agent, so an agent can connect a graphic
@@ -263,6 +265,7 @@ no account names, but look at it before you pass it on.
 | `src/session.mjs` | One conversation over ACP, with a named state for every way it can end |
 | `src/policy.mjs` | What an agent may do without a question |
 | `src/photoshop.mjs` | Has `noacg psd` read a Photoshop file, puts its layers into `material`, and says what is not as it was |
+| `app/pages.mjs`, `app/pdf/`, `src/pages.mjs` | The closed window that turns a page of an Illustrator or PDF file into a drawing with live texts, and the look at what it gives |
 | `src/pictures.mjs` | Whether a picture reached the agent, and what it changed after seeing one |
 | `src/ask.mjs` | Shows a question to the person, with everything the agent told about it |
 | `src/trial.mjs` | The steps and what must be true after each |

@@ -101,7 +101,7 @@ export function useLivePresence(
           ...(a.prep ? { prep: a.prep } : {}),
           ...(a.fol ? { fol: 1 } : {}),
           pos: 1,
-          ...(surface === 'production' ? { dash: 1 } : {}),
+          ...(surface === 'production' ? { dash: 2 } : {}),
         });
       },
       onPeers: (peers) =>
@@ -188,6 +188,7 @@ export function useExpectedOutputs(
   showId: string | null,
   presence: LivePresenceView,
   persist: boolean,
+  scenes: PublishedScenes | null = null,
 ): { expected: ExpectedOutput[]; forget: (id: string) => void } {
   const [expected, setExpected] = useState<ExpectedOutput[]>(() => (showId && persist ? loadReadyMemory(showId).outputs : []));
   const writtenAt = useRef(0);
@@ -205,14 +206,14 @@ export function useExpectedOutputs(
     const before = wasPresent.current;
     wasPresent.current = new Set(peers.map((p) => p.id));
     setExpected((held) => {
-      const next = rememberOutputs(held, peers, now, before);
+      const next = rememberOutputs(held, peers, now, before, scenes);
       if (persist && (!sameOutputs(held, next) || now - writtenAt.current > 30_000 || [...before].some((id) => !wasPresent.current.has(id)))) {
         writtenAt.current = now;
         saveReadyMemory(showId, { ...loadReadyMemory(showId), outputs: next });
       }
       return next;
     });
-  }, [joined, peers, showId, persist]);
+  }, [joined, peers, showId, persist, scenes]);
   const forget = (id: string) => {
     setExpected((held) => {
       const next = forgetOutput(held, id);

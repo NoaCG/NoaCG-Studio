@@ -244,7 +244,7 @@ export function outputChecks(lines: readonly OutputLine[], settled: ReadonlySet<
     ];
   }
   return lines.map((line): CheckLine => {
-    if (settled.has(line.id)) return { key: `output-${line.id}`, tone: line.tone, label: `${line.name}: ${line.state}`, advice: line.detail[0] };
+    if (settled.has(line.id)) return { key: `output-${line.id}`, tone: line.tone, label: `${line.name}: ${line.state}`, advice: line.detail[0], ...(line.retired ? { note: true as const } : {}) };
     return timedOut
       ? { key: `output-${line.id}`, tone: 'warn', label: `${line.name}: still preparing after ${PREPARE_WAIT_MS / 1000} s`, advice: 'It may be slow or stuck. Reload it, then press Check readiness again.' }
       : { key: `output-${line.id}`, tone: 'running', label: `${line.name}: ${line.state}` };

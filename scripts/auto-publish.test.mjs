@@ -375,3 +375,11 @@ test('step 4: with partial_writes off the publisher is not active, whatever auto
   assert.equal(await automaticUpdatesOn(null, parts(true)), false, 'no answer');
   assert.equal(asked, 0, 'partial_writes is not asked while the rest is off');
 });
+
+test('a press keeps the whole wait for its save unless the switch is known to be off (#5470)', async () => {
+  const { pressesWait } = await import('../src/control/autoPublish.ts');
+  assert.equal(pressesWait(true, false, false), true, 'published, the switch not read yet');
+  assert.equal(pressesWait(true, true, true), true, 'published, and on');
+  assert.equal(pressesWait(true, true, false), false, 'published, and off');
+  assert.equal(pressesWait(false, false, false), false, 'never published: nothing follows a save');
+});

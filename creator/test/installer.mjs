@@ -62,7 +62,10 @@ assert.ok(fs.existsSync(program) && !fs.existsSync(path.join(folder, 'resources'
 step('Remove it');
 const signIn = path.join(APPDATA, 'NoaCG Creator', 'sign-in');
 const speech = path.join(APPDATA, 'NoaCG Creator', 'speech');
-for (const one of [signIn, path.join(speech, 'one')]) fs.mkdirSync(one, { recursive: true });
+const claude = ['claude-key', 'parts', path.join('claude', 'tmp')].map((name) => path.join(APPDATA, 'NoaCG Creator', name));
+const notes = path.join(APPDATA, 'NoaCG Creator', 'claude', 'claude');
+for (const one of [signIn, path.join(speech, 'one'), path.join(claude[1], 'one'), claude[2], notes]) fs.mkdirSync(one, { recursive: true });
+fs.writeFileSync(claude[0], 'no real key');
 // It copies itself away and ends at once, so the end is waited for.
 run(path.join(folder, 'Uninstall.exe'), '/S');
 for (let waited = 0; fs.existsSync(folder) && waited < 90; waited += 1) await later(1000);
@@ -71,5 +74,7 @@ assert.notEqual(spawnSync('reg', ['query', KEY]).status, 0);
 assert.deepEqual(fs.readdirSync(projects), made, 'the projects stay');
 assert.ok(fs.existsSync(path.join(APPDATA, 'NoaCG Creator')), 'the chats stay without a yes');
 assert.ok(!fs.existsSync(signIn), 'the sign-in goes');
+assert.deepEqual(claude.filter((one) => fs.existsSync(one)), [], 'the API key and the program of Claude go');
+assert.ok(fs.existsSync(notes), 'the chats with Claude stay without a yes');
 assert.ok(!fs.existsSync(speech), 'the large download for dictation goes');
 step('All of it went through.');

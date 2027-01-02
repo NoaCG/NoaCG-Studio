@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { _electron } from 'playwright-core';
+import { GOOD } from './pdfs.mjs';
 import { withoutSite } from './without-site.mjs';
 
 const [executablePath, pictures] = process.argv.slice(2);
@@ -48,6 +49,15 @@ try {
   await window.fill('#name', `Trial ${Date.now()}`);
   await window.click('#new button');
   await window.waitForSelector('#empty');
+  // What reads Illustrator files came along.
+  await window.evaluate((all) => {
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(atob(all), (sign) => sign.charCodeAt(0))], 'Our strap.ai'));
+    document.querySelector('#canvas').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+  }, GOOD['strap.ai']().toString('base64'));
+  await window.waitForSelector('#given .given:has-text("Our strap.ai") select');
+  assert.equal((await window.evaluate(() => window.creator.do('view'))).given[0].name, 'Our strap layers');
+  await window.click('#given .given button');
   if (process.env.WITHOUT_SITE) console.log(await withoutSite(window));
   // Help names the commit, and the texts of the licences lie where it looks for them.
   assert.match((await window.evaluate(() => window.creator.do('view'))).build.commit, /^[0-9a-f]{40}$/);

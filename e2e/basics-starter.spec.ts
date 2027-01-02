@@ -1,12 +1,13 @@
-// covers: src/components/home/{StarterButton,CueRundown}.tsx, src/components/home/sections/ProductionsSection.tsx
+// covers: src/components/home/{StarterButton,BasicsPicker,CueRundown}.tsx, src/components/home/sections/ProductionsSection.tsx
 // covers: src/components/wizard/steps/ReadyProduction.tsx
 // covers: src/packs/basicsFiles.ts, src/model/basics.ts
 //
 // THE STARTER SHOW (docs/work-specs/basics/start-rules.md): every basic graphic in one press, from Home,
-// from an empty rundown and from the wizard's ready shows.
+// from an empty rundown and from the wizard's ready shows. And + Add's list, in a show that has cues
+// (picker-rules.md).
 import { expect, test, type Page } from '@playwright/test';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
-import { armStorageFailure, fillStorage } from './_storage';
+import { armStorageFailure, fillStorage, freeStorage } from './_storage';
 
 const ORDER = ['Starting soon', 'Corner logo', 'Title', 'Name', 'Two names', 'Topic', 'Text', 'List', 'Score', 'Timer', 'Countdown', 'Ticker', 'Thank you'];
 const LAST = '**/packs/basics/end.noacgpack.json';
@@ -21,6 +22,10 @@ async function holdLast(page: Page): Promise<() => void> {
   await page.route(LAST, async (route) => { await held; await route.continue(); });
   return () => release();
 }
+/** Deaf to the other tabs: what they write is met only in the database. */
+const deaf = (page: Page) => page.addInitScript(() => { window.BroadcastChannel = class { postMessage() {} close() {} addEventListener() {} removeEventListener() {} } as unknown as typeof BroadcastChannel; });
+/** The list of + Add. */
+const openList = async (page: Page) => { await page.getByTestId('rundown-add').click(); await page.getByTestId('menu-basics').click(); };
 const addMine = (page: Page, id: string) => page.evaluate(async (id) => {
   const { variantById } = await __noacgImport('/src/templates/catalog.ts');
   (await __noacgImport('/src/model/shows.ts')).addGraphicToShow(id, { ...variantById('lt01')!.create({}), name: 'Mine' }, {});
@@ -55,8 +60,10 @@ test('Home makes a show of all of them, and + Add goes on from there', async ({ 
   await expect(rowsOf(page)).toHaveCount(ORDER.length);
   const [made] = await stored(page);
   expect(made).toMatchObject({ name: 'Evening talk', cues: ORDER });
-  await page.getByTestId('rundown-add').click();
+  await openList(page);
+  await expect(page.getByTestId('basics-add-all')).toHaveCount(0);
   await page.getByTestId('basics-name').click();
+  await page.getByTestId('basics-add').click();
   await expect(rowsOf(page)).toHaveCount(ORDER.length + 1);
   expect((await stored(page))[0].basics).toEqual(made.basics);
 });
@@ -101,8 +108,7 @@ test('a cue that came during the wait stays the only one, and the page says so',
 });
 
 test('a cue from a tab this one has not heard of is not written over', async ({ page, context }) => {
-  // Deaf to the other tab: its write is met only in the database.
-  await page.addInitScript(() => { window.BroadcastChannel = class { postMessage() {} close() {} addEventListener() {} removeEventListener() {} } as unknown as typeof BroadcastChannel; });
+  await deaf(page);
   const id = await openEmpty(page, 'Two tabs');
   const other = await context.newPage();
   await other.goto('/app#/home');
@@ -115,6 +121,50 @@ test('a cue from a tab this one has not heard of is not written over', async ({ 
   await third.goto('/app#/home');
   await awaitDurableReady(third);
   expect((await stored(third))[0].cues).toEqual(['Mine']);
+});
+
+test('+ Add, all of them: another tab\'s cue stays and is not doubled, and a refused save leaves ticks and selection', async ({ page, context }) => {
+  await armStorageFailure(page);
+  await deaf(page);
+  const id = await openEmpty(page, 'Tabs');
+  await addMine(page, id);
+  await page.evaluate(async (id) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    m.addShowCue(id, m.loadShows()[0].graphics[0].id, { label: 'Second' });
+  }, id);
+  await rowsOf(page).nth(1).getByTestId('select-cue').click();
+  await openList(page);
+  await page.getByTestId('basics-title').click();
+  await fillStorage(page);
+  await page.getByTestId('basics-add').click();
+  await expect(page.getByTestId('rundown-note')).toContainText('Nothing was added');
+  await expect(rowsOf(page)).toHaveCount(2);
+  await expect(rowsOf(page).nth(1)).toHaveClass(/selected/);
+  await openList(page);
+  await expect(page.getByTestId('basics-title')).toHaveAttribute('aria-checked', 'true');
+  await freeStorage(page);
+  await page.keyboard.press('Escape');
+  await settleDurableWrites(page);
+
+  const other = await context.newPage();
+  await other.goto(`/app#/production/${id}`);
+  await awaitDurableReady(other);
+  await openList(other);
+  await other.getByTestId('basics-start').click();
+  await other.getByTestId('basics-add').click();
+  await expect(rowsOf(other)).toHaveCount(3);
+  await settleDurableWrites(other);
+  await expect(rowsOf(page)).toHaveCount(2);
+
+  await openList(page);
+  await page.getByTestId('basics-add-all').click();
+  // The other tab's Starting soon first, as it was stored first.
+  const all = ['Mine', 'Mine', ...ORDER];
+  await expect.poll(async () => (await stored(page))[0].cues).toEqual(all);
+  await expect(rowsOf(page)).toHaveCount(all.length);
+  await expect(rowsOf(page).nth(3)).toHaveClass(/selected/);
+  // As with every add over another tab's change, the history ends there and the page says so.
+  await expect(page.getByTestId('rundown-note')).toContainText('The rundown changed elsewhere');
 });
 
 test('the wizard has it among the ready shows', async ({ page }) => {

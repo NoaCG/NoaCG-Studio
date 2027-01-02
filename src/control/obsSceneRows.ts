@@ -4,7 +4,7 @@
 // it in Node against an oracle written from the Rules.
 
 import { SCENE_SEEN_MAX, sceneLinkName, type LiveEntry, type LivePresenceStatus } from './livePath';
-import { NOT_ANSWERING_MS, TONE_RANK, ageWords, oneEntryPerOutput, presentLine, sceneScopeBehind, type ExpectedOutput, type HeldVersion, type PublishedScenes, type ReadyTone } from './readiness';
+import { NOT_ANSWERING_MS, PUBLISH_TO_LOAD, TONE_RANK, ageWords, missedItsScene, oneEntryPerOutput, presentLine, type ExpectedOutput, type HeldVersion, type PublishedScenes, type ReadyTone } from './readiness';
 
 /** A scene as the rows need it (model/obsScenes.ts `ObsScene`). */
 export interface RowScene {
@@ -124,7 +124,7 @@ export function sceneRows(input: {
   expected: readonly ExpectedOutput[];
   published: HeldVersion | null;
   /** The published scenes with their version, so a link that missed a scene-only publish reads
-   *  behind here as on the Outputs list (readiness.ts `sceneScopeBehind`). */
+   *  behind here as on the Outputs list (readiness.ts `missedItsScene`). */
   publishedScenes?: PublishedScenes | null;
   /** This page waits for the outputs' word on what it published (readiness.ts). */
   updating?: boolean;
@@ -180,7 +180,7 @@ export function sceneRows(input: {
     /** One loaded link's line: its READY words, or Publish to load. */
     const linkLine = (link: LiveEntry): { tone: ReadyTone; state: string; detail: string[] } => {
       // Unless it missed the publish that named its scene: then it is behind, as the Outputs list says.
-      if (!link.scene?.known && !sceneScopeBehind(link, input.published, input.publishedScenes)) return { tone: 'warn', state: 'Publish to load', detail: ['The link loaded before this scene was published. Publish, and it builds the scene’s graphics.'] };
+      if (!link.scene?.known && !missedItsScene(link, input.published, input.publishedScenes)) return PUBLISH_TO_LOAD;
       const line = presentLine(link, scene.name, input.published, input.publishedScenes, input.updating);
       return { tone: line.tone, state: line.state === 'Ready for playout' ? 'Ready, connected' : line.state, detail: line.detail };
     };

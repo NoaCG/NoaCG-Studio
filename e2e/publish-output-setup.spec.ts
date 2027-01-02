@@ -767,6 +767,12 @@ test('with OBS scenes the panel copies each scene link, the Live dock link and t
   await row.getByTestId('obs-scene-copy').click();
   await expect.poll(clipboard).toBe(`${base}&scene=${desk}`);
   await expect(row.getByTestId('obs-scene-copy')).toHaveText('Copied');
+  // The scene links' own steps say how a score stays right on a Cut (#5466).
+  const sceneSteps=panel.getByTestId('obs-scene-steps');
+  await expect(sceneSteps).toHaveCount(0);
+  await panel.getByTestId('obs-scene-steps-toggle').click();
+  await expect(sceneSteps.locator('li')).toHaveText([/that scene's link/,/a Cut can show its old picture first.*Add Existing to put the same source in your other OBS scenes too, wholly outside the picture/]);
+  await panel.getByTestId('obs-scene-steps-toggle').click();
   await panel.getByTestId('obs-dock-copy').click();
   // The permanent dock link (obs-scene-operations AC-9): one for every production.
   const dock=`${origin}/app#/dock`;

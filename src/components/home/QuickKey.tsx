@@ -36,26 +36,32 @@ export default function QuickKey({ button, size, state, quiet, mark: at, color, 
   const { word, value } = quickWords(state, mark?.state ?? null);
   const refused = !onChoose && !!state.refused;
   const why = mark?.note ?? state.refused ?? undefined;
+  const { waits } = state;
   const whole = [name || word, graphic].filter(Boolean).join(', ');
-  const className = `pd-key pd-quick pd-key-${size} is-${state.kind}${state.on ? ' is-on' : ''}${chosen ? ' chosen' : ''}${mark?.state === 'said' ? ' said' : ''}${refused ? ' refused' : ''}${size !== 'S' && word === 'Off air' ? ' is-idle' : ''}${state.resets ? ' is-reset' : ''}${state.kind === 'gone' && button.control?.startsWith('step:') ? ' was-figure' : ''}`;
+  const waiting = !!waits && (waits.to !== null || waits.unsure);
+  const className = `pd-key pd-quick pd-key-${size} is-${state.kind}${state.on ? ' is-on' : ''}${chosen ? ' chosen' : ''}${mark?.state === 'said' ? ' said' : ''}${refused ? ' refused' : ''}${size !== 'S' && word === 'Off air' ? ' is-idle' : ''}${state.resets ? ' is-reset' : ''}${state.kind === 'gone' && button.control?.startsWith('step:') ? ' was-figure' : ''}${waiting ? ' waits' : ''}`;
   const shown = quiet && word === state.word ? '' : word;
+  const next = waits?.to != null ? ` → ${waits.to}` : '';
+  const says = name && shown && <i>{shown}</i>;
+  const goes = waits && <small className="pd-goes pvw" aria-hidden="true">→ PVW</small>;
   const style = color && state.kind !== 'gone' ? ({ '--pd-own': BUTTON_COLORS[color] } as CSSProperties) : undefined;
   const middle = (
     <span className="pd-quick-says">
       <span>{name || word}</span>
-      {figure && <b className={`${cardWords.figureClass(figure.declared, value)}${value.length > 8 ? ' least' : ''}`}>{value}</b>}
-      {name && shown && <i>{shown}</i>}
+      {figure && <b className={`${cardWords.figureClass(figure.declared, value + next)}${(value + next).length > 8 ? ' least' : ''}`}>{value}{next && <em>{next}</em>}</b>}
+      {size !== 'S' && goes ? <small className="pd-figure-foot">{says}{goes}</small> : says}
+      {size === 'S' && !waiting && (!says || mark?.state === 'sending') && goes}
     </span>
   );
   if (figure && !onChoose) {
     const by = stepOfButton(button.by);
     const half = (to: -1 | 1) => (
-      <button type="button" data-board-button={halfOf(button.id, to)} aria-label={`${whole} ${to < 0 ? '−' : '+'}${by}`} title={why ?? whole} data-testid={to < 0 ? 'dashboard-minus' : 'dashboard-plus'}>
+      <button type="button" data-board-button={halfOf(button.id, to)} aria-label={`${whole} ${to < 0 ? '−' : '+'}${by}${waits ? ', Preview' : ''}`} title={why ?? whole} data-testid={to < 0 ? 'dashboard-minus' : 'dashboard-plus'}>
         {to < 0 ? '−' : '+'}{by > 1 ? by : ''}
       </button>
     );
     return (
-      <span className={className} style={style} role="group" aria-label={`${whole}, ${value}${word ? `, ${word}` : ''}`} title={why ?? whole} data-mark={mark?.state} data-testid="dashboard-figure">
+      <span className={className} style={style} role="group" aria-label={`${whole}, ${value}${waits?.to != null ? `, ${waits.to} waits for Update` : ''}${word ? `, ${word}` : ''}`} title={why ?? whole} data-mark={mark?.state} data-testid="dashboard-figure">
         {half(-1)}
         {middle}
         {half(1)}

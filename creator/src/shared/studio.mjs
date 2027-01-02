@@ -3276,9 +3276,222 @@ function handedOver(rows, graphics, request, mintId) {
   );
   return { cues, ...folders.length ? { folders } : {}, ...profile ? { profile } : {} };
 }
+
+// raw:/home/user/wt-own/src/assets/OFL.txt
+var OFL_default = 'NoaCG Studio bundles seventeen fonts. Each is licensed under the SIL Open Font\nLicense, Version 1.1, reproduced in full below. The copyright notice for every\nbundled font follows; the licence text after them applies to all seventeen.\n\nCopyright 2020 The Inter Project Authors (https://github.com/rsms/inter)\nCopyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)\nCopyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)\nCopyright 2018 The Manrope Project Authors (https://github.com/sharanda/manrope)\nCopyright 2020 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)\nCopyright 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont)\nCopyright © 2010 by Dharma Type.\nCopyright 2017 The Playfair Display Project Authors (https://github.com/clauseggers/Playfair-Display), with Reserved Font Name "Playfair Display"\nCopyright 2014 The Source Serif 4 Project Authors (https://github.com/adobe-fonts/source-serif)\nCopyright © 2017 IBM Corp. with Reserved Font Name "Plex"\nCopyright 2020 The Libre Franklin Project Authors (https://github.com/googlefonts/Libre-Franklin)\nCopyright 2019 The Sora Project Authors (https://github.com/sora-xor/sora-font)\nCopyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)\nCopyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont.git)\nCopyright 2019 The Big Shoulders Project Authors (https://github.com/xotypeco/big_shoulders)\nCopyright 2020 The Saira Project Authors (https://github.com/Omnibus-Type/Saira)\nCopyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)\n\nOf these, "Playfair Display" and "Plex" are declared Reserved Font Names by\ntheir copyright holders; NoaCG ships the fonts unmodified under their original\nnames, which the OFL permits. None of the other bundled fonts declares one.\n\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.\nThis license is copied below, and is also available with a FAQ at:\nhttps://scripts.sil.org/OFL\n\n\n-----------------------------------------------------------\nSIL OPEN FONT LICENSE Version 1.1 - 26 February 2007\n-----------------------------------------------------------\n\nPREAMBLE\nThe goals of the Open Font License (OFL) are to stimulate worldwide\ndevelopment of collaborative font projects, to support the font creation\nefforts of academic and linguistic communities, and to provide a free and\nopen framework in which fonts may be shared and improved in partnership\nwith others.\n\nThe OFL allows the licensed fonts to be used, studied, modified and\nredistributed freely as long as they are not sold by themselves. The\nfonts, including any derivative works, can be bundled, embedded, \nredistributed and/or sold with any software provided that any reserved\nnames are not used by derivative works. The fonts and derivatives,\nhowever, cannot be released under any other type of license. The\nrequirement for fonts to remain under this license does not apply\nto any document created using the fonts or their derivatives.\n\nDEFINITIONS\n"Font Software" refers to the set of files released by the Copyright\nHolder(s) under this license and clearly marked as such. This may\ninclude source files, build scripts and documentation.\n\n"Reserved Font Name" refers to any names specified as such after the\ncopyright statement(s).\n\n"Original Version" refers to the collection of Font Software components as\ndistributed by the Copyright Holder(s).\n\n"Modified Version" refers to any derivative made by adding to, deleting,\nor substituting -- in part or in whole -- any of the components of the\nOriginal Version, by changing formats or by porting the Font Software to a\nnew environment.\n\n"Author" refers to any designer, engineer, programmer, technical\nwriter or other person who contributed to the Font Software.\n\nPERMISSION & CONDITIONS\nPermission is hereby granted, free of charge, to any person obtaining\na copy of the Font Software, to use, study, copy, merge, embed, modify,\nredistribute, and sell modified and unmodified copies of the Font\nSoftware, subject to the following conditions:\n\n1) Neither the Font Software nor any of its individual components,\nin Original or Modified Versions, may be sold by itself.\n\n2) Original or Modified Versions of the Font Software may be bundled,\nredistributed and/or sold with any software, provided that each copy\ncontains the above copyright notice and this license. These can be\nincluded either as stand-alone text files, human-readable headers or\nin the appropriate machine-readable metadata fields within text or\nbinary files as long as those fields can be easily viewed by the user.\n\n3) No Modified Version of the Font Software may use the Reserved Font\nName(s) unless explicit written permission is granted by the corresponding\nCopyright Holder. This restriction only applies to the primary font name as\npresented to the users.\n\n4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font\nSoftware shall not be used to promote, endorse or advertise any\nModified Version, except to acknowledge the contribution(s) of the\nCopyright Holder(s) and the Author(s) or with their explicit written\npermission.\n\n5) The Font Software, modified or unmodified, in part or in whole,\nmust be distributed entirely under this license, and must not be\ndistributed under any other license. The requirement for fonts to\nremain under this license does not apply to any document created\nusing the Font Software.\n\nTERMINATION\nThis license becomes null and void if any of the above conditions are\nnot met.\n\nDISCLAIMER\nTHE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,\nEXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF\nMERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT\nOF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE\nCOPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,\nINCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL\nDAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING\nFROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM\nOTHER DEALINGS IN THE FONT SOFTWARE.\n';
+
+// src/model/fonts.ts
+var FONTS = [
+  {
+    id: "inter",
+    family: "Inter",
+    file: "inter.woff2",
+    weights: [400, 800],
+    styleTags: ["minimal", "glass", "cinematic"],
+    fallback: "Arial, sans-serif",
+    blurb: "Neutral, crisp UI classic.",
+    tabularFigures: true
+  },
+  {
+    id: "space-grotesk",
+    family: "Space Grotesk",
+    file: "space-grotesk.woff2",
+    weights: [400, 700],
+    styleTags: ["noacg", "minimal", "glass", "sticker"],
+    fallback: "Arial, sans-serif",
+    blurb: "Modern grotesque with a technical edge — the NoaCG house display face.",
+    tabularFigures: true
+  },
+  {
+    id: "jetbrains-mono",
+    family: "JetBrains Mono",
+    file: "jetbrains-mono.woff2",
+    weights: [400, 700],
+    styleTags: ["noacg", "arcade"],
+    fallback: 'Consolas, "Courier New", monospace',
+    blurb: "Technical monospace — labels, data, timecode (the NoaCG house label face).",
+    tabularFigures: true
+  },
+  {
+    id: "manrope",
+    family: "Manrope",
+    file: "manrope.woff2",
+    weights: [400, 800],
+    styleTags: ["glass", "minimal", "cinematic"],
+    fallback: "Arial, sans-serif",
+    blurb: "Soft, rounded, friendly — social/stream feel.",
+    tabularFigures: true
+  },
+  {
+    id: "archivo",
+    family: "Archivo",
+    file: "archivo.woff2",
+    weights: [400, 900],
+    styleTags: ["sport", "minimal", "editorial", "sticker"],
+    fallback: "Arial, sans-serif",
+    blurb: "Sturdy grotesque; heavy weights hit hard.",
+    tabularFigures: true
+  },
+  {
+    id: "oswald",
+    family: "Oswald",
+    file: "oswald.woff2",
+    weights: [400, 700],
+    styleTags: ["sport", "editorial", "showtime"],
+    fallback: '"Arial Narrow", Arial, sans-serif',
+    blurb: "Condensed broadcast workhorse — big names, tight space.",
+    tabularFigures: false,
+    numericFallbackId: "saira"
+    // the sport family's data face — semi-condensed like Oswald, and 400-900 so a heavy scoreline still has a weight to reach
+  },
+  {
+    id: "bebas-neue",
+    family: "Bebas Neue",
+    file: "bebas-neue.woff2",
+    weights: [400, 400],
+    styleTags: ["sport", "cinematic"],
+    fallback: '"Arial Narrow", Arial, sans-serif',
+    blurb: "All-caps display impact; pair with a quiet body font.",
+    tabularFigures: true
+  },
+  // ── The 2026-08 growth set (docs/GOALS_ARCHIVE.md "Student release" step 5): every style family
+  // gets at least three strong faces, and the catalog gains its first serifs. All variable
+  // latin-subset woff2 from Google Fonts, OFL 1.1 - each copyright line is appended to
+  // src/assets/OFL.txt (the licence follows the bytes, src/export/AGENTS.md). Every face, these
+  // and the seven above, also ships Google's latin-ext file of the same version beside it
+  // (`latinExtFile`), fetched with the same axes so its outlines match the latin file's.
+  {
+    id: "playfair-display",
+    family: "Playfair Display",
+    file: "playfair-display.woff2",
+    weights: [400, 900],
+    styleTags: ["editorial", "cinematic", "showtime"],
+    fallback: 'Georgia, "Times New Roman", serif',
+    blurb: "Editorial display serif — mastheads, culture, title cards.",
+    tabularFigures: false,
+    numericFallbackId: "source-serif-4"
+    // the editorial serif that can hold a width — a serif design keeps a serif number
+  },
+  {
+    id: "source-serif-4",
+    family: "Source Serif 4",
+    file: "source-serif-4.woff2",
+    weights: [400, 700],
+    styleTags: ["editorial"],
+    fallback: 'Georgia, "Times New Roman", serif',
+    blurb: "Readable text serif — printed-page warmth for longer lines.",
+    tabularFigures: true
+  },
+  {
+    id: "ibm-plex-sans",
+    family: "IBM Plex Sans",
+    file: "ibm-plex-sans.woff2",
+    weights: [100, 700],
+    styleTags: ["minimal", "editorial"],
+    fallback: "Arial, sans-serif",
+    blurb: "Engineered grotesque — corporate clarity without coldness.",
+    tabularFigures: true
+  },
+  {
+    id: "libre-franklin",
+    family: "Libre Franklin",
+    file: "libre-franklin.woff2",
+    weights: [400, 800],
+    styleTags: ["editorial", "minimal"],
+    fallback: "Arial, sans-serif",
+    blurb: "American newsroom grotesque — headlines with heritage.",
+    tabularFigures: false,
+    numericFallbackId: "archivo"
+    // the same grotesque voice one notch sturdier; shares editorial and minimal
+  },
+  {
+    id: "sora",
+    family: "Sora",
+    file: "sora.woff2",
+    weights: [400, 800],
+    styleTags: ["noacg", "glass"],
+    fallback: "Arial, sans-serif",
+    blurb: "Geometric with a tech pulse — esports and product.",
+    tabularFigures: true
+  },
+  {
+    id: "outfit",
+    family: "Outfit",
+    file: "outfit.woff2",
+    weights: [400, 900],
+    styleTags: ["glass", "minimal"],
+    fallback: "Arial, sans-serif",
+    blurb: "Clean geometric rounds — the modern stream look.",
+    tabularFigures: true
+  },
+  {
+    id: "anton",
+    family: "Anton",
+    file: "anton.woff2",
+    weights: [400, 400],
+    styleTags: ["sport", "cinematic"],
+    fallback: '"Arial Narrow", Arial, sans-serif',
+    blurb: "One heavy condensed shout — scorelines and stings.",
+    tabularFigures: false,
+    numericFallbackId: "saira"
+    // Anton exists at one weight only, so its numbers borrow the sport family's data face
+  },
+  {
+    id: "big-shoulders",
+    family: "Big Shoulders",
+    file: "big-shoulders.woff2",
+    weights: [400, 900],
+    styleTags: ["cinematic", "sport"],
+    fallback: '"Arial Narrow", Arial, sans-serif',
+    blurb: "Condensed display with attitude — posters and openers.",
+    tabularFigures: false,
+    numericFallbackId: "saira"
+    // condensed display paired with the condensed data face beside it
+  },
+  {
+    id: "saira",
+    family: "Saira",
+    file: "saira.woff2",
+    weights: [400, 900],
+    styleTags: ["sport", "arcade"],
+    fallback: "Arial, sans-serif",
+    blurb: "Semi-condensed technical family — sport data and names.",
+    tabularFigures: true
+  },
+  {
+    id: "dm-sans",
+    family: "DM Sans",
+    file: "dm-sans.woff2",
+    weights: [400, 900],
+    styleTags: ["minimal", "glass"],
+    fallback: "Arial, sans-serif",
+    blurb: "Friendly geometric — quiet, current, versatile.",
+    tabularFigures: false,
+    numericFallbackId: "outfit"
+    // the geometric sibling — shares glass and minimal, and the same round voice
+  }
+];
+var FONT_LICENSE_NOTE = licenseNoteWith(`Fonts you imported yourself are NOT covered by any of this and are governed by their own
+licences — make sure you have the right to embed and distribute them before sharing a
+package that contains one.`);
+function licenseNoteWith(importedParagraph) {
+  return `# Font licenses
+
+The fonts under fonts/ that came from this builder's bundled set are licensed under the
+SIL Open Font License, Version 1.1. They may be bundled, embedded, redistributed and used
+commercially, but not sold on their own. The complete licence and the copyright notice for
+every bundled font follow.
+
+${importedParagraph}
+
+----------------------------------------------------------------------
+
+${OFL_default}`;
+}
 export {
   DURATION_RULE,
   FILE_MAX_BYTES,
+  FONTS,
   SHEET_TIMEOUT_MS,
   SHOW_ROW_KINDS,
   STUDIO_KEYS,

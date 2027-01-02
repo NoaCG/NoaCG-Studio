@@ -40,6 +40,7 @@ on:
       - 'src/templates/types/**'
       - 'src/ai/lite/contract.ts'
       - 'src/assets/animationLiteral.ts'
+      - 'src/assets/OFL.txt'
       - 'src/assets/assetUtils.ts'
       - 'src/assets/paletteExtract.ts'
       - 'src/blocks/animData.ts'
@@ -87,6 +88,7 @@ on:
       - 'src/model/deliveryPlan.ts'
       - 'src/model/fieldDescriptors.ts'
       - 'src/model/figureWithin.ts'
+      - 'src/model/fonts.ts'
       - 'src/model/graphicDoc.ts'
       - 'src/model/htmlText.ts'
       - 'src/model/liveDataMark.ts'
@@ -324,7 +326,7 @@ jobs:
         if: ${{ matrix.part != 'shows' }}
         env:
           PART: ${{ matrix.part }}
-          WALKS: ${{ matrix.part == 'window' && (runner.os == 'macOS' && 'window-key window window-basics' || 'window') || runner.os == 'Linux' && 'window-show window-choices window-export window-import window-speak window-building window-update window-basics window-key' || 'window-speak window-basics window-key' }}
+          WALKS: ${{ matrix.part == 'window' && (runner.os == 'macOS' && 'window-key window window-basics' || 'window') || runner.os == 'Linux' && 'window-show window-choices window-export window-import window-pages window-speak window-building window-update window-basics window-key' || 'window-pages window-speak window-basics window-key' }}
         run: |
           # Electron's own protection needs this on Ubuntu.
           [ "$RUNNER_OS" != Linux ] || sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0

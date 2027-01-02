@@ -30,7 +30,7 @@ import {
   type PrepRequest,
 } from '../../control/prepareLive';
 import type { PingAnswer } from '../../control/hostedControl';
-import { describeReadiness, type ExpectedOutput, type HeldVersion, type OutputLine, type ReadyStamp } from '../../control/readiness';
+import { describeReadiness, type ExpectedOutput, type HeldVersion, type OutputLine, type PublishedScenes, type ReadyStamp } from '../../control/readiness';
 import type { LivePresenceView } from './OutputHealth';
 
 type Phase = 'idle' | 'publishing' | 'preparing' | 'done';
@@ -51,6 +51,7 @@ export function usePrepareForLive({
   presence,
   expected,
   published,
+  scenes,
   unpublishedChanges,
   recheckChanges,
   publish,
@@ -67,6 +68,8 @@ export function usePrepareForLive({
   expected: ExpectedOutput[];
   /** The version the server holds, as this page knows it (null: never published with a stamp). */
   published: HeldVersion | null;
+  /** The published OBS scenes, with their version: what an old scene link is told by. */
+  scenes: PublishedScenes | null;
   /** The production was edited since its last publish. */
   unpublishedChanges: boolean;
   /** Asked at the press when `unpublishedChanges` is false: has anything changed since the publish,
@@ -125,6 +128,7 @@ export function usePrepareForLive({
     peers: presence.peers,
     expected,
     published: target ?? published,
+    scenes,
     fallback: { tone: 'idle', label: '', short: '', why: '', outputs: 0, source: 'none', show: false },
     now,
   });

@@ -604,6 +604,9 @@ test('OBS scenes: a graphic added to a second scene becomes its copy, Take and O
   // All out clears the hand-taken cue only: on stays on, out stays out (C9). The button says so.
   await expect(page.getByTestId('verb-out-all')).toHaveAttribute('title', /except the scenes’ graphics/);
   await take('Hand');
+  // Hand is on no scene's link, and its row says so (#5467).
+  await expect(row('Hand').getByTestId('cue-no-scene')).toHaveText('In no scene');
+  await expect(row('Hairline').getByTestId('cue-no-scene')).toHaveCount(0);
   await page.getByTestId('verb-out-all').click();
   await expect(row('Hand')).not.toHaveClass(/up-here/);
   await expect(row('Hairline')).toHaveClass(/up-here/);
@@ -1611,6 +1614,13 @@ test('a drop that cannot land is said while it hovers and after, and nothing mov
   await page.getByTestId('rundown-add').click();
   await page.getByTestId('menu-add-osc').click();
   await expect(page.getByTestId('rundown-note')).toContainText('OSC cue is an OSC cue, and a folder that plays through plays clips and audio files only.');
+  // The basic graphics too, before their files are waited for: here these never come.
+  await page.route('**/packs/basics/**', () => {});
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('menu-basics').click();
+  await page.getByTestId('basics-name').click();
+  await page.getByTestId('basics-add').click();
+  await expect(page.getByTestId('rundown-note')).toContainText('Name is a graphic, and a folder that plays through');
   await expect.poll(() => drawn(page)).toEqual(['Hairline', '[Folder 1]', '  ALPHA', '  BRAVO', '  CHARLIE']);
   expect(await writes()).toBe(0);
 });

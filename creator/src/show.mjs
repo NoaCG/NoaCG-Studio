@@ -650,15 +650,18 @@ export function arranged(rundown, order, titles, before) {
   // The ones at the end that no row named stand there without one too, in their own order.
   for (let last = Infinity; rows.at(-1)?.new && !rows.at(-1).folder && all.indexOf(rows.at(-1).title) < last;) last = all.indexOf(rows.pop().title);
   if (isDeepStrictEqual(unique([...rows.map(({ title }) => title).filter(Boolean), ...all]), all)) return rundown;
-  // A name can be longer than a cue's may be.
-  const cues = rows.map(({ cue, folder, new: isNew }) => (isNew && !folder && cue.label.length > LONGEST.label ? { ...cue, label: cue.label.slice(0, LONGEST.label).trim() } : cue));
-  if (!folders.length) return { ...file, cues };
+  // A name can be longer than a cue's may be. What is pinned by it follows.
+  const short = (label) => label.slice(0, LONGEST.label).trim();
+  const long = rows.filter(({ cue, folder, new: isNew }) => isNew && !folder && cue.label.length > LONGEST.label).map(({ cue }) => cue);
+  const cues = rows.map(({ cue }) => (long.includes(cue) ? { ...cue, label: short(cue.label) } : cue));
+  const pins = long.length && file.pins && { pins: file.pins.map((pin) => (long.some(({ label }) => label === text(pin?.cue)) ? { ...pin, cue: short(text(pin.cue)) } : pin)) };
+  if (!folders.length) return { ...file, ...pins, cues };
   const now = file.folders.map((one) => {
     const has = rows.filter(({ folder }) => folder === text(one.name)).map(({ cue }) => labelOf(cue));
     const kept = one.cues.filter((label) => has.includes(text(label)));
     return { ...one, cues: [...kept, ...has.filter((label) => !kept.map(text).includes(label))] };
   });
-  return { ...file, cues, folders: now };
+  return { ...file, ...pins, cues, folders: now };
 }
 
 // ── What changed ───────────────────────────────────────────────────────────────────────────────

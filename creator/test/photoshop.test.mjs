@@ -9,13 +9,14 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { setTimeout as later } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { brought, materialNote } from '../src/material.mjs';
+import { Unread } from '../src/pages.mjs';
 import { aboutOf, keepLayers, layersNote, toPerson } from '../src/photoshop.mjs';
 import { AgentSession } from '../src/session.mjs';
 import { Workbench } from '../src/workbench.mjs';
 
 const agent = { id: 'stand-in', name: 'Stand-in', mode: 'default', adapter: 'stand-in' };
 const REPORT = { layers: [{ name: 'Name', path: ['Text'], state: 'editable', notes: [] }], typefaces: [], comparison: { result: 'agrees', share: 0, layers: [], unchecked: [], standIn: [], notes: [], moves: [] } };
-let root; let project; let bench; let calls; let answers; let wait;
+let pageOf; let root; let project; let bench; let calls; let answers; let wait;
 
 /** Answers as `noacg psd` does: by the name of the file. */
 const run = async ([, file, ...args], { signal }) => {
@@ -53,7 +54,7 @@ beforeEach(async () => {
       start: { file: process.execPath, args: [fileURLToPath(new URL('stand-in.mjs', import.meta.url))], options: {} },
       env: { ...process.env, STAND_IN_MEMORY: path.join(root, 'memory.json') },
     }),
-    own: { old: path.join(root, 'old'), run },
+    own: { old: path.join(root, 'old'), run, page: (...call) => pageOf(...call) },
   });
   await bench.findAgents();
   await bench.create('News');
@@ -168,7 +169,7 @@ test('while a file is read no message goes out, and taking it out ends the readi
   await bench.own.add([file('Strap.psd'), file('Second.psd')]);
   assert.deepEqual((await given()).map(({ label, reading }) => [label, reading]), [['Strap.psd', true], ['Second.psd', true]]);
   assert.equal(await bench.send('Use it'), false);
-  assert.match(await notice(), /^Wait until the Photoshop file is read/);
+  assert.match(await notice(), /^Wait until the file is read/);
   await until(() => calls.length === 1);
   const [{ signal }] = calls;
   bench.own.drop((await given())[0].name);
@@ -394,4 +395,113 @@ test('a fault after the step was kept leaves the step whole', async () => {
   delete bench.own.recorded;
   await bench.undo();
   assert.deepEqual([await notice(), material()], [null, []]);
+});
+
+const PNG = Buffer.from('89504e470d0a1a0a0000000d494844520000000a0000000a0806000000', 'hex');
+/** What the closed window gives for a page of an Illustrator or PDF file. */
+const PAGE = {
+  drawing: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080"><text id="Anna" x="190" y="895" font-size="60" font-family="face 0">Anna</text></svg>',
+  picture: Buffer.concat([PNG, Buffer.alloc(8)]),
+  report: JSON.stringify({ width: 1920, height: 1080, texts: ['Anna'], faces: [{ name: 'Inter-Bold', texts: ['Anna'] }], pictures: [], hidden: ['Notes'], share: { whole: 0.001 }, pictureOpaque: false }),
+};
+
+test('an Illustrator file comes as layers in one step, and a PDF only when it is to be the graphic', async () => {
+  const asked = [];
+  pageOf = async (at, { page }) => { asked.push([path.basename(at), page]); return PAGE; };
+  const at = file('Our strap.ai', '%PDF-1.7');
+  await add(at);
+  assert.deepEqual([material(), await given()], [['Our strap layers'], [{ name: 'Our strap layers', label: 'Our strap.ai', use: 'artwork', uses: ['artwork', 'logo', 'picture', 'example'], finished: true }]]);
+  assert.match(fs.readFileSync(path.join(project, 'material', 'Our strap layers', 'artwork.svg'), 'utf8'), /font-family="Inter" font-weight="700"/);
+  assert.equal(await notice(), 'Our strap.ai is here. Not kept as it was: Notes.');
+  await bench.send('Make it');
+  assert.match(heard(), /"material\/Our strap layers" is the person's own Illustrator file, made into layers\. Import .*TEXTS WERE NOT COMPARED/s);
+  await bench.undo();
+  await add(file('Brief.pdf', '%PDF-1.7'));
+  assert.ok(material().includes('Brief.pdf'));
+  await bench.own.add([file('Strap.pdf', '%PDF-1.7')], [], 'artwork');
+  await bench.own.photoshop.settled();
+  assert.ok(material().includes('Strap layers'));
+  assert.deepEqual(asked, [['Our strap.ai', null], ['Strap.pdf', null]]);
+  assert.equal(calls.length, 0, 'noacg psd has nothing to do with it');
+});
+
+test('of several pages the person chooses one', async () => {
+  pageOf = async (_at, { page }) => (page === null ? { pages: ['Page 1', 'Page 2'] } : { ...PAGE, report: PAGE.report.replace('Notes', `Of ${page}`) });
+  await add(file('Set.ai', '%PDF-1.7'));
+  assert.deepEqual((await bench.view()).choosing.templates.map(({ title }) => title), ['Page 1', 'Page 2']);
+  await bench.own.choose('1');
+  await bench.own.photoshop.settled();
+  assert.deepEqual([(await given())[0].label, await notice()], ['Set.ai, Page 2', 'Set.ai, Page 2 is here. Not kept as it was: Of 1.']);
+});
+
+test('a page that cannot be made into layers well comes as the file, in one step, and a closed file says why', async () => {
+  pageOf = async () => { throw new Unread('unfit: differs'); };
+  const before = await steps();
+  await add(file('Hard.ai', '%PDF-1.7'));
+  assert.deepEqual([material(), await notice(), await steps()], [['Hard.pdf'], null, before + 1]);
+  assert.deepEqual((await given()).map(({ label }) => label), ['Hard.ai']);
+  await bench.undo();
+  assert.deepEqual([material(), await given()], [[], []]);
+  // So does one whose drawing holds what the reader never makes.
+  pageOf = async () => ({ ...PAGE, drawing: PAGE.drawing.replace('<text', '<script/><text') });
+  await bench.own.add([file('Sly.pdf', '%PDF-1.7')], [], 'artwork');
+  await bench.own.photoshop.settled();
+  assert.deepEqual(material(), ['Sly.pdf']);
+  await bench.undo();
+  for (const [why, says] of [['password', /^Shut\.ai is locked with a password/], ['damaged', /^Shut\.ai /]]) {
+    pageOf = async () => { throw new Unread(why); };
+    await add(file('Shut.ai', '%PDF-1.7'));
+    assert.match(await notice(), says);
+    assert.deepEqual([material(), await given()], [[], []]);
+  }
+  pageOf = async () => ({ ...PAGE, report: PAGE.report.replace('"texts":["Anna"]', '"texts":["This is an Adobe Illustrator File that was saved without PDF Content."]') });
+  await add(file('Bare.ai', '%PDF-1.7'));
+  assert.match(await notice(), /^Bare\.ai was saved for Illustrator only/);
+  assert.deepEqual(material(), []);
+});
+
+test('a pasted page that gives no layers is kept, and one that changed meanwhile is not taken', async () => {
+  const at = file('Pasted.ai', '%PDF-1.7');
+  pageOf = async () => { throw new Unread('slow'); };
+  await bench.own.add([at], [at]);
+  fs.rmSync(at);
+  await bench.own.photoshop.settled();
+  assert.deepEqual(material(), ['Pasted.pdf']);
+  pageOf = async (from) => { fs.appendFileSync(from, 'more'); throw new Unread('slow'); };
+  await add(file('Moved.ai', '%PDF-1.7'));
+  assert.equal(await notice(), 'Moved.ai changed while Creator read it. Add it again.');
+  assert.deepEqual(material(), ['Pasted.pdf']);
+});
+
+test('taking a page out, or leaving the project, ends its reading and leaves nothing', async () => {
+  let [begun, ended] = [0, 0];
+  pageOf = (_at, { signal }) => new Promise((_done, fail) => { begun += 1; signal.addEventListener('abort', () => { ended += 1; fail(new Unread('stopped')); }); });
+  await bench.own.add([file('One.ai', '%PDF-1.7'), file('Two.ai', '%PDF-1.7')]);
+  await until(async () => begun === 1);
+  const [one] = await given();
+  bench.own.drop(one.name);
+  await until(async () => ended === 1);
+  // The next one has its turn now.
+  await until(async () => begun === 2);
+  await until(async () => (await given()).length === 1);
+  await bench.create('Other');
+  await bench.own.photoshop.settled();
+  assert.deepEqual([ended, material(), await given()], [2, [], []]);
+});
+
+test('the page that was chosen is named when it gives no layers, and an old Illustrator file hears what to save', async () => {
+  pageOf = async (_at, { page }) => { if (page === null) return { pages: ['Page 1', 'Page 2'] }; throw new Unread('unfit: differs'); };
+  await add(file('Set.ai', '%PDF-1.7'));
+  await bench.own.choose('1');
+  await bench.own.photoshop.settled();
+  assert.equal((await given())[0].label, 'Set.ai, Page 2');
+  await add(path.join(root, 'from', 'Set.ai'));
+  await bench.own.choose('0');
+  await bench.own.photoshop.settled();
+  assert.deepEqual((await given()).map(({ label }) => label), ['Set.ai, Page 2 and Page 1']);
+  await bench.send('Make it');
+  assert.match(heard(), /only that counts: "Page 2 and Page 1"\. It is the page of their Illustrator file "Set\.ai"/);
+  pageOf = async () => { throw new Unread('damaged'); };
+  await add(file('Old.ai', '%!PS-Adobe-3.0'));
+  assert.equal(await notice(), 'Old.ai holds nothing that an agent can read. Save it from Illustrator as SVG, and add that file.');
 });

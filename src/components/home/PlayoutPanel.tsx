@@ -138,7 +138,7 @@ export function RendererRows({
             <span className="pd-pp-state" data-testid="ready-state">
               {line.gone ? (line.tone === 'bad' ? 'Lost' : 'Reconnecting…') : line.state}
             </span>
-            {paths[line.id] && !line.gone && (
+            {paths[line.id] && !line.gone && !line.retired && (
               <span className={`pd-pp-state pd-pp-path pd-pp-path--${paths[line.id].tone}`} data-testid="ready-path" title="Command path, from the last check">
                 {paths[line.id].text}
               </span>
@@ -245,6 +245,14 @@ export function ObsSceneRows({ rows, onDismiss, copied, onCopy, onCopyDock, mult
   );
 }
 
+function StepsToggle({ open, onToggle, testId }: { open: boolean; onToggle: () => void; testId: string }) {
+  return (
+    <button type="button" className="pd-pp-link" aria-expanded={open} onClick={onToggle} data-testid={testId}>
+      {open ? 'Steps for OBS ▾' : 'Steps for OBS ▸'}
+    </button>
+  );
+}
+
 /**
  * The live output's row in the panel: the whole production's link, which in OBS is ONE overlay above
  * every scene (docs/work-specs/obs-overlay-default/spec.md D1, D2, AC-1). Its steps open from one
@@ -266,11 +274,7 @@ export function BrowserSourceRow({ dockCopied, onCopyDock, stepsOpen = false, ..
     <Section
       title="Browser source"
       testId="playout-panel-browser"
-      aside={
-        <button type="button" className="pd-pp-link" aria-expanded={steps} onClick={() => setSteps((open) => !open)} data-testid="obs-overlay-toggle">
-          {steps ? 'Steps for OBS ▾' : 'Steps for OBS ▸'}
-        </button>
-      }
+      aside={<StepsToggle open={steps} onToggle={() => setSteps((open) => !open)} testId="obs-overlay-toggle" />}
     >
       <OutputLinkRow {...link} />
       {steps && (
@@ -341,6 +345,7 @@ export function ObsScenesSection({ on, loaded = 0, locked, alone, onToggle, chil
   // Switching OBS scenes off empties every scene link at the next publish, so with links loaded (or
   // when this page cannot see) it asks first (#2454).
   const [askOff, setAskOff] = useState(false);
+  const [steps, setSteps] = useState(false);
   const toggle = (next: boolean) => {
     if (!next && loaded !== 0) setAskOff(true);
     else {
@@ -349,12 +354,18 @@ export function ObsScenesSection({ on, loaded = 0, locked, alone, onToggle, chil
     }
   };
   return (
-    <Section title={alone ? 'Browser source' : undefined} testId="playout-panel-scenes" className={alone ? undefined : 'pd-pp-section--joined'}>
+    <Section
+      title={alone ? 'Browser source' : undefined}
+      testId="playout-panel-scenes"
+      className={alone ? undefined : 'pd-pp-section--joined'}
+      aside={alone && <StepsToggle open={steps} onToggle={() => setSteps((open) => !open)} testId="obs-scene-steps-toggle" />}
+    >
       <div className="pd-pp-switches">
         <PanelSwitch label="One link per OBS scene" testId="obs-scenes-switch" on={on && !askOff} locked={locked} onToggle={toggle} />
         <InfoTip label="About one link per OBS scene" testid="obs-scenes-info">
           <p><strong>Off:</strong> one link for the whole production, added to every scene in OBS. Right for most shows.</p>
           <p><strong>On:</strong> an OBS scene can have a link of its own, so its graphics come and go when you cut in OBS. Each scene is a folder in the rundown.</p>
+          <p>The price: OBS keeps the last picture of a scene that is off air. A score changed meanwhile shows its old figure for a moment after a Cut. With a scene made, Steps for OBS says how to avoid it.</p>
         </InfoTip>
       </div>
       {on && askOff && (
@@ -377,6 +388,23 @@ export function ObsScenesSection({ on, loaded = 0, locked, alone, onToggle, chil
           >
             Switch off
           </button>
+        </div>
+      )}
+      {alone && steps && (
+        <div className="pd-pp-steps" data-testid="obs-scene-steps">
+          <ol>
+            <li>
+              In each OBS scene, add a Browser source with that scene's link, at the production's size, with “Shutdown source when not visible” and “Refresh browser
+              when scene becomes active” off.
+            </li>
+            <li>
+              If a graphic changes while its scene is off air, such as a score, a Cut can show its old picture first. To avoid that, use Add Existing to put the same
+              source in your other OBS scenes too, wholly outside the picture: Edit, Transform, Edit Transform, and a position past the canvas width.
+            </li>
+          </ol>
+          <a className="pd-pp-link" href={OBS_SCENES_GUIDE_URL} target="_blank" rel="noopener" data-testid="obs-scene-steps-guide">
+            Guide
+          </a>
         </div>
       )}
       {children}

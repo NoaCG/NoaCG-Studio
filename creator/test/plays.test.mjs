@@ -489,9 +489,13 @@ test('a graphic is named before the first request to it goes out, and nothing el
   const rules = [];
   let ask; let ready; let answer;
   let graphics = ['http://127.0.0.1:1'];
-  only({ setProxy: ({ proxyBypassRules }) => { rules.push(proxyBypassRules); return new Promise((done) => { ready = done; }); }, webRequest: { onHeadersReceived: (_which, hear) => hear({ responseHeaders: { a: ['b'] } }, (said) => { answer = said.responseHeaders; }), onBeforeRequest: (hear) => { ask = hear; } } }, () => graphics);
+  only({ setProxy: ({ proxyBypassRules }) => { rules.push(proxyBypassRules); return new Promise((done) => { ready = done; }); }, webRequest: { onHeadersReceived: (_which, hear) => hear({ responseHeaders: { a: ['b'], 'content-security-policy': ['held'] } }, (said) => { answer = said.responseHeaders; }), onBeforeRequest: (hear) => { ask = hear; } } }, () => graphics);
   assert.deepEqual(rules, ['<-loopback>']);
-  assert.deepEqual(answer, { a: ['b'], 'Origin-Agent-Cluster': ['?1'], 'Connection-Allowlist': ['(response-origin);webrtc=block'] });
+  const { 'Content-Security-Policy': [held, sandbox, ...more], ...others } = answer;
+  assert.deepEqual(others, { a: ['b'], 'Origin-Agent-Cluster': ['?1'], 'Connection-Allowlist': ['(response-origin);webrtc=block'] });
+  assert.deepEqual([held, more], ['held', []], 'the policy of the page stays');
+  assert.match(sandbox, /^sandbox .*allow-scripts/);
+  assert.doesNotMatch(sandbox, /allow-modals/);
   const answers = [];
   const load = (url) => ask({ url, resourceType: 'subFrame', frame: { url: '', parent: { url: 'noacg-creator://app/index.html', parent: null } } }, ({ cancel }) => answers.push(cancel));
   load('noacg-creator://app/style.css');

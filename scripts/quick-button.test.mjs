@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { CONTROL_GONE, GRAPHIC_GONE, groupWord, ownAction, quickPart, quickState } = await import('../src/control/quickButton.ts');
+const { CONTROL_GONE, GRAPHIC_GONE, groupWord, ownAction, quickPart, quickState, quickWords } = await import('../src/control/quickButton.ts');
 
 const goal = { event: 'goal', label: 'Goal', section: '', order: 1, adjust: { f1: 1 } };
 const start = { event: 'start', label: 'Start clock', section: '', order: 2 };
@@ -114,4 +114,36 @@ test('a group\'s name line says that its one graphic is off air, for its Small b
 test('a reset and a destructive action have an outline of their own (Q10)', () => {
   const button = (over) => quickState(graphic({ live: null, list: [{ ...LIST[2], button: { ...start, ...over } }] }), point('event:start')).resets;
   assert.deepEqual([button({}), button({ destructive: true }), button({ event: 'clockReset' })], [false, true, true]);
+});
+
+test('waiting-rules.md S1: a figure that goes to PREVIEW says so to the page, and a choice from a newer version counts nowhere', async () => {
+  const first = { ...SCORE, counts: 'preview' };
+  assert.deepEqual(await pressed(graphic(), first, 1), [{ is: 'count', field: 'f1', delta: 1, to: 'preview' }]);
+  assert.deepEqual(await pressed(graphic({ live: null }), first, -1), [{ is: 'count', field: 'f1', delta: -1, to: 'preview' }]);
+  const later = { ...SCORE, counts: 'later' };
+  assert.match(quickState(graphic(), later).refused, /Reload the page/);
+  const part = (b) => quickPart(graphic(), b, 1, async () => ({ outcome: 'accepted' }));
+  assert.match(part(later).refused, /Reload the page/);
+  assert.notEqual(part(first).set, part(SCORE).set, 'a choice changed under the finger is another button');
+  assert.deepEqual([part(first).picks, part(SCORE).picks], [true, undefined]);
+});
+
+test('waiting-rules.md S1: a figure that cannot wait refuses and does not go to air, and a cue\'s own old choice says nothing', async () => {
+  const first = { ...SCORE, counts: 'preview' };
+  const why = (over) => quickState(graphic(over), first).refused;
+  assert.match(why({ bound: { f1: 'match.home' }, shared: { f1: '7' } }), /shared data/);
+  assert.match(why({ fixed: () => true }), /its source/);
+  assert.match(why({ typed: true, values: null }), /typed data/);
+  assert.deepEqual(await pressed(graphic(), { ...SCORE, press: 'preview' }, 1), [{ is: 'count', field: 'f1', delta: 1 }]);
+});
+
+test('waiting-rules.md S3: the button shows what Update would send while it differs from air', () => {
+  const first = { ...SCORE, counts: 'preview' };
+  const waits = (over, b = first) => quickState(graphic(over), b).waits;
+  assert.deepEqual(waits({ waits: { f1: '5' } }), { to: '5', unsure: false });
+  assert.deepEqual(waits({ waits: { f1: '3' } }), { to: null, unsure: false });
+  assert.deepEqual(waits({ waits: { f1: '5' }, live: null }), { to: null, unsure: false }, 'off air nothing waits');
+  assert.equal(waits({ waits: { f1: '5' } }, SCORE), undefined, 'a straight one looks as it did');
+  const unsure = quickState(graphic({ waits: { f1: '3' }, unsure: () => true }), first);
+  assert.equal(quickWords(unsure, null).value, '3 ?');
 });

@@ -12,7 +12,7 @@ import { writeWhole } from './history.mjs';
 import { aboutLayers } from './layers.mjs';
 import { BASICS } from './basics.mjs';
 import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, pictureFor, sheetNote, usesOf, usesOfLayers } from './material.mjs';
-import { isPhotoshop, keepLayers, Photoshop, PICTURE, until } from './photoshop.mjs';
+import { keepLayers, Photoshop, PICTURE, until } from './photoshop.mjs';
 import { folderName, SPREADSHEETS } from './projects.mjs';
 import { fault, follow, readRundown, REMEMBERED, rewritten, RUNDOWN, stillSaying, toBoxes, writeRundown } from './show.mjs';
 import { makeShowBook, planShowBook, readShowBook, typedIn } from './showbook.mjs';
@@ -74,6 +74,12 @@ const samePlace = (one, other) => Boolean(one) === Boolean(other) && one?.file =
 const errorIn = ({ broken: { cells } }) => `${list(cells.length > 4 ? [...cells.slice(0, 3).map(({ at }) => at), `${cells.length - 3} more cells`] : cells.map(({ at }) => at))} ${cells.length === 1 ? 'has an error in it' : 'have errors in them'}`;
 const list = (names) => new Intl.ListFormat('en').format(names);
 
+/** What came into the project, with the use that the person chose for it before. */
+function chosen(one, use) {
+  if (one && use && usesOf(one.name).includes(use)) return Object.assign(one, { use, guessed: false });
+  return one && use === 'artwork' && /\.pdf$/i.test(one.name) ? Object.assign(one, { own: true }) : one;
+}
+
 export class Own {
   #left = new Map(); // by project
   #given = [];
@@ -96,10 +102,11 @@ export class Own {
    * @param {typeof fetch} [options.request] for Google Sheets
    * @param {typeof maker} [options.make] opens NoaCG's own maker
    * @param {typeof import('./check.mjs').noacg} [options.run] for Photoshop files
+   * @param {typeof import('../app/pages.mjs').readPage} [options.page] for Illustrator and PDF files. Without it the agent looks at them
    */
-  constructor(bench, { old = path.join(os.homedir(), 'NoaCG Creator', 'Projects'), request = fetch, make = maker, first = true, run } = {}) {
+  constructor(bench, { old = path.join(os.homedir(), 'NoaCG Creator', 'Projects'), request = fetch, make = maker, first = true, run, page } = {}) {
     Object.assign(this, { bench, old, request, make, first });
-    this.photoshop = new Photoshop({ run, changed: () => bench.onChange(), say: (text) => bench.sayToo(text), done: (...made) => this.#layers(...made) });
+    this.photoshop = new Photoshop({ run, changed: () => bench.onChange(), say: (text) => bench.sayToo(text), done: (...made) => this.#layers(...made), page, plain: (one) => this.#whole(one) });
   }
 
   async view(project) {
@@ -109,7 +116,7 @@ export class Own {
       busy: this.#busy,
       ask: this.#ask,
       choosing: this.#choosing.map(({ name, elsewhere }) => ({ name, templates: elsewhere.templates.map(({ at, title }) => ({ at, title })) }))[0] ?? this.photoshop.asks(project),
-      given: [...given.map((one) => ({ name: one.name, label: one.label ?? one.name, ...(finished(one) && { finished: true }), ...(one.use && { use: one.use, uses: one.uses ?? usesOf(one.name) }), ...(one.place && { place: one.place }) })), ...this.photoshop.of(project)],
+      given: [...given.map((one) => ({ name: one.name, label: `${one.label ?? one.name}${one.page ? `, ${one.page}` : ''}`, ...(finished(one) && { finished: true }), ...(one.use && { use: one.use, uses: one.uses ?? usesOf(one.name) }), ...(one.place && { place: one.place }) })), ...this.photoshop.of(project)],
       dropped: dropped.map(({ name, label = name }) => ({ name, label }))[0] ?? null,
       brand: brand && !brand.agreed ? brand.text.slice(0, SHOWN) : null,
       tables,
@@ -150,12 +157,13 @@ export class Own {
     const { project } = this.bench;
     const batch = [];
     // Last, and their reading goes on after this: until then what the others say must not be lost.
-    const photoshop = files.filter(isPhotoshop);
+    const layered = (file) => this.photoshop.takes(path.basename(file), use);
+    const photoshop = files.filter(layered);
     if (photoshop.length) this.bench.say(null);
-    for (const file of [...files.filter((one) => !isPhotoshop(one)), ...photoshop]) {
+    for (const file of [...files.filter((one) => !layered(one)), ...photoshop]) {
       const name = path.basename(file);
       const tried = async (work) => { try { return await work(); } catch (error) { wrong.push(/^(EACCES|EPERM|EBUSY|ENOENT)$/.test(error.code) ? `${name} cannot be read now.` : error.message.includes(name) ? error.message : `${name}: ${error.message}`); return undefined; } };
-      if (isPhotoshop(name)) { this.#here(project); if (await tried(async () => { await this.photoshop.add(project, file, passing.includes(file), use); return true; })) fit += 1; continue; }
+      if (layered(file)) { this.#here(project); if (await tried(async () => { await this.photoshop.add(project, file, passing.includes(file), use); return true; })) fit += 1; continue; }
       const found = await tried(() => readPackage(file));
       this.#here(project);
       if (found?.elsewhere) await tried(() => this.#comes(name, found));
@@ -165,9 +173,7 @@ export class Own {
       else if (kindOf(name) === 'table') await tried(async () => this.#add(project, await readTables(file), passing.includes(file) ? {} : { file }, batch));
       else {
         await this.bench.step(`Added ${name}`, async ({ project }) => {
-          const one = await tried(() => bring(project.folder, file));
-          if (one && use && usesOf(one.name).includes(use)) Object.assign(one, { use, guessed: false });
-          else if (one && use === 'artwork' && /\.pdf$/i.test(one.name)) one.own = true;
+          const one = chosen(await tried(() => bring(project.folder, file)), use);
           if (one) this.#give(one);
           if (one && use && (one.use === use || one.own)) fit += 1;
           if (one?.name === BRAND) await this.agree(project);
@@ -179,7 +185,27 @@ export class Own {
     return fit;
   }
 
-  /** The layers of a Photoshop file, once nothing else is at work in the project.
+  /** An Illustrator or PDF file that gave no layers, as it is: the agent looks at its page. Once nothing else is at
+   *  work in the project. @returns {Promise<string|null>} what the person has to know */
+  async #whole({ project: id, label, file, signal, use, page }) {
+    const here = () => this.bench.project?.id === id;
+    while (await until(() => !here() || !this.bench.working, signal)) {
+      if (!here()) return null;
+      let one = null;
+      const { busy, error } = await this.bench.step(`Added ${label}`, async ({ project }) => {
+        if (!signal.aborted) one = { ...chosen(await bring(project.folder, file), use), ...(page && { page }) };
+        return [];
+      }, { quiet: true });
+      if (busy) continue;
+      if (error) throw new Error(error);
+      if (one && here()) { this.#give(one); this.bench.onChange(); }
+      if (one && here() && signal.aborted) this.drop(one.name);
+      return null;
+    }
+    return null;
+  }
+
+  /** The layers of a file, once nothing else is at work in the project.
    *  @returns {Promise<boolean>} whether they are there */
   async #layers({ project: id, label, file, signal, use }, made, about) {
     const here = () => this.bench.project?.id === id;
@@ -365,6 +391,9 @@ export class Own {
 
   #give(one) {
     this.#dropped = null;
+    // Another page of the same file.
+    const before = this.#given.find(({ name }) => name === one.name)?.page;
+    if (before && one.page && !before.split(' and ').includes(one.page)) one = { ...one, page: `${before} and ${one.page}` };
     this.#given = [...this.#given.filter(({ name }) => name !== one.name), one];
   }
 

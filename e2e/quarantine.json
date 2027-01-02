@@ -1,7 +1,18 @@
 {
   "$comment": "Specs that failed and then passed on the same commit (scripts/e2e-quarantine.mjs). They run on every push to main (quarantine.yml; configured-suite.yml for e2e/configured/) and leave after RELEASE_AFTER consecutive passes. Entries are written by ci.yml and configured-suite.yml through the merge queue; edit by hand only to release early.",
   "version": 1,
-  "specs": {},
+  "specs": {
+    "e2e/configured/late-send-abandoned.spec.ts": {
+      "since": "2027-01-02",
+      "count": 18,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/53306124974"
+    },
+    "e2e/configured/sample-name.spec.ts": {
+      "since": "2027-01-02",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/53313847116"
+    }
+  },
   "released": {
     "e2e/bridge-connect.spec.ts": {
       "count": 1,
@@ -86,10 +97,6 @@
     "e2e/configured/late-commit-notice.spec.ts": {
       "count": 2,
       "last": "2026-12-28"
-    },
-    "e2e/configured/late-send-abandoned.spec.ts": {
-      "count": 17,
-      "last": "2026-12-21"
     },
     "e2e/configured/live-ready.spec.ts": {
       "count": 1,

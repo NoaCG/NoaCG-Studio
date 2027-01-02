@@ -31,6 +31,8 @@ export interface QuickPart {
   counts: boolean;
   /** A verb: a press of it about something else is another press, and no second half of a double click. */
   verb?: true;
+  /** What it would send: a second press so soon after the first still goes where this is another by then. */
+  sends?: string;
   /** Why a press would do nothing, or null. */
   refused: string | null;
   /** It puts a cue on PREVIEW, and Take is about what is there: a Take while a finger is still on one of these sends nothing. */
@@ -86,7 +88,7 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
   const out = new Map<string, number>();
   const doubt = new Map<string, number>();
   const sure = new Map<string, number>();
-  const bounceKey = (part: QuickPart) => (part.verb ? `${part.key} ${part.about}` : part.key);
+  const bounceKey = (part: QuickPart) => (part.verb ? `${part.key} ${part.about} ${part.sends ?? ''}` : part.key);
   let count = 0;
   const timers = new Map<string, unknown>();
   let ended = false;

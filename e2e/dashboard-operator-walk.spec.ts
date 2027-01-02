@@ -11,7 +11,7 @@
 // covers: src/components/home/{PinStrip,LiveControls}.tsx, src/control/pinChips.ts, src/model/profile.ts
 // covers: src/components/home/{Dashboard,DashboardArrange,QuickKey,ProductionSetupMenu}.tsx, src/components/home/{useBoardPresses,useBoardDrag,ownClick,useDashboard}.ts, src/components/home/Dashboard.css
 // covers: src/components/home/{NewButtonPart,DashboardList,ListKey,VerbKey}.tsx, src/components/home/pickedItems.ts, src/model/{buttonCue,onlyPressed}.ts, src/control/{listButton,mixedRows,mixGate,cueData,boardVerbs}.ts
-// covers: src/control/{quickControls,quickButton,quickPress,buttonPress,takesOut,serverMember,serverCueOut}.ts, src/model/{dashboardEdit,dashboardPages,dashboardView}.ts
+// covers: src/control/{quickControls,quickButton,quickPress,waitingFigures,buttonPress,takesOut,serverMember,serverCueOut}.ts, src/model/{dashboardEdit,dashboardPages,dashboardView}.ts
 //
 // It presses Take, Update, Next and Out on the production page, so a change there runs it
 // (production-page refactor phase 1, AC-1).
@@ -889,22 +889,26 @@ async function smallKeepsItsBox(figure: Locator) {
     const at = (r: DOMRect) => [Math.round(r.width), Math.round(r.height)];
     const [name, b] = [says.querySelector('span')!, says.querySelector('b')!];
     name.textContent = 'Harbour-Red Northview Basketball, Points';
-    const className = copy.className.replace(/ (said|refused)/g, '');
-    for (const value of ['–', '7', '12', '12345', '123456', '12345678901']) {
+    const className = copy.className.replace(/ (said|refused|waits)/g, '');
+    says.querySelector('.pd-goes')?.remove();
+    // `+`: one that goes to PREVIEW, with nothing waiting. With an arrow it waits (waiting-rules.md S3).
+    for (const of of ['–', '7', '12', '12345', '123456', '12345678901', '+7', '+12345678901', '3 → 5', '100 → 101', '1000 → 1001']) {
+      const value = of.replace('+', '');
+      const [goes, waits] = [of !== value, of.includes('→')];
       for (const [mark, word] of [['', ''], ['', 'Off air'], ['', 'Checking'], ['sending', '…'], ['said', 'Not sent'], ['unknown', 'No answer']]) {
         if (mark) copy.dataset.mark = mark; else delete copy.dataset.mark;
-        copy.className = className + (mark === 'said' ? ' said' : '');
-        says.querySelector('i')?.remove();
+        copy.className = className + (mark === 'said' ? ' said' : '') + (waits ? ' waits' : '');
+        says.querySelectorAll('i, .pd-goes').forEach((x) => x.remove());
         if (word) says.append(Object.assign(document.createElement('i'), { textContent: word }));
-        b.textContent = mark === 'unknown' ? `${value} ?` : value;
+        if (goes && (!word || mark === 'sending')) says.append(Object.assign(document.createElement('small'), { className: 'pd-goes pvw', textContent: '→ PVW' }));
+        b.textContent = mark !== 'unknown' ? value : waits ? value.replace(' →', ' ? →') : `${value} ?`;
         b.className = `${b.textContent.length > 5 ? 'tiny' : b.textContent.length > 3 ? 'small' : ''} ${b.textContent.length > 8 ? 'least' : ''}`;
         const room = says.getBoundingClientRect();
         const drawn = (what: Element) => { const r = document.createRange(); r.selectNodeContents(what); return r.getBoundingClientRect(); };
         const figure = drawn(b);
-        const i = says.querySelector('i');
-        const cut = [b, ...(i ? [i] : [])].filter((x) => { const r = drawn(x); return r.left < room.left - 0.5 || r.right > room.right + 0.5 || x.scrollWidth > x.clientWidth + 1; });
+        const cut = [b, ...says.querySelectorAll('i, .pd-goes')].filter((x) => { const r = drawn(x); return r.left < room.left - 0.5 || r.right > room.right + 0.5 || x.scrollWidth > x.clientWidth + 1; });
         const box = copy.getBoundingClientRect();
-        out.push({ what: `${value} ${word}`, box: at(box), halves: [...copy.querySelectorAll('button')].map((x) => at(x.getBoundingClientRect())), middle: Math.round(figure.left + figure.width / 2 - box.left), cut: cut.map((x) => x.textContent!) });
+        out.push({ what: `${of} ${word}`, box: at(box), halves: [...copy.querySelectorAll('button')].map((x) => at(x.getBoundingClientRect())), middle: Math.round(figure.left + figure.width / 2 - box.left), cut: cut.map((x) => x.textContent!) });
       }
     }
     copy.remove();
@@ -2226,5 +2230,151 @@ test('what a Preview first page does when something changes just before Take: th
   await expect(there).toHaveAttribute('data-look', 'up');
   await page.locator('[data-board-button="straight-all-out"]').click();
   await expect(there).toHaveAttribute('data-look', 'off');
+  expect(errors).toEqual([]);
+});
+
+test('a score that goes to Preview: plus and minus send nothing, the button shows what waits, Take leaves it on air and one Update sends it (waiting-rules S2 to S7)', async ({ page }) => {
+  test.setTimeout(150_000);
+  page.setDefaultTimeout(15_000);
+  const errors = watchErrors(page);
+  await page.goto('/app');
+  await dropSvg(page, SCOREBUG_SVG);
+  await intoProduction(page, 'Team score', 'Final');
+  await settleDurableWrites(page);
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-dashboard').click();
+  await page.getByTestId('view-dashboard').click();
+  await page.getByTestId('dashboard-fill').click();
+  /** Where the first figure's minus and plus go, as another computer would change it. */
+  const goes = (counts: 'preview' | undefined) => evaluateInPage(page, async (counts) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const show = m.loadShows()[0];
+    m.editDashboardPages(show.id, (pages) => pages.map((p) => {
+      const first = p.groups.flatMap((g) => g.buttons).find((b) => b.control?.startsWith('step:'))!;
+      const groups = p.groups.map((g) => ({ ...g, buttons: g.buttons.map((b) => (b.id === first.id ? { ...b, counts } : b)) }));
+      if (!groups.some((g) => g.id === 'air')) groups.push({ id: 'air', name: 'Air', size: 'N', buttons: ['take', 'update', 'out'].map((target) => ({ id: `v-${target}`, kind: 'verb', target })) } as never);
+      return { ...p, groups };
+    }) as never);
+    await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+  }, counts);
+  await goes('preview');
+  await page.reload();
+
+  const rows = page.getByTestId('action-log-row');
+  const note = page.getByTestId('production-note');
+  const verb = (of: string) => page.locator(`[data-testid="dashboard-verb"][data-verb="${of}"]`);
+  const cue = page.getByTestId('dashboard-button').filter({ has: page.getByText('Team score', { exact: true }) });
+  const [home, away] = [0, 1].map((n) => page.getByTestId('dashboard-figure').nth(n));
+  const figure = (of: Locator) => of.locator('.pd-quick-says > b');
+  const [plus, minus] = ['plus', 'minus'].map((half) => home.getByTestId(`dashboard-${half}`));
+  const onProgram = (figure: number) => expect(score(page).getByText(String(figure), { exact: true }).first()).toBeVisible();
+  const pause = () => page.waitForTimeout(800);
+  await expect(home).toContainText('→ PVW');
+  await expect(away).not.toContainText('→');
+
+  // ── Off air it counts in the cue and puts that cue on PREVIEW ──
+  const start = Number(await figure(home).textContent());
+  await plus.click();
+  await expect(figure(home)).toHaveText(String(start + 1));
+  await expect(verb('take')).toHaveText('TakeTeam score');
+  expect(await rows.count()).toBe(0);
+  await verb('take').click();
+  await expect(cue).toHaveAttribute('data-look', 'up');
+  await onProgram(start + 1);
+  let air = start + 1;
+
+  // ── On air: nothing is sent, and the button says what waits ──
+  const sent = await rows.count();
+  await plus.click({ clickCount: 3 });
+  await minus.click();
+  await expect(figure(home)).toHaveText(`${air} → ${air + 2}`);
+  await expect(home).toHaveClass(/waits/);
+  // Small: the frame says it now, and the mark gives its place to the name (quick-rules.md Q10).
+  await expect(home).toHaveClass(/pd-key-S/);
+  await expect(home).not.toContainText('PVW');
+  await page.mouse.move(0, 0);
+  await expect(home).toHaveCSS('outline', '3px solid rgb(246, 166, 35)');
+  await pause();
+  expect(await rows.count(), 'nothing was sent').toBe(sent);
+  await onProgram(air);
+  await expect(page.frameLocator('[data-testid="production-preview"] iframe').getByText(String(air + 2), { exact: true }).first()).toBeVisible();
+  await shot(page, 'waits-1');
+
+  // ── Take, SPACE and the button's own Take do not take the score off ──
+  await verb('take').click();
+  await expect(note).toContainText(`Press Update to send ${air + 2}, or Out to take it off.`);
+  await page.locator('body').press('Space');
+  await pause();
+  await expect(cue).toHaveAttribute('data-look', 'up');
+  expect(await rows.count()).toBe(sent);
+
+  // ── The same for a figure that another computer counted ──
+  await minus.click();
+  await minus.click();
+  await expect(figure(home)).toHaveText(String(air));
+  await evaluateInPage(page, async (to) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const show = m.loadShows()[0];
+    const field = show.dashboardPages!.flatMap((p) => p.groups).flatMap((g) => g.buttons).find((b) => b.control?.startsWith('step:'))!.control!.slice('step:'.length);
+    const cue = show.cues.find((c) => c.label === 'Team score')!;
+    m.updateShowCue(show.id, cue.id, { values: { [field]: to } });
+    await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+  }, String(air + 3));
+  await expect(figure(home)).toHaveText(`${air} → ${air + 3}`);
+  await verb('take').click();
+  await expect(note).toContainText(`Press Update to send ${air + 3}, or Out to take it off.`);
+  await pause();
+  await expect(cue).toHaveAttribute('data-look', 'up');
+  await minus.click();
+  await expect(figure(home)).toHaveText(`${air} → ${air + 2}`);
+
+  // ── The other figure goes straight to air and leaves this one waiting ──
+  const other = Number(await figure(away).textContent());
+  await away.getByTestId('dashboard-plus').click();
+  await expect(figure(away)).toHaveText(String(other + 1));
+  await expect(figure(home)).toHaveText(`${air} → ${air + 2}`);
+  await onProgram(air);
+
+  // ── Update sends the sum; a point and Update again at once are no double click ──
+  await pause();
+  await verb('update').click();
+  await plus.click();
+  await verb('update').click();
+  air += 3;
+  await expect(figure(home)).toHaveText(String(air));
+  await onProgram(air);
+  await expect(home).not.toHaveClass(/waits/);
+
+  // ── A point and a minus leave nothing waiting ──
+  await plus.click();
+  await minus.click();
+  await expect(figure(home)).toHaveText(String(air));
+  await plus.click();
+  await expect(figure(home)).toHaveText(`${air} → ${air + 1}`);
+
+  // ── The choice changed under the finger: that press counts nowhere ──
+  const at = (await plus.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await goes(undefined);
+  await expect(home).not.toContainText('PVW');
+  await page.mouse.up();
+  await pause();
+  await onProgram(air);
+  await goes('preview');
+  await expect(figure(home)).toHaveText(`${air} → ${air + 1}`);
+  await pause();
+
+  // ── Out works as always, and the next Take has the point ──
+  await verb('out').click();
+  await expect(cue).toHaveAttribute('data-look', 'off');
+  await expect(figure(home)).toHaveText(String(air + 1));
+  await pause();
+  // The press whose choice changed never got to PREVIEW, so the first Take asks (preview-rules V5).
+  await verb('take').click();
+  await expect(note).toContainText('did not go to Preview');
+  await pause();
+  await verb('take').click();
+  await onProgram(air + 1);
   expect(errors).toEqual([]);
 });

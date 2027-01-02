@@ -1,7 +1,7 @@
 // guards: src/model/basics.ts, src/model/shows.ts, src/model/poolIdentity.ts, src/model/library.ts, packs/basics/**, public/packs/basics/**
 //
-// A PRESS ON A BASICS TILE (docs/work-specs/basics/add-rules.md): one write that puts in the graphic and
-// its cue, or a cue on the graphic that is there. A name never stands for a Basics graphic, nor for a
+// ADDING BASIC GRAPHICS (docs/work-specs/basics/add-rules.md, picker-rules.md): one write that puts in each
+// picked graphic and its cue, or a cue on the graphic that is there. A name never stands for a Basics graphic, nor for a
 // user's own. Bundled for Node, run on the stored productions.
 
 import assert from 'node:assert/strict';
@@ -43,13 +43,16 @@ async function load() {
   return import(pathToFileURL(file).href);
 }
 const m = await load();
-const { BASICS, STARTER_TILES, addBasicsCue, addStarterCues, addGraphicToShow, buildPanelSpec, createShowNamed, loadShows, parsePack, resolveSavedGraphicDoc, upsertShow, validateProductionTemplate } = m;
+const { BASICS, STARTER_TILES, addBasics, addGraphicToShow, buildPanelSpec, createShowNamed, loadShows, parsePack, resolveSavedGraphicDoc, upsertShow, validateProductionTemplate } = m;
 
 const tile = (id) => BASICS.find((t) => t.id === id);
 const file = (id) => parsePack(readFileSync(path.join(root, `public/packs/basics/${id}.noacgpack.json`), 'utf8'));
 const NAME = file('name').pack.graphics[0].template;
 const own = (name) => ({ name, type: 'lower-third', html: '<p id="f0"></p>', css: '', js: '', assets: [], fields: [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Own' }], resolution: { width: 1920, height: 1080 }, fps: 50 });
-const press = (id, template = null, into) => addBasicsCue(show.id, tile(id), template, into);
+const press = (id, template = null, into) => addBasics(show.id, [{ tile: tile(id), template }], { into });
+const TEMPLATES = Object.fromEntries(BASICS.map(({ id }) => [id, file(id).pack.graphics[0].template]));
+const SET = STARTER_TILES.map((tile) => ({ tile, template: TEMPLATES[tile.id] }));
+const kinds = () => now().cues.map((c) => now().graphics.find((g) => g.id === c.sourceId).basics?.id ?? 'own');
 const now = () => loadShows().find((s) => s.id === show.id);
 const edit = (change) => {
   const next = structuredClone(now());
@@ -101,8 +104,8 @@ test('the next press is another cue on the same graphic, edited, renamed or move
   press('name', NAME);
   edit((s) => Object.assign(s.graphics[0], { name: 'Guests', layer: 7, template: { ...s.graphics[0].template, css: '/* mine */' } }));
   const before = JSON.stringify(now().graphics);
-  const { cueId, needs } = press('name');
-  assert.equal(needs, undefined);
+  const { cueId, error } = press('name');
+  assert.equal(error, null);
   assert.equal(JSON.stringify(now().graphics), before);
   assert.equal(now().cues.length, 2);
   assert.equal(now().cues[1].id, cueId);
@@ -116,18 +119,40 @@ test('its last cue deleted, the graphic still there: a cue on it', () => {
   assert.equal(now().cues.length, 1);
 });
 
-test('no graphic and no file: nothing is written, and the answer says so', () => {
+test('one graphic without its file: nothing of the whole pick is written, and the answer says so', () => {
   const before = JSON.stringify(now());
-  assert.deepEqual([press('name').needs, press('name').cueId], [true, null]);
+  const { shows, cueId, error } = addBasics(show.id, [SET[0], { ...SET[1], template: null }]);
+  assert.match(error, /nothing was added/);
+  assert.equal(cueId, null);
   assert.equal(JSON.stringify(now()), before);
+  assert.equal(JSON.stringify(shows.find((s) => s.id === show.id)), before);
 });
 
-test('one that is enough once: the cue there is, and nothing written', () => {
-  const score = { id: 'score', layer: 52, single: true };
-  const first = addBasicsCue(show.id, score, own('Score'));
-  const before = JSON.stringify(now());
-  assert.equal(addBasicsCue(show.id, score, own('Score')).cueId, first.cueId);
-  assert.equal(JSON.stringify(now()), before);
+test('add all: what has a cue is left out, a graphic without one is used as it is, and again adds nothing', () => {
+  addGraphicToShow(show.id, own('Name'));
+  press('title', TEMPLATES.title);
+  press('score', TEMPLATES.score);
+  edit((s) => { s.cues = s.cues.filter((c) => c.sourceId !== s.graphics[2].id); });
+  const before = structuredClone(now());
+  const all = SET.map((pick) => ({ ...pick, missing: true }));
+  const { cueId, error } = addBasics(show.id, all);
+  assert.equal(error, null);
+  assert.deepEqual(now().graphics.slice(0, 3), before.graphics);
+  assert.deepEqual(now().cues.slice(0, 2), before.cues);
+  assert.deepEqual(kinds(), ['own', 'title', ...STARTER_TILES.map((t) => t.id).filter((id) => id !== 'title')]);
+  assert.equal(now().cues[2].id, cueId);
+
+  const full = JSON.stringify(now());
+  assert.deepEqual([addBasics(show.id, all).cueId, addBasics(show.id, all).error], [null, null]);
+  assert.equal(JSON.stringify(now()), full);
+});
+
+test('an All together folder takes one cue of a graphic: another goes to the end', () => {
+  press('name', NAME);
+  edit((s) => { s.folders = [{ id: 'f', name: 'Open', mode: 'together' }]; s.cues[0].folderId = 'f'; });
+  addBasics(show.id, [{ tile: tile('title'), template: TEMPLATES.title }, { tile: tile('name'), template: null }], { into: 'f' });
+  assert.deepEqual(now().cues.map((c) => c.folderId ?? null), ['f', 'f', null]);
+  assert.deepEqual(kinds(), ['name', 'title', 'name']);
 });
 
 test('a taken layer gives the next free one, and the order of the set holds in any order of presses', () => {
@@ -194,22 +219,21 @@ test('no saved entries of a library graphic of the same name, on the page or in 
 });
 
 test('the starter show: the whole set in its order, on what an empty rundown has, and never on a cue', () => {
-  const starter = STARTER_TILES.map((tile) => ({ tile, template: file(tile.id).pack.graphics[0].template }));
   assert.deepEqual(new Set(STARTER_TILES), new Set(BASICS));
   addGraphicToShow(show.id, own('Name'), {});
   press('score', file('score').pack.graphics[0].template);
   edit((s) => { s.cues = []; });
   const [mine, score] = structuredClone(now().graphics);
-  const { cueId, error } = addStarterCues(show.id, starter);
+  const { cueId, error } = addBasics(show.id, SET, { empty: true });
   assert.equal(error, null);
   assert.deepEqual(now().graphics.slice(0, 2), [mine, score]);
-  assert.equal(now().graphics.length, 1 + starter.length);
+  assert.equal(now().graphics.length, 1 + SET.length);
   assert.deepEqual(now().cues.map((c) => now().graphics.find((g) => g.id === c.sourceId).basics.id), STARTER_TILES.map((t) => t.id));
   assert.equal(now().cues[0].id, cueId);
-  assert.equal(new Set(now().graphics.map((g) => g.name)).size, 1 + starter.length);
+  assert.equal(new Set(now().graphics.map((g) => g.name)).size, 1 + SET.length);
 
   const before = structuredClone(now());
-  const again = addStarterCues(show.id, starter);
+  const again = addBasics(show.id, SET, { empty: true });
   assert.match(again.error, /has cues now/);
   assert.equal(again.cueId, null);
   assert.deepEqual(now(), before);

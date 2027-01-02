@@ -107,6 +107,7 @@ test('the dock runs the pinned score buttons: one press one goal, both screens c
     document.querySelector('[data-testid="live-dock"]')!.dispatchEvent(new PointerEvent('pointerleave'));
   });
   await expect(dock.getByTestId('dock-cards')).toHaveCount(0);
+  await expect(dock.getByTestId('dock-cards-none')).toBeVisible();
   await page.getByTestId('cue-list').getByText(SCORE, { exact: true }).click();
   await page.getByTestId('live-stack').getByTestId('live-pin').first().click();
   await expect(dock.getByTestId('live-block')).toHaveCount(1, { timeout: 60_000 });

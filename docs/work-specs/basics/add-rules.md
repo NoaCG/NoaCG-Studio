@@ -1,5 +1,8 @@
 # Basics, phase 1: adding from the plus menu
 
+Since 2 January 2027 the tiles are a list where several are ticked and added in one write: picker-rules.md says what
+a press does, how the write is decided and where the files come from, and wins over A2 and A4 where they differ.
+
 High risk class: it writes to a show that may be on air. Rules, what stays, and the cases that are tested.
 
 ## A1. What a Basics graphic is

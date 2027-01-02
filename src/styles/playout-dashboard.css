@@ -2314,8 +2314,16 @@ span.pd-mv-name { cursor: default; }
 .pd-rundown-add > button { font-size: 12px; padding: 5px 9px; white-space: nowrap; }
 .pd-rundown-add-menu { width: min(270px, calc(100vw - 24px)); }
 .pd-rundown-add-menu button { white-space: normal; }
-.pd-basics { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
-.lib-menu .pd-basics button { padding: 6px 8px; }
+.pd-rundown-add-menu:has(.pd-basics) { width: min(320px, calc(100vw - 24px)); max-height: min(70vh, 460px); }
+.pd-basics-list { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 2px; }
+.lib-menu .pd-basics-list button { padding: 6px 8px; min-height: 40px; }
+.lib-menu .pd-basics-list [aria-checked='true'] { background: rgba(246, 166, 35, 0.14); border-color: var(--accent); }
+.pd-basics small { display: block; font-size: 11px; color: var(--text-dim); }
+.lib-menu .pd-basics-back { width: 100%; font-weight: 600; }
+/* In view however low the screen is: the list scrolls under it. */
+.pd-basics-foot { position: sticky; bottom: -4px; display: flex; justify-content: flex-end; gap: 6px; padding: 8px 4px; background: var(--bg-2); border-top: 1px solid var(--border); }
+.lib-menu .pd-basics-foot button { border-color: var(--border); }
+.lib-menu .pd-basics-foot .primary { background: var(--accent); border-color: var(--accent); }
 .pd-basics svg { width: 32px; height: 18px; flex: none; }
 .pd-basics-picture { fill: #2b333b; }
 .pd-basics-accent { fill: #3f6fd8; }
@@ -2540,6 +2548,7 @@ span.pd-mv-name { cursor: default; }
   border-radius: 4px;
   padding: 2px 5px;
 }
+.pd-rundown .pd-cue-label .pd-cue-no-scene { flex: none; font-size: 12px; color: var(--text-dim); }
 /* NOT ON OUTPUTS inside the name's button (live-production-reliability P2): like NEXT ON SERVER it
    gives way before the name does, down to `NOT…`, its tooltip saying the rest. */
 .pd-rundown .pd-cue-label .pd-cue-off {

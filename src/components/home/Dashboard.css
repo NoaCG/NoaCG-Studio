@@ -154,6 +154,18 @@ button.pd-group-name { min-height: 0; border-color: transparent; border-radius: 
 .pd-quick.is-figure.pd-key-S:is([data-mark='said'], [data-mark='unknown']) .pd-quick-says > i { grid-column: 1 / -1; }
 .pd-quick.is-figure.pd-key-S[data-mark='sending'] .pd-quick-says > span { grid-column: 1 / -1; max-width: calc(100% - 12px); }
 .pd-quick.is-figure.pd-key-S[data-mark='sending'] .pd-quick-says > i { position: absolute; top: 2px; right: 1px; }
+/* A figure that goes to PREVIEW (waiting-rules.md): what Update would send, in PREVIEW's amber. */
+.pd-quick.waits { outline: 3px solid var(--amber); outline-offset: -1px; }
+.pd-quick-says > b > em { font-style: normal; color: #ffc061; }
+.pd-figure-foot { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; max-width: 100%; }
+.pd-figure-foot > i { font-style: normal; font-size: 11px; font-weight: 700; line-height: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pd-figure-foot > .pd-goes { position: static; }
+.pd-key-L .pd-figure-foot > .pd-goes { font-size: 14px; line-height: 19px; }
+/* In Small its mark is beside the name while nothing waits; the frame says it then (quick-rules.md Q10). */
+.pd-quick.is-figure.pd-key-S .pd-quick-says:has(> .pd-goes) > span { grid-column: 1; max-width: 100%; }
+.pd-quick.is-figure.pd-key-S .pd-quick-says > .pd-goes { position: static; grid-row: 1; grid-column: 2; padding: 0 3px; font-size: 9.5px; line-height: 11px; }
+.pd-quick.is-figure.pd-key-S[data-mark='sending'] .pd-quick-says > .pd-goes { visibility: hidden; }
+.pd-key.pd-quick.is-figure.pd-key-S.waits:not(:focus-visible) { outline: 3px solid var(--amber); outline-offset: -1px; }
 /* A list (list-rules.md): the chosen row, which opens the rows, and its Update. */
 .pd-key.pd-list { width: 312px; padding: 0; flex-direction: row; }
 .pd-key.pd-quick.pd-list.pd-key-S { width: 244px; }

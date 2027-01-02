@@ -363,6 +363,9 @@ export interface ExpectedOutput {
    *  already on the topic, seen there by an earlier update: one of them may be its own dead page
    *  still lingering after a restart (`rememberOutputs`). */
   beside?: { at: number; ids: string[] };
+  /** The OBS scene whose link it held when last seen: gone, it is missed only while the published
+   *  production has that scene (`rememberOutputs`). */
+  scene?: string;
 }
 
 /** An expected output with no entry for this long reads "not answering" in red. A reload is back in
@@ -409,6 +412,9 @@ export interface OutputLine {
   present: boolean;
   /** An absent expected output: forgetting it is offered. */
   gone: boolean;
+  /** An old scene link (`oldSceneLink`) beside an output that plays the production: listed, and
+   *  counted nowhere. */
+  retired?: true;
   /** A graphic here cannot play: the headline's short form without the reason ("Not ready:
    *  Hairline"). READY reads it amber, because the output's other graphics still air; the
    *  production page's status reads it red (control/playoutStatus.ts). */
@@ -524,23 +530,34 @@ export const RESTART_OVERLAP_MS = 90_000;
  * place of a row that had just gone, and outputs the page found together at its first update
  * (nothing was seen there before them) are never matched: a lost one stays red. Outputs that share
  * a name are one output to this rule, as to the one above: `&name=` tells them apart.
+ *
+ * A SCENE LINK WITH NO SCENE shows nothing (#5465), so it is not expected, and closing it is no loss.
+ * Nor is one that is gone whose scene the published production (`scenes`) no longer has.
  */
 export function rememberOutputs(
   expected: readonly ExpectedOutput[],
   present: readonly LiveEntry[],
   now: number,
   wasPresent: ReadonlySet<string> = new Set(),
+  scenes: PublishedScenes | null = null,
 ): ExpectedOutput[] {
-  let next = expected.map((e) => ({ ...e }));
-  const here = oneEntryPerOutput(present);
+  const all = oneEntryPerOutput(present);
+  const here = all.filter((o) => !namesNoScene(o));
   const ids = new Set(here.map((o) => o.id));
+  const empty = new Set(all.filter(namesNoScene).map((o) => o.id));
+  const current = scenesOfNewest(scenes, newestVersion(scenes?.v, ...all.map((o) => o.ready?.v)));
+  const over = (e: ExpectedOutput) => !ids.has(e.id) && !!current && e.scene !== undefined && !current.list.some((s) => s.id === e.scene);
+  let next = expected.filter((e) => !empty.has(e.id) && !over(e)).map((e) => ({ ...e }));
   for (const e of next) if (wasPresent.has(e.id) && !ids.has(e.id)) e.seen = now;
   for (const o of here) {
     const name = outputName(o);
+    const scene = o.scene ? { scene: o.scene.id } : {};
     const known = next.find((e) => e.id === o.id);
     if (known) {
       known.seen = now;
       known.name = name;
+      delete known.scene;
+      Object.assign(known, scene);
       continue;
     }
     const twins = next.filter((e) => e.name === name && wasPresent.has(e.id) && ids.has(e.id)).map((e) => e.id);
@@ -551,10 +568,11 @@ export function rememberOutputs(
       // the restart may be of a twin still lingering, so it notes them.
       const longGone = now - replaced.seen > RESTART_OVERLAP_MS;
       delete replaced.beside;
-      Object.assign(replaced, { id: o.id, seen: now }, longGone ? beside : {});
+      delete replaced.scene;
+      Object.assign(replaced, { id: o.id, seen: now }, scene, longGone ? beside : {});
       continue;
     }
-    if (next.length < MAX_EXPECTED_OUTPUTS) next.push({ id: o.id, name, seen: now, ...beside });
+    if (next.length < MAX_EXPECTED_OUTPUTS) next.push({ id: o.id, name, seen: now, ...scene, ...beside });
   }
   // Only at the update an output is seen leaving: a row found gone on opening left at an unknown time.
   for (const old of next.filter((e) => !ids.has(e.id) && wasPresent.has(e.id))) {
@@ -563,6 +581,8 @@ export function rememberOutputs(
     old.id = successor.id;
     old.seen = successor.seen;
     delete old.beside;
+    delete old.scene;
+    if (successor.scene !== undefined) old.scene = successor.scene;
     next = next.filter((e) => e !== successor);
   }
   return next;
@@ -573,7 +593,7 @@ export function rememberOutputs(
 export function unwatchedOutputs(expected: readonly ExpectedOutput[], present: readonly LiveEntry[]): number {
   if (expected.length < MAX_EXPECTED_OUTPUTS) return 0;
   const known = new Set(expected.map((e) => e.id));
-  return oneEntryPerOutput(present).filter((o) => !known.has(o.id)).length;
+  return oneEntryPerOutput(present).filter((o) => !known.has(o.id) && !namesNoScene(o)).length;
 }
 
 /** The expected list without one output (the panel's Forget). */
@@ -583,7 +603,7 @@ export function forgetOutput(expected: readonly ExpectedOutput[], id: string): E
 
 /** Whether two expected lists differ in anything but the times: what is worth storing or announcing. */
 export function sameOutputs(a: readonly ExpectedOutput[], b: readonly ExpectedOutput[]): boolean {
-  return a.length === b.length && a.every((e, i) => e.id === b[i].id && e.name === b[i].name);
+  return a.length === b.length && a.every((e, i) => e.id === b[i].id && e.name === b[i].name && e.scene === b[i].scene);
 }
 
 /** The published OBS scenes, with the version they are of: only a reading of that very version can
@@ -591,6 +611,23 @@ export function sameOutputs(a: readonly ExpectedOutput[], b: readonly ExpectedOu
 export interface PublishedScenes {
   v: HeldVersion;
   list: readonly { id: string; graphics: readonly string[] }[];
+  /** The ids of the scenes the production has now, published or not. */
+  draft?: ReadonlySet<string>;
+}
+
+/** The published scenes, when they are of the newest version known: older ones are no evidence. */
+function scenesOfNewest(scenes: PublishedScenes | null | undefined, newest: HeldVersion | null): PublishedScenes | null {
+  return scenes && newest && scenes.v.n === newest.n && scenes.v.h === newest.h ? scenes : null;
+}
+
+/** A scene link whose payload has no such scene: it builds nothing and shows nothing. */
+const namesNoScene = (entry: Pick<LiveEntry, 'ready'>): boolean => !!entry.ready && entry.ready.is.some((i) => i.k === 'scene');
+
+/** IS THIS THE LINK OF A SCENE FROM BEFORE OBS SCENES WERE SWITCHED OFF (#5465)? It names no scene,
+ *  and the published production has none at all. With scenes still on, a link that names none is a
+ *  mistake to put right and keeps reading Not ready. */
+function oldSceneLink(entry: Pick<LiveEntry, 'ready'>, published: HeldVersion | null, scenes: PublishedScenes | null | undefined): boolean {
+  return namesNoScene(entry) && scenesOfNewest(scenes, published)?.list.length === 0;
 }
 
 /**
@@ -612,6 +649,14 @@ export function sceneScopeBehind(entry: Pick<LiveEntry, 'ready' | 'scene'>, publ
   return entry.scene.k !== sceneScopeDigest(scene ? scene.graphics : []);
 }
 
+/** Is the link's scene published, in a version the link has not taken yet? Then it is behind, and there
+ *  is nothing left to publish. */
+export function missedItsScene(entry: Pick<LiveEntry, 'ready' | 'scene'>, published: HeldVersion | null, scenes: PublishedScenes | null | undefined): boolean {
+  if (sceneScopeBehind(entry, published, scenes)) return true;
+  const v = entry.ready?.v;
+  return !!v && v.h !== published?.h && !!scenesOfNewest(scenes, published)?.list.some((s) => s.id === entry.scene?.id);
+}
+
 /** The stamp with the scenes it checked, when the page knows the scenes of the version it checked. */
 export function stampWithScenes(stamp: ReadyStamp, scenes: PublishedScenes | null | undefined): ReadyStamp {
   return scenes && scenes.v.n === stamp.v.n && scenes.v.h === stamp.v.h ? { ...stamp, s: scenesDigest(scenes.list) } : stamp;
@@ -628,6 +673,11 @@ function stampCoversScenes(stamp: ReadyStamp, published: HeldVersion, scenes: Pu
 
 /** An output that has been asked for the published version and has not said yet that it holds it. */
 const GETTING_IT = 'Getting the change';
+
+const OLD_SCENE_LINK = 'Old scene link';
+
+/** A scene link opened before the publish that names its scene. */
+export const PUBLISH_TO_LOAD = { tone: 'warn', state: 'Publish to load', detail: ['The link loaded before this scene was published. Publish, and it builds the scene’s graphics.'] } satisfies Partial<OutputLine>;
 
 /** One present output's line: the panel's, and an OBS scene row's (control/obsSceneRows.ts).
  *  `updating`: this page has asked for the published version and waits for the output's word. */
@@ -646,6 +696,18 @@ export function presentLine(entry: LiveEntry, name: string, published: HeldVersi
       detail: [`Reload it to see whether it is ready. ${engine}.`],
     };
   }
+  // Published since and not fetched yet, the link is behind, which the lines below say.
+  const sceneOut = namesNoScene(entry) && missedItsScene(entry, published, scenes);
+  if (namesNoScene(entry) && !sceneOut && entry.scene && scenes?.draft?.has(entry.scene.id)) return { ...base, ...PUBLISH_TO_LOAD };
+  if (oldSceneLink(entry, published, scenes)) {
+    return {
+      ...base,
+      tone: 'warn',
+      state: 'Old scene link. Remove this source in OBS.',
+      detail: ['This production has no OBS scene for this link, so it shows nothing. The link under Browser source shows the whole production.', `${engine}.`],
+      broken: OLD_SCENE_LINK,
+    };
+  }
   detail.push(`${ready.v ? `Holds v${ready.v.n} · ` : ''}${engine}.`);
   // S4, after the fact: a Take that waited past 5 s appeared without its entrance (G2 section 6).
   for (const late of ready.lt ?? []) detail.unshift(`${late.g} appeared without its entrance (loaded after ${Math.round(late.ms / 1000)} s).`);
@@ -660,7 +722,7 @@ export function presentLine(entry: LiveEntry, name: string, published: HeldVersi
   // the others follow it in the panel ("Also: ..."), each with what to do.
   const problems: { line: string; advice: string[]; short?: string }[] = [];
   // A graphic that cannot play: named, amber, never green.
-  const broken = ready.is.filter((i) => isBroken(i));
+  const broken = ready.is.filter((i) => isBroken(i) && !(sceneOut && i.k === 'scene'));
   let brokenShort: string | undefined;
   if (broken.length > 0) {
     const first = broken[0];
@@ -836,7 +898,18 @@ export function describeReadiness(input: {
     }
   }
 
-  const total = lines.length;
+  // Beside an output of the production, an old scene link is only listed: it takes nothing off air,
+  // so it must not hide a real fault. Alone, nothing plays the production, and the status says so.
+  if (lines.some((l) => l.broken !== OLD_SCENE_LINK)) {
+    for (const line of lines) {
+      if (line.broken !== OLD_SCENE_LINK) continue;
+      delete line.broken;
+      line.tone = 'idle';
+      line.retired = true;
+    }
+  }
+  const counted = lines.filter((l) => !l.retired);
+  const total = counted.length;
   const readyCount = lines.filter((l) => l.tone === 'ok').length;
   const of = `${readyCount} of ${total} output${total === 1 ? '' : 's'}`;
   // A gone output's state is about it by name ("CasparCG 1-20 not answering (40 s)"); a present
@@ -881,7 +954,7 @@ export function describeReadiness(input: {
     const r = preparing[0].ready!;
     return summary('idle', `Preparing ${r.n} of ${r.of}`, `${r.n}/${r.of}`, { preparing: true });
   }
-  const idle = lines.filter((l) => l.tone === 'idle');
+  const idle = counted.filter((l) => l.tone === 'idle');
   if (idle.length > 0) return summary('idle', headline(idle[0]), `${readyCount}/${total} ready`);
   const changing = lines.find((l) => l.state.indexOf('new design at next Take') >= 0);
   if (changing) return summary('ok', changing.state, `Ready ${readyCount}/${total}`);

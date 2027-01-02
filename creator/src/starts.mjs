@@ -126,7 +126,7 @@ function fromJson(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return null; }
   if (raw?.format === 'noacg-pack' && Array.isArray(raw.graphics)) {
-    if (Number(raw.version) > 3) throw new Error('This file was made with a newer NoaCG. Get the newest Creator, then open it again.');
+    if (Number(raw.version) > 4) throw new Error('This file was made with a newer NoaCG. Get the newest Creator, then open it again.');
     // One made elsewhere, and one that Playout builds from its own designs, have no page of NoaCG's in the file.
     const [own, others] = [false, true].map((is) => raw.graphics.filter((one) => Boolean(one?.foreign || one?.recipe) === is));
     if (!own.length) throw new Error('There is no graphic in this file that Creator can open. Open it in NoaCG Playout.');

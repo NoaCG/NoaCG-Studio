@@ -23,6 +23,7 @@ import {
 } from '../../../backend/agentPackages';
 import { useRouter } from '../../../app/router';
 import { useAuthState } from '../../auth/useAuthState';
+import NearlyFull from '../../save/NearlyFull';
 import SignInPrompt from '../../auth/SignInPrompt';
 import { copyLink } from '../copyLink';
 import { StopAnswer, STOP_STEPS } from '../StopPublishing';
@@ -782,6 +783,7 @@ export default function ProductionsSection({
     <>
       {duplicateError && <p className="status-bad" role="alert">{duplicateError}</p>}
       {heading && <h2><IconTv size={18} /> Productions</h2>}
+      <NearlyFull of="spx-gfx-shows" />
       {/* A package link while signed out: the package is in an account, so sign in, in place. */}
       {focusPackage && needsSignIn && (
         <SignInPrompt feature="Sign in to see this package" reason="It is waiting in the account your agent saved it to." />

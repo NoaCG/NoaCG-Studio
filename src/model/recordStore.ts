@@ -231,6 +231,31 @@ export async function loadRecords(store: IDBObjectStore, list: string): Promise<
   return { list: new HeldList(records), index: { token: index.token, entries }, unreadable };
 }
 
+/** Ask what is stored under `ids`, before a put in the same step replaces it. Answers null where that is
+ *  what `held` has, and otherwise how to put it back. A value that does not read counts as no change. */
+export async function storedSince(store: IDBObjectStore, list: string, held: HeldList, ids: readonly string[]): Promise<(() => void) | null> {
+  const before = await Promise.all(ids.map((id) => asked(store.get(recordName(list, id)) as IDBRequest<unknown>)));
+  const own = new Map((held.records as Rec[]).map((record) => [record.id, revisions.get(record)]));
+  const moved = ids.some((id, i) => {
+    const raw = before[i], rev = own.get(id);
+    if (typeof raw !== 'string') return raw === undefined;
+    if (rev !== undefined && raw.startsWith(`{"r":${JSON.stringify(rev)},`)) return false;
+    try { return (JSON.parse(raw) as { r: unknown }).r !== rev; } catch { return false; }
+  });
+  return moved ? () => ids.forEach((id, i) => (before[i] === undefined ? store.delete(recordName(list, id)) : store.put(before[i], recordName(list, id)))) : null;
+}
+
+/** Whether `held` has a record of `ids`, or a design of one, in another revision than `index` names: a page
+ *  that closed as it saved can leave a record that names an older design than the one stored. */
+export function behind(key: RecordKey, held: HeldList, index: RecordIndex, ids: readonly string[]): boolean {
+  const differs = (rev: string | undefined, value: object) => rev === undefined || revisions.get(value) !== rev;
+  return (held.records as Rec[]).some((record) => {
+    if (!ids.includes(record.id)) return false;
+    const entry = index.entries.get(record.id);
+    return differs(entry?.rev, record) || (partsOf(key, record) ?? []).some((part) => differs(entry?.parts.get(part.id), part));
+  });
+}
+
 /** The ids whose stored revision is not the held one, or that are held or stored alone. */
 export function staleIds(held: HeldList, index: RecordIndex): Set<string> {
   const out = new Set(index.entries.keys());
