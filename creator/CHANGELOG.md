@@ -26,6 +26,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - While an agent works on a graphic, the canvas shows a drawing, and the graphic comes when it is done. Every graphic in work has its place in the row, and you can go from one to the other. Settings has a switch for it.
 - Start another graphic with the plus button, or ask for three versions at once, each from another agent if you like. Every version is a graphic of its own. When one was not made, its place says why, with “Try again”.
 - The picture stays large in a small window: on a laptop its fields stand beside it, and the arrows above it show the picture alone. Esc goes back.
+- The small pictures in the row show the words that you typed below a graphic made with Creator, like the large one.
 - Right-click a small picture to rename, duplicate or remove that graphic. Notices can be closed.
 - Duplicate a graphic for a second one in the same look, without an agent. It has the same words and colors, a name of its own, and a cue after the one of the first. A spreadsheet stays with the first.
 - With the keyboard, Tab goes to the graphic that is on the picture and then to the plus, and the arrow keys go along the row.
@@ -33,6 +34,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - After saving a file, “Show in folder” opens the place where it is. A template made elsewhere tells how it can still go to NoaCG Playout.
 - Throw a graphic away with the bin on its small picture, or several at once. Creator asks first, and Undo brings them back. A click outside
   such a question closes it, and nothing happens.
+- When a project folder has links to places outside it, Creator shows them and asks before Antigravity or OpenCode works there.
 - A question of an agent, a used up plan, and anything that failed or was cut off stand beside the picture, with what you can do.
 - Choose another agent at any time, also while one works. It takes your next message. After a limit, one press lets another agent go on.
 - Export takes all graphics, only the one on the picture, or the ones you choose: tick them in the row above the picture, or Ctrl-click them (⌘ on a Mac). Several graphics for CasparCG or OGraf come in one ZIP, and each of them is checked first.

@@ -1,5 +1,6 @@
-// What a project's folder brings along that starts programs: settings for an agent that offers no way
-// to leave them out, and settings for Git, which agents use to look around. A person decides first.
+// What a project's folder brings along that a person decides about first: settings for an agent that offers no way to
+// leave them out and settings for Git, which agents use to look around, because both can start programs, and links that
+// lead out of the folder.
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,9 +14,12 @@ const OF_OPENCODE = ['.opencode', 'opencode.json', 'opencode.jsonc'];
 const STARTS = /^(hooks|mcp_config|config|settings|environment|workflow)\.json$|\.py$/i;
 const MOST = 2000;
 
+/** The person's own folder, as all others are named here: some systems lead to it through a link. */
+const ownFolder = () => { try { return fs.realpathSync.native(os.homedir()); } catch { return os.homedir(); } };
+
 /** The project's folder and every one above it, up to the top of the disk. The person's own folder is not
  *  somebody else's. */
-function upwards(real, home = os.homedir()) {
+function upwards(real, home = ownFolder()) {
   const all = [real];
   for (let at = all[0]; at !== path.dirname(at);) {
     at = path.dirname(at);
@@ -31,7 +35,7 @@ const isNone = ({ code }) => code === 'ENOENT' || code === 'ENOTDIR';
 /** Outside a repository only the project's own folder counts. An empty ".git" ends none: Git looks further up. */
 function places(project) {
   const all = upwards(fs.realpathSync.native(project));
-  return all.slice(0, Math.max(1, all.findLastIndex((at) => fs.existsSync(path.join(at, '.git'))) + 1));
+  return all.slice(0, Math.max(1, all.findLastIndex((at) => kindOf(inBytes(path.join(at, '.git')))) + 1));
 }
 
 /** @returns {{ files: string[], mark: string } | null} `mark` changes with every change of these files */
@@ -145,7 +149,7 @@ export function broughtForGit(project) {
     }
   };
   const top = inBytes(fs.realpathSync.native(project));
-  const home = inBytes(os.homedir());
+  const home = inBytes(ownFolder());
   for (const at of upwards(top, home)) look(at);
   // Also what lies inside ".git": a link or a pointer can lead there.
   const walk = (dir) => {
@@ -161,4 +165,78 @@ export function broughtForGit(project) {
   };
   walk(top);
   return files.length ? { files, mark: mark.digest('hex') } : null;
+}
+
+/** On Windows two slashes lead to another computer, except in the long way to write a drive. Windows has a way of its own
+ *  for the same. */
+export const leadsToAnother = (text, platform = process.platform) => platform === 'win32' && /^([\\/]{2}(?![?][\\/][a-z]:)|[\\/]\?\?[\\/])/i.test(text);
+
+/** So many names are looked at, for a project that lies in a large repository. */
+const ENOUGH = 200_000;
+const isIn = (folder, at) => { const way = path.relative(folder, at); return !path.isAbsolute(way) && way.split(path.sep)[0] !== '..'; };
+
+/** Whether the text of a link alone counts as leading out of a folder. */
+const saysOut = ({ at, text, folder }) => text === null || leadsToAnother(text)
+  || (!path.isAbsolute(text) && (/(^|[\\/])(?!\.\.?[\\/])[^\\/]+[\\/](.*[\\/])?\.\.([\\/]|$)/.test(text) || !isIn(folder, path.join(path.dirname(at), text))));
+
+/** Where a link really leads, all others on its way followed. One that leads to nothing yet stays in when it only goes
+ *  further in. */
+function leadsOut({ at, text, folder }) {
+  try { return !isIn(folder, fs.realpathSync.native(bytes(at), 'latin1')); } catch { return path.isAbsolute(text) || text.split(/[\\/]/).includes('..'); }
+}
+
+/** Agents look for a folder "skills" in these, up to the top of the disk. */
+const OF_SKILLS = ['.agents', '.claude'];
+
+/** One side of a link in a question: on one line, and never longer than a line. */
+function inShort(text) {
+  const one = text.replaceAll(/[\p{Cc}\p{Cf}]/gu, ' ');
+  return one.length > 100 ? `${one.slice(0, 60)}…${one.slice(-39)}` : one;
+}
+
+/** The links in the project that lead out of it, and the folders in it that do not tell what they hold. An agent can take a
+ *  whole repository for its folder, so what lies beside the project in one is looked at too, and there a link may lead
+ *  anywhere in that repository.
+ *  @returns {{ files: string[], mark: string } | null} like `brought`, each link with what it says about where it leads */
+export function linksOut(project, enough = ENOUGH) {
+  const root = inBytes(fs.realpathSync.native(project));
+  const top = inBytes(places(project).at(-1));
+  const links = [];
+  let left = enough;
+  const walk = (dir, folder) => {
+    const names = namesIn(dir);
+    if (!names) links.push({ at: dir, text: null, folder });
+    for (const name of names ?? []) look(path.join(dir, name), folder);
+  };
+  const look = (at, folder) => {
+    left -= 1;
+    if (left < 0) return;
+    const kind = kindOf(at);
+    if (kind?.isSymbolicLink()) {
+      let text = null;
+      try { text = fs.readlinkSync(bytes(at), 'latin1'); } catch { /* it does not say */ }
+      links.push({ at, text, folder });
+    } else if (kind?.isDirectory() && at !== root) walk(at, folder);
+  };
+  walk(root, root);
+  if (top !== root) walk(top, top);
+  for (const above of upwards(top, inBytes(ownFolder())).slice(1)) {
+    for (const name of OF_SKILLS) {
+      const at = path.join(above, name);
+      const skills = path.join(at, 'skills');
+      // Nothing beside it is looked at, so a link that leads there counts as well.
+      look(kindOf(at)?.isSymbolicLink() ? at : skills, skills);
+    }
+  }
+  const out = links.filter(saysOut);
+  // On Windows no other is followed then: what comes next on its way can lead to another computer.
+  const blind = process.platform === 'win32' && (out.length > 0 || left < 0);
+  out.push(...links.filter((link) => !out.includes(link) && (blind || leadsOut(link))));
+  if (!out.length && left >= 0) return null;
+  const files = out.map(({ at, text }) => `${inShort(inWords(path.relative(root, at)) || '.')} → ${text === null ? '?' : inShort(inWords(text))}`);
+  // Packages have many, and the question shows the first ones.
+  files.sort((a, b) => a.includes('node_modules') - b.includes('node_modules'));
+  if (left < 0) files.push('This folder holds more than Creator looked through');
+  const mark = createHash('sha256').update(`links\0${left < 0}\0${out.map(({ at, text }) => `${at}\0${text}`).sort().join('\0')}`, 'latin1');
+  return { files, mark: mark.digest('hex') };
 }

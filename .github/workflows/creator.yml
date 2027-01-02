@@ -183,12 +183,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows takes 11 to 14 of the 15 minutes for all of it, and a slow machine did not finish. So it has two.
-        include:
-          - { os: ubuntu-latest, part: all }
-          - { os: macos-latest, part: all }
-          - { os: windows-latest, part: rules }
-          - { os: windows-latest, part: programs }
+        # All of it takes 11 to 15 of the 15 minutes, and a slow machine did not finish. So each system has two.
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        part: [rules, programs]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -221,7 +218,7 @@ jobs:
       - run: npm test
         if: ${{ matrix.part != 'programs' }}
       - name: The check without noacg.studio finds the same
-        if: ${{ runner.os == 'Linux' }}
+        if: ${{ runner.os == 'Linux' && matrix.part == 'rules' }}
         run: node test/page.mjs
       - name: Many jobs in a row, with stops, undo and power cuts
         if: ${{ matrix.part != 'rules' }}
@@ -256,7 +253,7 @@ jobs:
         if: ${{ matrix.part != 'rules' }}
         run: npm run test:stranger
       - name: The folder for Windows starts, and says that nobody is signed in
-        if: ${{ !cancelled() && matrix.part == 'programs' }}
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.part == 'programs' }}
         run: |
           node scripts/package-windows.mjs "$RUNNER_TEMP/NoaCG agent test"
           (cd "$RUNNER_TEMP/NoaCG agent test" && cmd //c "1 Check setup.cmd" < /dev/null) | tee "$RUNNER_TEMP/check.txt"

@@ -45,7 +45,7 @@ needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts
 | `src/shell-path.mjs` | On a Mac and Linux, the folders of programs that only the person's shell knows |
 | `src/looks.mjs` | Which graphic the agent saw a picture of |
 | `src/programs.mjs` | Ends every program that an agent left running |
-| `src/brought.mjs` | The settings in a project's folder that would start programs with an agent or with Git |
+| `src/brought.mjs` | The settings in a project's folder that would start programs with an agent or with Git, and its links that lead out of it |
 | `src/log.mjs` | The log that a person can add to a report. It takes single words and numbers only, never a text |
 | `app/place.mjs` | Where the window was, how large, and how large everything in it is |
 | `app/right-click.mjs` | What the right mouse button offers |

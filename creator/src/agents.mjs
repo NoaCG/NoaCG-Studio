@@ -72,6 +72,8 @@ export const AGENTS = {
     keys: /^(GEMINI_|GOOGLE_|AGY_ADC_AUTH$)/i,
     // It has no setting that leaves out what a project's folder brings (src/brought.mjs).
     readsFolder: true,
+    // Links that lead out of the folder are asked about before it works there (src/brought.mjs).
+    followsLinks: true,
     usesGit: true,
     args: ['acp', '--process-per-session'],
     needs: 'Needs a Google account. The free plan has a weekly limit',
@@ -153,6 +155,7 @@ export const AGENTS = {
     usesGit: true,
     // Its variables do not keep it from running what a project's folder brings (src/brought.mjs), tried with 1.19.6.
     readsFolder: 'opencode',
+    followsLinks: true,
     // It takes a provider that nobody chose for each of these that it finds.
     without: /^(AWS|GOOGLE|GCP|GCLOUD|VERTEX|AZURE|CLOUDFLARE|SNOWFLAKE|DATABRICKS|NEON|PRIVATEMODE|CLARIFAI|OTEL)_|(^|_)(API_?KEY|KEY|PAT|TOKEN|SECRET|PASSWORD|CREDENTIALS?)(_|$)|APIKEY/i,
     // The person's own settings could open its server to the network.
