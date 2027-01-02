@@ -23,6 +23,8 @@ const POLICY = "default-src 'none'; script-src 'self'; worker-src 'self'; connec
 const ALL = `${SCHEME}://reader/`;
 /** How long one page may take, and how much memory, in KB. */
 const LIMITS = { patience: 60_000, memory: 1_500_000 };
+/** What Creator's own process may grow by meanwhile, in KB: what the window makes can be kept there. */
+const GROWS = 1_000_000;
 
 let count = 0;
 
@@ -49,6 +51,7 @@ export async function readPage(file, { page, signal, patience = LIMITS.patience,
       signal.addEventListener('abort', stop, { once: true });
       /** What the window hands over, counted while it comes. */
       const take = async (request, most) => {
+        if (Number(request.headers.get('content-length')) > most) { fail('large'); throw new Error('Too large'); }
         const parts = [];
         let size = 0;
         for await (const part of request.body ?? []) {
@@ -75,7 +78,7 @@ export async function readPage(file, { page, signal, patience = LIMITS.patience,
           }
           if (kind === 'done') {
             finished = true;
-            if (got.pages) done({ pages: pagesIn(got.pages) });
+            if (got.pages) { try { done({ pages: pagesIn(got.pages) }); } catch { fail('other'); } }
             else if (got.drawing && got.picture && got.report) done({ drawing: got.drawing.toString('utf8'), picture: got.picture, report: got.report.toString('utf8') });
             else fail('other');
             return answer('', 'text/plain');
@@ -101,9 +104,11 @@ export async function readPage(file, { page, signal, patience = LIMITS.patience,
       webContents.on('did-fail-load', () => fail('other'));
       window.on('closed', () => fail('gone'));
       timer = setTimeout(() => fail('slow'), patience);
+      const before = sizeIn(app.getAppMetrics(), process.pid);
       watch = setInterval(() => {
         const pid = webContents.isDestroyed() ? 0 : webContents.getOSProcessId();
-        if (pid && app.getAppMetrics().some((one) => one.pid === pid && one.memory.workingSetSize > memory)) fail('memory');
+        const all = app.getAppMetrics();
+        if (pid && (sizeIn(all, pid) > memory || sizeIn(all, process.pid) > before + GROWS)) fail('memory');
       }, 250);
       window.loadURL(`${ALL}index.html`).catch(() => fail('other'));
     });
@@ -120,6 +125,7 @@ export async function readPage(file, { page, signal, patience = LIMITS.patience,
   }
 }
 
+const sizeIn = (all, pid) => all.find((one) => one.pid === pid)?.memory.workingSetSize ?? 0;
 const whyOf = (bytes) => { try { return String(JSON.parse(bytes).why).slice(0, 80); } catch { return 'other'; } };
 function pagesIn(bytes) {
   const all = JSON.parse(bytes);

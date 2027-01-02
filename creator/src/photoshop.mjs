@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as later } from 'node:timers/promises';
 import { noacg, SAID } from './check.mjs';
-import { checked, hasNothing, isPage } from './pages.mjs';
+import { checked, hasNothing, holdsPage, isIllustrator, isPage } from './pages.mjs';
 import { folderName } from './projects.mjs';
 
 export const isPhotoshop = (name) => /\.(psd|psb)$/i.test(name);
@@ -283,8 +283,10 @@ export class Photoshop {
     } catch (error) {
       if (signal.aborted) return null;
       if (await markOf(one.file).catch(() => null) !== before) return gone;
-      if (Object.hasOwn(SHUT, error.why ?? '')) return `${one.label} ${SHUT[error.why]}`;
-      return this.whole({ ...one, signal });
+      // An Illustrator file without a page in it is not damaged, and what comes next says what to save.
+      const bare = error.why === 'damaged' && isIllustrator(one.file) && !(await holdsPage(one.file));
+      if (!bare && Object.hasOwn(SHUT, error.why ?? '')) return `${one.label} ${SHUT[error.why]}`;
+      return this.whole({ ...one, page: board ?? null, signal });
     }
   }
 }

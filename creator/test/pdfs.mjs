@@ -68,6 +68,17 @@ export const GOOD = {
   }),
   'turned.ai': () => pdf(`${BAR}1 1 1 rg BT /F1 60 Tf 0 1 -1 0 1500 300 Tm (UPWARDS) Tj ET BT /F1 60 Tf 1 0 0.3 1 190 185 Tm (LEANING) Tj ET ${text('HOST', 190, 120, 34)}`),
   'lines.ai': () => pdf(`1 1 1 rg BT /F1 40 Tf 48 TL 1 0 0 1 200 600 Tm (A long first line of words) Tj T* (that goes on here) Tj T* (and ends.) Tj ET BT /F1 40 Tf 1 0 0 1 200 300 Tm [(S) -300 (P) -300 (A) -300 (C) -300 (E) -300 (D) -900 (O) -300 (U) -300 (T)] TJ ET`),
+  // What looks like one text, and is not: the cut, the line round the letters, and the block that it was typed in.
+  'neighbours.ai': () => pdf(`1 1 1 rg q 100 800 200 100 re W n ${text('ABCD', 190, 820)}Q q 0 0 1900 1000 re W n BT /F1 60 Tf 1 0 0 1 360 820 Tm (EFGHIJ) Tj ET Q
+q 190 590 900 60 re W n BT /F1 40 Tf 1 0 0 1 200 600 Tm (First line) Tj ET Q BT /F1 40 Tf 1 0 0 1 200 552 Tm (SECOND) Tj ET
+BT /F1 40 Tf 48 TL 1 0 0 1 200 400 Tm (Plain) Tj 2 Tr 1 0 0 RG 2 w T* (Outlined) Tj ET 0 Tr
+BT /F1 40 Tf 1 0 0 1 900 400 Tm (Anna Smith) Tj ET BT /F1 40 Tf 1 0 0 1 900 352 Tm (Ben Jones) Tj ET`),
+  // Cut in the middle, so its letters are a picture.
+  'cut upwards.ai': () => pdf(`${BAR}1 1 1 rg ${text('HOST', 190, 138, 34)}q 1400 300 200 200 re W n BT /F1 60 Tf 0 1 -1 0 1500 300 Tm (UPWARDS GOING) Tj ET Q`),
+  // In a space of its own, with a hard edge that two digits would move.
+  'small gradient.ai': () => pdf('q 1920 0 0 1080 0 0 cm 0 0 1 1 re W n /S1 sh Q', {
+    resources: '/Shading << /S1 << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0.48491 0 0.48512 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> /Extend [true true] >> >>',
+  }),
   'small logo.ai': () => pdf('0.9 0.1 0.1 rg 0 0 m 100 0 l 50 100 l h f', { box: [0, 0, 100, 100] }),
 };
 
@@ -83,6 +94,10 @@ export const BAD = {
   // Each letter stands for nothing but its own number in the font.
   'unknown letters.ai': [() => pdf(`${BAR}BT /F2 60 Tf 1 0 0 1 190 185 Tm <002500260027> Tj ET`, { resources: '/Font << /F2 20 0 R >>', more: { 20: '<< /Type /Font /Subtype /Type0 /BaseFont /ABCDEF+Mystery /Encoding /Identity-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /ABCDEF+Mystery /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 600 >>] >>' } }), null],
   'lost picture.ai': [() => pdf(`${BAR}q 300 0 0 300 1200 400 cm /I1 Do Q`, { resources: '/XObject << /I1 20 0 R >>', more: { 20: Buffer.concat([Buffer.from('<< /Type /XObject /Subtype /Image /Width 64 /Height 64 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /JPXDecode /Length 20 >>\nstream\n'), Buffer.alloc(20, 7), Buffer.from('\nendstream')]) } }), /./],
+  // Letters that say they are spaces, and letters that say they are nothing wide: seen on the page, and no text.
+  'blank letters.ai': [() => pdf(`${BAR}1 1 1 rg ${text('GOAL 90 MIN', 190, 185, 34, 'F2')}`, { resources: '/Font << /F2 20 0 R >>', more: { 20: '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding /ToUnicode 21 0 R >>', 21: stream('', '/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapType 2 def 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfrange <21> <7E> [' + '<0020> '.repeat(94) + '] endbfrange endcmap end end') } }), null],
+  'no widths.ai': [() => pdf(`${BAR}1 1 1 rg ${text('GOAL', 190, 185, 34, 'F2')}`, { resources: '/Font << /F2 20 0 R >>', more: { 20: `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding /FirstChar 32 /LastChar 126 /Widths [${'0 '.repeat(95)}] >>` } }), /^unfit/],
+  'stamp.pdf': [() => pdf(STRAP, { page: '/Annots [20 0 R]', more: { 20: '<< /Type /Annot /Subtype /Stamp /Rect [1200 300 1700 600] /F 4 /AP << /N 21 0 R >> >>', 21: stream('/Type /XObject /Subtype /Form /BBox [0 0 500 300]', '1 0 0 rg 0 0 500 300 re f') } }), /^unfit: notes/],
   // A few lines that unfold into hundreds of millions.
   'unfolds.ai': [() => pdf('/X0 Do', { resources: '/XObject << /X0 20 0 R >>', more: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [20 + i, stream(`/Type /XObject /Subtype /Form /BBox [0 0 1920 1080] /Resources << /XObject << /X 2${i + 1} 0 R >> >>`, i === 8 ? BAR : '/X Do '.repeat(10))])) }), /./],
   'itself.ai': [() => pdf(`${BAR}/X0 Do`, { resources: '/XObject << /X0 20 0 R >>', more: { 20: stream('/Type /XObject /Subtype /Form /BBox [0 0 1920 1080] /Resources << /XObject << /X0 20 0 R >> >>', '/X0 Do') } }), /./],
@@ -96,7 +111,7 @@ export const SLY = (address) => pdf(STRAP, {
   page: '/Annots [21 0 R 22 0 R] /AA << /O 20 0 R >>',
   more: {
     20: `<< /S /JavaScript /JS (app.launchURL\\("${address}script"\\); fetch\\("${address}script"\\)) >>`,
-    21: '<< /Type /Annot /Subtype /Widget /FT /Tx /T (f) /V (FORM WORDS) /Rect [300 300 800 400] >>',
+    21: '<< /Type /Annot /Subtype /Widget /F 2 /FT /Tx /T (f) /V (FORM WORDS) /Rect [300 300 800 400] >>',
     22: `<< /Type /Annot /Subtype /Link /Rect [0 0 1920 1080] /A << /S /URI /URI (${address}link) >> >>`,
     23: stream('/Type /EmbeddedFile', 'MZ'),
   },

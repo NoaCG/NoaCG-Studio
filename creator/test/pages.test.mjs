@@ -15,6 +15,11 @@ test('what the closed window draws goes through', () => {
   assert.match(drawing, /font-family="Inter" font-weight="700"/);
 });
 
+test('a name cannot end where the typeface is filled in', () => {
+  const { drawing } = take(`<g id=' font-family="face 0" onload=alert(1) '><rect x="1"/></g>`, { faces: [{ name: 'Evil' }] });
+  assert.match(drawing, /<g id='[^']*'>/);
+});
+
 test('whatever it never draws stops the file', () => {
   for (const inside of [
     '<script>1</script>', '<foreignObject/>', '<style>a{}</style>', '<a href="https://example.org"><text>x</text></a>', '<use href="#x"/>', '<animate/>', '<svg/>',

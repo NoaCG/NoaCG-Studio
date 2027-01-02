@@ -1,11 +1,21 @@
 // An Illustrator or PDF file as layers. app/pages.mjs reads its page in a closed window, and what comes back is looked
 // at here like a stranger's: only shapes, texts and pictures get into the project. It then lies there as the layers of
 // a Photoshop file do. A page that cannot be read well goes the plain way: the agent looks at it and makes it anew.
+import fs from 'node:fs/promises';
 import { SaxesParser } from 'saxes';
 import { FONTS } from './shared/studio.mjs';
 
 export const isIllustrator = (name) => /\.ai$/i.test(name);
 export const isPage = (name) => /\.(ai|pdf)$/i.test(name);
+
+/** Whether there is a PDF in the file at all. */
+export async function holdsPage(file) {
+  const handle = await fs.open(file);
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(1024), 0, 1024, 0);
+    return buffer.subarray(0, bytesRead).includes('%PDF-');
+  } finally { await handle.close(); }
+}
 
 /** In bytes. */
 export const LARGEST = { file: 100e6, drawing: 12e6, picture: 30e6, report: 1e6, pages: 1e5, failed: 1e4 };
@@ -96,7 +106,7 @@ export function faceOf({ name: called, bold, italic, drawn }) {
   return { family, weight: has ? Math.min(has.weights[1], Math.max(has.weights[0], wanted)) : wanted, wanted, italic: italic || /italic|oblique/i.test(style), carried: Boolean(has), unsure: Boolean(drawn) };
 }
 
-const words = (text, most = 200) => String(text ?? '').replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, ' ').trim().slice(0, most);
+const words = (text, most = 200) => String(text ?? '').replace(/[\p{Cc}\p{Cf}\p{Co}\u2028\u2029]+/gu, ' ').trim().slice(0, most);
 const all = (list, most = 400) => (Array.isArray(list) ? list.slice(0, most) : []);
 
 /** What goes into the project, of what the closed window gave.
@@ -107,17 +117,19 @@ export function checked(got, { label, page }) {
   if (!fits(got.picture.subarray(0, 64))) throw new Unread('picture');
   look(got.drawing);
   const said = JSON.parse(got.report);
+  if (said.texts?.length > 400) throw new Unread('unfit: texts');
   const texts = all(said.texts).map((one) => words(one, 500));
   const faces = all(said.faces, 100).map((one) => ({ name: words(one?.name, 80), texts: all(one?.texts).map((text) => words(text, 80)), missing: one?.missing === true, ...faceOf({ name: words(one?.name, 80), bold: one?.bold === true, italic: one?.italic === true, drawn: one?.drawn === true }) }));
   const drawing = got.drawing.replace(/ font-family="face (\d+)"/g, (_, at) => {
     const face = faces[at];
     if (!face) throw new Unread('face');
-    return ` font-family="${face.carried ? face.family : `'${face.family}', Arial, sans-serif`}" font-weight="${face.weight}"${face.italic ? ' font-style="italic"' : ''}`;
+    return ` font-family="${face.carried ? face.family : `&quot;${face.family}&quot;, Arial, sans-serif`}" font-weight="${face.weight}"${face.italic ? ' font-style="italic"' : ''}`;
   });
-  const pictures = all(said.pictures, 60).map((one) => ({ photo: one?.photo === true, words: words(one?.words, 120) }));
+  const pictures = all(said.pictures, 60).map((one) => ({ photo: one?.photo === true, words: words(one?.words, 120) || (one?.words ? 'Some words' : '') }));
   const notes = [
     ...pictures.filter((one) => one.words).map((one) => ({ name: one.words, path: [], state: 'picture', notes: ['these words are a picture, so nobody can type them'] })),
     ...all(said.hidden, 60).map((one) => ({ name: words(one, 80), path: [], state: 'not kept', notes: ['this layer is hidden in the file'] })),
+    ...(said.hidden?.length > 60 ? [{ name: `${said.hidden.length - 60} more layers`, path: [], state: 'not kept', notes: ['these layers are hidden in the file'] }] : []),
     ...faces.filter((one) => one.carried && one.weight !== one.wanted).map((one) => ({ name: one.name, path: [], state: 'editable', notes: [`drawn in ${one.family} ${one.weight}, because NoaCG has no ${one.wanted}`] })),
   ];
   return {

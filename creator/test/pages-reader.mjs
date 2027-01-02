@@ -26,7 +26,7 @@ async function all() {
   const made = {};
   for (const [name, bytes] of Object.entries(GOOD)) made[name] = await layersOf(name, bytes());
   const has = (name, ...parts) => { for (const part of parts) assert.match(made[name].drawing, part, name); };
-  has('strap.ai', /<rect x="140" y="820" width="900" height="150" fill="#1a3380"\/>/, /<text id="Aino Virtanen" font-family="'Helvetica', Arial, sans-serif" font-weight="700" font-size="60" [^>]*text-anchor="start"[^>]* x="190" y="895">Aino Virtanen<\/text>/, />HOST<\/text>/);
+  has('strap.ai', /<rect x="140" y="820" width="900" height="150" fill="#1a3380"\/>/, /<text id="Aino Virtanen" font-family="&quot;Helvetica&quot;, Arial, sans-serif" font-weight="700" font-size="60" [^>]*text-anchor="start"[^>]* x="190" y="895">Aino Virtanen<\/text>/, />HOST<\/text>/);
   assert.deepEqual(made['strap.ai'].report.texts, ['Aino Virtanen', 'HOST']);
   has('layers.ai', /<g id="Bar">\s*<rect/, /<g id="Texts &quot;1&quot; &lt;b&gt;&amp;amp;">\s*<text/);
   assert.doesNotMatch(made['layers.ai'].drawing, /SECRET/);
@@ -41,6 +41,12 @@ async function all() {
   assert.deepEqual(made['turned.ai'].report.layers.map(({ name, state }) => [name, state]), [['LEANING', 'picture']]);
   has('lines.ai', /<tspan x="200" y="480">A long first line of words<\/tspan><tspan data-noacg-line="break" x="200" y="528">/, /letter-spacing="12px"[^>]*>SPACED OUT</);
   assert.deepEqual([made['small logo.ai'].report.width, made['small logo.ai'].report.texts], [100, []]);
+
+  assert.deepEqual(made['neighbours.ai'].report.texts, ['ABCD', 'EFGHIJ', 'First line', 'SECOND', 'Plain', 'Outlined', 'Anna Smith', 'Ben Jones']);
+  has('neighbours.ai', /<text id="ABCD"[^>]*clip-path/, /<text id="Outlined"[^>]*stroke="#ff0000"/);
+  assert.doesNotMatch(made['neighbours.ai'].drawing, /<text id="(EFGHIJ|SECOND|Plain)"[^>]*(clip-path|stroke=)/);
+  assert.deepEqual([made['cut upwards.ai'].report.texts, made['cut upwards.ai'].report.layers.map(({ name }) => name)], [['HOST'], ['UPWARDS GOING']]);
+  has('small gradient.ai', /x1="0.48491"[^>]*x2="0.48512"/);
 
   for (const [name, [bytes, why]] of Object.entries(BAD)) {
     if (why) await fails(name, bytes(), why);

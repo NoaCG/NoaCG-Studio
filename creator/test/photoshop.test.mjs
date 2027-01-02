@@ -485,3 +485,16 @@ test('taking a page out, or leaving the project, ends its reading and leaves not
   await bench.own.photoshop.settled();
   assert.deepEqual([ended, material(), await given()], [2, [], []]);
 });
+
+test('the page that was chosen is named when it gives no layers, and an old Illustrator file hears what to save', async () => {
+  pageOf = async (_at, { page }) => { if (page === null) return { pages: ['Page 1', 'Page 2'] }; throw new Unread('unfit: differs'); };
+  await add(file('Set.ai', '%PDF-1.7'));
+  await bench.own.choose('1');
+  await bench.own.photoshop.settled();
+  assert.equal((await given())[0].label, 'Set.ai, Page 2');
+  await bench.send('Make it');
+  assert.match(heard(), /only that one counts: "Page 2"\. It is the page of their Illustrator file "Set\.ai"/);
+  pageOf = async () => { throw new Unread('damaged'); };
+  await add(file('Old.ai', '%!PS-Adobe-3.0'));
+  assert.equal(await notice(), 'Old.ai holds nothing that an agent can read. Save it from Illustrator as SVG, and add that file.');
+});

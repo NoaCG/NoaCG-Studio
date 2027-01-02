@@ -116,7 +116,7 @@ export class Own {
       busy: this.#busy,
       ask: this.#ask,
       choosing: this.#choosing.map(({ name, elsewhere }) => ({ name, templates: elsewhere.templates.map(({ at, title }) => ({ at, title })) }))[0] ?? this.photoshop.asks(project),
-      given: [...given.map((one) => ({ name: one.name, label: one.label ?? one.name, ...(finished(one) && { finished: true }), ...(one.use && { use: one.use, uses: one.uses ?? usesOf(one.name) }), ...(one.place && { place: one.place }) })), ...this.photoshop.of(project)],
+      given: [...given.map((one) => ({ name: one.name, label: `${one.label ?? one.name}${one.page ? `, ${one.page}` : ''}`, ...(finished(one) && { finished: true }), ...(one.use && { use: one.use, uses: one.uses ?? usesOf(one.name) }), ...(one.place && { place: one.place }) })), ...this.photoshop.of(project)],
       dropped: dropped.map(({ name, label = name }) => ({ name, label }))[0] ?? null,
       brand: brand && !brand.agreed ? brand.text.slice(0, SHOWN) : null,
       tables,
@@ -187,13 +187,13 @@ export class Own {
 
   /** An Illustrator or PDF file that gave no layers, as it is: the agent looks at its page. Once nothing else is at
    *  work in the project. @returns {Promise<string|null>} what the person has to know */
-  async #whole({ project: id, label, file, signal, use }) {
+  async #whole({ project: id, label, file, signal, use, page }) {
     const here = () => this.bench.project?.id === id;
     while (await until(() => !here() || !this.bench.working, signal)) {
       if (!here()) return null;
       let one = null;
       const { busy, error } = await this.bench.step(`Added ${label}`, async ({ project }) => {
-        if (!signal.aborted) one = chosen(await bring(project.folder, file), use);
+        if (!signal.aborted) one = { ...chosen(await bring(project.folder, file), use), ...(page && { page }) };
         return [];
       }, { quiet: true });
       if (busy) continue;
