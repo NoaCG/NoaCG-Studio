@@ -70,7 +70,6 @@ test('new graphics start one after the other while something is on air, and a Ta
   const { started, loaded, swapper, payload, done } = threeNew({ onAir: strapUp });
   await pause(120);
   assert.deepEqual(started, ['A']);
-  assert.deepEqual(swapper.building(), ['B', 'C']);
   // From the copy that is here: nothing is asked of the server. It is not started again in its turn.
   assert.equal(swapper.addQueued('C'), true);
   assert.equal(swapper.addQueued('Unknown'), false);
@@ -100,4 +99,11 @@ test('one that never loads holds up the next for two seconds, not for good', asy
   assert.deepEqual(started, ['A']);
   await done;
   assert.deepEqual(started, ['A', 'B', 'C']);
+});
+
+test('a graphic that could not be added leaves none behind for a later Take', async () => {
+  const stage = { add: () => { throw new Error('no frame'); }, released: () => false, graphics: [] };
+  const swapper = createSwapper({ stage, held: {}, onAir: () => false, onAdded() {}, changed() {} });
+  await assert.rejects(swapper.apply({ ver: { n: 2, h: 'h2', g: { A: 'a', B: 'b' } }, graphics: [{ key: 'A' }, { key: 'B' }] }, () => {}));
+  assert.equal(swapper.addQueued('B'), false);
 });

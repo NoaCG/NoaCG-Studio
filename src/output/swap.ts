@@ -42,7 +42,7 @@ export interface Swapper {
   tick(): void;
   /** Graphics with a change waiting because they are on air here. */
   waiting(): string[];
-  /** Graphics that are still to be added, or whose change is being built or waits to be (G2 section 5). */
+  /** Graphics whose change is still being built, or waiting to be (G2 section 5). */
   building(): string[];
   /** Add a graphic the stage does not host now, from `payload`, ahead of any build (G2 section 3:
    *  a held Take's demand). */
@@ -213,22 +213,25 @@ export function createSwapper(opts: SwapperOptions): Swapper {
       for (const graphic of plan.remove) gone.add(graphic);
       const specOf = (graphic: string) => payload.graphics.find((g) => g.key === graphic)!;
       let before: string | null = null;
-      for (const [i, graphic] of plan.add.entries()) {
-        toAdd = { payload, keys: plan.add.slice(i) };
-        // Ten documents started in one go stop what moves on air for a moment, so each waits for the one before.
-        const until = now() + ADD_WAIT_MS;
-        while (before !== null && !stage.released(before) && now() < until && Object.keys(held).some(opts.onAir)) await wait(ADD_POLL_MS);
-        before = graphic;
-        if (opts.quiet) await opts.quiet(graphic);
-        // A Take asked for it meanwhile (`addQueued`, `addNow`).
-        if (held[graphic] !== undefined) continue;
-        // The publication it comes from: an imported package's base is asked with it, before this
-        // output has adopted that version.
-        stage.add(specOf(graphic), payload.ver?.h);
-        held[graphic] = next[graphic] ?? '';
-        opts.onAdded(specOf(graphic), payload);
+      try {
+        for (const [i, graphic] of plan.add.entries()) {
+          toAdd = { payload, keys: plan.add.slice(i) };
+          // Ten documents started in one go stop what moves on air for a moment, so each waits for the one before.
+          const until = now() + ADD_WAIT_MS;
+          while (before !== null && !stage.released(before) && now() < until && Object.keys(held).some(opts.onAir)) await wait(ADD_POLL_MS);
+          before = graphic;
+          if (opts.quiet) await opts.quiet(graphic);
+          // A Take asked for it meanwhile (`addQueued`, `addNow`).
+          if (held[graphic] !== undefined) continue;
+          // The publication it comes from: an imported package's base is asked with it, before this
+          // output has adopted that version.
+          stage.add(specOf(graphic), payload.ver?.h);
+          held[graphic] = next[graphic] ?? '';
+          opts.onAdded(specOf(graphic), payload);
+        }
+      } finally {
+        toAdd = null;
       }
-      toAdd = null;
       // One at a time: a playout box's main thread is the one that must not miss frames.
       for (let i = 0; i < plan.build.length; i += 1) {
         toBuild = plan.build.slice(i);
@@ -262,7 +265,7 @@ export function createSwapper(opts: SwapperOptions): Swapper {
       return Array.from(failures.values());
     },
     building() {
-      return (toAdd ? toAdd.keys.filter((graphic) => held[graphic] === undefined) : []).concat(toBuild);
+      return toBuild.slice();
     },
     addNow,
     addQueued(graphic) {

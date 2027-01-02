@@ -1786,8 +1786,8 @@ async function boot(): Promise<void> {
     } else {
       const started = { rows: [entry], from: at };
       holds.set(graphic, started);
-      if (!hosts(graphic) && !swapper.addQueued(graphic)) demand();
       loadDeadline(graphic, started);
+      if (!hosts(graphic) && !swapper.addQueued(graphic)) demand();
     }
     // S4's 5 s passing is said when it passes (`late`), not at the next report.
     if (isTake(t)) setTimeout(() => presence.touch(), ENTRANCE_MS + 100);
