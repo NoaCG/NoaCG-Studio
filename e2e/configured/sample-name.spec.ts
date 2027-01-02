@@ -429,6 +429,7 @@ test('a Take of another row than the rest of its list asks once by every way, an
   const off = async () => {
     await page.getByTestId('verb-out-all').click();
     await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+    await expect.poll(() => airLog(page, slug)).toMatch(/stop$/); // the page says so at the press, before the log has it
   };
   const sent = async (before: string, plays: string) => {
     await expect.poll(() => airLog(page, slug)).toBe(`${before} ${plays}`.trim());
