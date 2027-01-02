@@ -1340,6 +1340,71 @@ test('#4125: a teammate\'s change to another field moves the draft onto their te
   assert.equal(h.session.draft.get(), null);
 });
 
+test('#5476: in a tracked typing a change taken in gets a revision of its own, and is listed for a reload', async () => {
+  const h = harness(tracking());
+  const stop = h.draft.listen(h.adapters);
+  const saved = committedSave(h, 'Opener', 'Two');
+  await settle();
+  const counted = { ...saved, values: { ...saved.values, f1: 'Guest' } };
+  assert.equal(h.draft.carried('c1', fieldsOf(saved), fieldsOf(counted)), true);
+  const text = { ...h.session.draft.get() };
+  assert.equal(text.values.f1, 'Guest');
+  for (const hide of h.listeners.hide) hide(true);
+  assert.equal(h.owed.commit.revision, 4, 'later than the revision the typing had');
+  const prior = { cueId: 'c1', revision: 1, text: fieldsOf(saved), submitted: fieldsOf(saved) };
+  assert.deepEqual(recoveredCueFields(h.owed, prior, cueFieldsKey(counted)), h.owed.fields, 'recovered over the changed cue');
+  assert.equal(recoveredCueFields(h.owed, prior, cueFieldsKey({ ...counted, label: 'Theirs' })), null, 'never over a text not known');
+  stop();
+});
+
+test('#5476: once the save out at a change has landed over it, the text before is no longer one to write over', async () => {
+  const h = harness(tracking());
+  const stop = h.draft.listen(h.adapters);
+  const held = (values) => ({ label: 'Opener', note: null, values: { ...OPENER.values, ...values } });
+  h.draft.edit(OPENER, { values: { f0: 'Cleo' } });
+  void h.draft.flush();
+  assert.equal(h.draft.carried('c1', held({}), held({ f1: 'Guest' })), true);
+  const landed = held({ f0: 'Cleo', f1: 'Guest' });
+  h.draft.edit(OPENER, { values: { f0: 'Cleo w' } });
+  h.writes[0].answer(true, { ...OPENER, ...landed });
+  await settle();
+  for (const hide of h.listeners.hide) hide(true);
+  const prior = { cueId: 'c1', revision: 1, text: landed, submitted: landed };
+  assert.deepEqual(recoveredCueFields(h.owed, prior, cueFieldsKey(landed)).values, { f0: 'Cleo w', f1: 'Guest' });
+  assert.equal(recoveredCueFields(h.owed, prior, cueFieldsKey(held({ f1: 'Guest' }))), null, 'somebody put the old name back');
+  stop();
+});
+
+test('#5476: text taken over a change is saved once more with no further typing, and a store that refuses again starts no loop', async () => {
+  const h = harness(tracking());
+  const stop = h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { values: { f0: 'Cleo' } });
+  // The page hides; its closing save is refused, for a change that the typing then goes on over.
+  const closing = Promise.withResolvers();
+  h.retainOk = closing.promise;
+  for (const hide of h.listeners.hide) hide(true);
+  assert.equal(h.timers.size, 0, 'the closing save took the idle one');
+  const counted = { ...fieldsOf(OPENER), values: { ...OPENER.values, f1: 'Guest' } };
+  assert.equal(h.draft.carried('c1', fieldsOf(OPENER), counted), true);
+  closing.resolve(false);
+  await settle();
+  const writes = h.writes.length;
+  assert.equal(h.timers.size, 1);
+  h.tick();
+  assert.equal(h.writes.length, writes + 1);
+  assert.deepEqual(h.writes.at(-1).fields.values, { ...counted.values, f0: 'Cleo' });
+  // Refused for another reason: owed, and not tried again by itself.
+  h.writes.at(-1).answer(false);
+  await settle();
+  assert.equal(h.timers.size, 0);
+  assert.equal(h.session.draft.get().values.f0, 'Cleo');
+  // One more change elsewhere is one more try.
+  assert.equal(h.draft.carried('c1', counted, { ...counted, values: { ...counted.values, f1: 'Two' } }), true);
+  assert.equal(h.timers.size, 1);
+  h.retainOk = true;
+  stop();
+});
+
 test('#4125: a hide while the save is out, then a teammate\'s change: the confirmed draft goes, a refused hide stays owed', async () => {
   const held = (values) => ({ label: 'Opener', note: null, values: { ...OPENER.values, ...values } });
   for (const stored of [true, false]) {
