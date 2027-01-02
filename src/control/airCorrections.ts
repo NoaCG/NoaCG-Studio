@@ -88,8 +88,9 @@ export interface AirCorrections {
   /** The draft as it stands now. */
   typing: (draft: { cueId: string; values: Values } | null) => void;
   /** Fields changed on this page other than by typing in the draft (place and size, a typed form,
-   *  Undo): this page's own until it sends them. */
-  edited: (cueId: string, keys: readonly string[]) => void;
+   *  Undo): this page's own until it sends them. `waits`: by a count that waits for an Update, which a count on
+   *  air goes past. */
+  edited: (cueId: string, keys: readonly string[], waits?: boolean) => void;
   /** Somebody types these values into a cue on this page, told before its draft has them. What is carried into
    *  the draft, a teammate's save or a press of this page, is not typed. */
   typedIn: (cueId: string, values: Values) => void;
@@ -140,6 +141,8 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
    *  whatever the cue shows (`edited`), made at `editedAt`. */
   const typed = new Map<string, string | null>();
   const editedAt = new Map<string, number>();
+  /** Those that nothing but a waiting count edited. */
+  const onlyWaits = new Set<string>();
   /** The cue fields whose last send from here did not land. This page's own record of air holds it
    *  all the same, since a press is applied here first. */
   const notLanded = new Set<string>();
@@ -365,7 +368,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         runOn(field, figure, aired, key in moved);
         meet(field, figure);
         // A chosen row leaves its mark on a figure that was on air already: that one waits for no send.
-        const unsent = mine !== undefined && !list.includes(io.shown(cueId, key) ?? '');
+        const unsent = mine !== undefined && !(mine === null && onlyWaits.has(field)) && !list.includes(io.shown(cueId, key) ?? '');
         if (key in moved && !unsent && !aheadOf(cueId, key) && Object.keys(texts).length > 0) {
           const made: Count = { figure, landed: false, undone: false, texts, run: runs.get(field)! };
           counts.set(field, made);
@@ -424,8 +427,10 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         for (const hold of holds.values()) if (hold.cue === next.cueId) hold.fields.delete(key);
       }
     },
-    edited: (cueId, keys) => {
+    edited: (cueId, keys, waits = false) => {
       for (const key of keys) {
+        if (!waits) onlyWaits.delete(at(cueId, key));
+        else if (!typed.has(at(cueId, key))) onlyWaits.add(at(cueId, key));
         typed.set(at(cueId, key), null);
         editedAt.set(at(cueId, key), io.now());
         counts.delete(at(cueId, key));

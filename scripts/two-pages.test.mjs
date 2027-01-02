@@ -64,7 +64,7 @@ function world({ list = true } = {}) {
     };
     const page = {
       graphics: [{ name: 'Score' }], liveCue: {}, liveLayers: [], livePlayoutLayers: [], newRun: () => false, graphicOf: (c) => c.graphic, cueView: (c) => ({ values: { ...c.values } }),
-      cueById: () => cue(), showCues: () => me.show.cues, countInto: (_, key, by) => { put({ [key]: String(Number(cue().values[key]) + by) }); return { kept: Promise.resolve(null) }; }, resolvedOf: () => ({}), flush: async () => { await me.holdSave; }, boundFields: () => ({}), voteFigures: () => [], selectionFor: () => ({ status: 'none' }), unreadFor: () => null,
+      cueById: () => cue(), showCues: () => me.show.cues, countInto: (_, key, by, _min, from) => { put({ [key]: String(Number(from ?? cue().values[key]) + by) }); return { kept: Promise.resolve(null) }; }, resolvedOf: () => ({}), flush: async () => { await me.holdSave; }, boundFields: () => ({}), voteFigures: () => [], selectionFor: () => ({ status: 'none' }), unreadFor: () => null,
       stepOutputs: () => null, selectionAired: () => ({ landed() {}, undo() {} }), selectionStale() {}, candidateFields: () => [], airedCandidate: () => null, airedCandidateFields: () => [],
       boundNow: () => ({}), boundReady: () => true, savedValues: () => cue().values, writeCue: (_, values) => put(values), writeLive: (_, values) => put(values), clearMisses() {}, noteStep() {}, stopFolders() {},
       ...(list ? { stagedFields: (c, air) => stagedFields(TABLE, [{ ...listCue(), aired: air ?? null }], undefined, c.id, me.choice, me.sameRow, !me.verbs.sendOut('Score')), rowPress: (c, own, sent, airs) => { const press = rowPress(TABLE, [listCue()], undefined, c.id, own, sent, airs); return press ? [{ ...press, list: 'l' }] : []; } } : {}),
@@ -549,4 +549,38 @@ test('a minus that waits on a figure this row had on air before is no older copy
   d.wait(20_000);
   await d.a.update();
   same(d, more(0, 1, 0));
+});
+
+for (const list of [true, false]) test(`a count on air over a figure that waited stays when the other computer's row is saved (${list ? 'in a list' : 'without a list'})`, async () => {
+  const d = world({ list });
+  await toPreview(d, 'votes');
+  d.b.choose(4);
+  await (list ? d.b.updateAll() : d.b.update());
+  await d.a.plus('votes');
+  d.a.notes.length = 0;
+  await d.rest();
+  same(d, more(4, 1, 0));
+  saved(d, more(4, 1, 0), 'the cue has the count');
+  for (const note of d.a.notes) assert.doesNotMatch(note, /is 0 now/, 'it names what is on air');
+  d.a.type({ name: 'Put right' });
+  await d.a.update();
+  same(d, { ...more(4, 1, 0), name: 'Put right' });
+});
+
+test('a press refused because the row is not here yet changes no later answer', async () => {
+  const start = async () => { const d = world(); await toPreview(d, 'votes'); d.b.choose(4); await d.b.updateAll(); await toPreview(d, 'votes'); return d; };
+  const d = await start();
+  const first = await d.a.update();
+  assert.equal(first.asks, true, 'the row is asked about at once');
+  d.wait(1_500);
+  await d.a.update();
+  same(d, more(0, 1, 0));
+  const later = await start();
+  await later.rest();
+  later.b.plus('votes');
+  await settled();
+  await later.rest();
+  assert.equal((await toPreview(later, 'votes')).outcome, 'accepted');
+  await later.a.update();
+  same(later, more(4, 2, 0));
 });

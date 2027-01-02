@@ -24,6 +24,8 @@ A minus or plus gets the choice that a cue's button has: *Straight to air* (the 
 - Undo of one press goes back to the press before it. Undo of a reset brings back what was on air, not what waited.
 - After a reload the frame is still there, and the figure is plain text of the cue.
 
+**A row from another computer** (list-rules.md L11, L12). While another computer has just put a new row of a table on air and its save is not here yet, a press To Preview does not count and says so, since the cue still holds the row before. A figure that waited already is that older row's: *Update* asks about the whole row first.
+
 **S6. What else sends it.** *Update*, *Re-take* and a new Take of the cue. A Take cannot ask, so a figure that S5 would leave out stays behind, and it says so. Back, Reset to the first step, *Next* and other actions send the figure that is on air, also where another computer counted the one that waits.
 
 **S7. TAKE does not take the score off by habit.** While a figure waits in the selected cue and that cue is on air, TAKE, SPACE and a page's own *Take* do nothing and say "Press Update to send 5, or Out to take it off." *Out* works as always, and so does a press of the cue's own button.

@@ -2426,18 +2426,19 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (typeof drawn === 'string' && drawn !== cueId) return refused(changedNote(graphic));
     const at = waitingAt(cueId, fieldKey);
     countsOut.set(at, (countsOut.get(at) ?? 0) + 1);
-    const { kept, ...done } = await untilWritten(page(), graphic, () => afterPress(graphic, () => waitNow(graphic, cueId, fieldKey, delta))).finally(() => {
+    const { kept, unread, ...done } = await untilWritten(page(), graphic, () => afterPress(graphic, () => waitNow(graphic, cueId, fieldKey, delta))).finally(() => {
       const left = countsOut.get(at)! - 1;
       if (left > 0) countsOut.set(at, left);
       else countsOut.delete(at);
     });
     if (done.outcome === 'accepted') waiting.missed.over(cueId, [fieldKey]);
-    else waiting.missed.add(cueId, fieldKey);
+    // A press of a row that the cue does not hold yet is none of the cue's figure.
+    else if (!unread) waiting.missed.add(cueId, fieldKey);
     const failure = await kept;
     return failure ? { ...done, note: `Counted on this page, but not saved: ${failure}` } : done;
   };
   /** Its turn. */
-  const waitNow = async (graphic: string, cueId: string, fieldKey: string, delta: number): Promise<PressDone & { kept?: Promise<string | null> }> => {
+  const waitNow = async (graphic: string, cueId: string, fieldKey: string, delta: number): Promise<PressDone & { kept?: Promise<string | null>; unread?: true }> => {
     const until = io.now() + COUNT_WAIT_MS;
     const written = async () => {
       const late = lateWrites.get(graphic);
@@ -2455,12 +2456,14 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       if (typedSendRefusal(cue) || p.typedAiring?.(graphic)) return 'Live controls do not reach typed data yet.';
       if (p.boundFields(graphic)[fieldKey]) return SHARED_CANNOT_WAIT;
       if (p.candidateFields(cue).includes(fieldKey) || p.airedCandidateFields(graphic).includes(fieldKey)) return SOURCE_FIGURE;
-      if (rowUnread(graphic, cueId, fieldKey)) return `${cue.label} is still getting the row that is on air, so this did not count. Press again in a moment.`;
       return null;
     };
     const p = page();
+    const unread = () => (rowUnread(graphic, cueId, fieldKey) ? { ...refused(`${page().cueById?.(cueId)?.label ?? graphic} is still getting the row that is on air, so this did not count. Press again in a moment.`), unread: true as const } : null);
     const before = why();
     if (before) return refused(before);
+    const early = unread();
+    if (early) return early;
     const unwritten = 'The press before this one is still being saved, so this one did not count.';
     if (!(await written())) return refused(unwritten);
     if (p.saveTyped) {
@@ -2471,6 +2474,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     }
     const now = why();
     if (now) return refused(now);
+    const late = unread();
+    if (late) return late;
     const holds = page().savedValues(cueId)?.[fieldKey] ?? '';
     const airs = baseOf(graphic, fieldKey, undefined) ?? '0';
     let was = waiting.of(cueId, fieldKey);
@@ -2496,7 +2501,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       takeBack();
       return { outcome: 'failed', note: wrote.note };
     }
-    corrections.edited(cueId, [fieldKey]);
+    corrections.edited(cueId, [fieldKey], true);
     corrections.chosen(cueId, { [fieldKey]: figure });
     if (figure === airs) waiting.over(cueId, [fieldKey]);
     return { outcome: 'accepted', kept: wrote.kept };
@@ -3308,7 +3313,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const cuesRead: GraphicVerbs['cuesRead'] = (cues) => {
     corrections.read(cues);
     const replaced = [...new Set(Object.values(waiting.part.get()).map((w) => w.cueId))].flatMap((cueId) => waiting.read(cueId, cues.find((cue) => cue.id === cueId)?.values ?? {}, airsNow)).filter(({ was }) => holding(was.graphic) === was.cueId);
-    if (replaced.length) sender().note(replaced.map(({ was, now }) => notSentNote(nameOfField(page(), was.graphic, was.key), now, was.figure)).join(' '));
+    if (replaced.length) sender().note(replaced.map(({ was, now }) => notSentNote(nameOfField(page(), was.graphic, was.key), corrections.due(was.graphic, was.cueId, stagedOf(page(), was.graphic, was.cueId))[was.key] ?? now, was.figure)).join(' '));
     for (const { id, graphic } of cuesBehind(cues)) keepCounts(graphic, id);
     for (const reset of [lastReset, lastReset?.before]) {
       const values = reset && cues.find((cue) => cue.id === reset.cueId)?.values;
