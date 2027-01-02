@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { joined, leftBehind, lieAsThere, namesFor, OVER, REPLACE, stayingAs } from './backup.mjs';
-import { isNamed, setValues, valuesOf, withName } from './handedit.mjs';
+import { fieldsIn, isNamed, setValues, valuesOf, withName } from './handedit.mjs';
 import { formOf, keepZip, knownIn } from './elsewhere.mjs';
 import { writeWhole } from './history.mjs';
 import { aboutLayers } from './layers.mjs';
@@ -14,7 +14,7 @@ import { BASICS } from './basics.mjs';
 import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, pictureFor, sheetNote, usesOf, usesOfLayers } from './material.mjs';
 import { isPhotoshop, keepLayers, Photoshop, PICTURE, until } from './photoshop.mjs';
 import { folderName, SPREADSHEETS } from './projects.mjs';
-import { fault, follow, readRundown, REMEMBERED, rewritten, RUNDOWN, stillSaying, writeRundown } from './show.mjs';
+import { fault, follow, readRundown, REMEMBERED, rewritten, RUNDOWN, stillSaying, toBoxes, writeRundown } from './show.mjs';
 import { makeShowBook, planShowBook, readShowBook, typedIn } from './showbook.mjs';
 import { freeName, KITS, maker, oldProjects, put, readBasics, readPackage, readSet, write } from './starts.mjs';
 import { inWords } from './trouble.mjs';
@@ -1457,7 +1457,7 @@ export class Own {
         const { made, sources } = await this.#write(project.folder, graphics, tables).catch(async (error) => { if (file) await fs.rm(file, { force: true }); throw error; });
         if (tables.length) await this.bench.remember({ sources: { ...project.sources, ...sources } });
         if (file) await this.bench.remember({ sheets: { ...this.bench.project.sheets, ...await this.#sheetsOf(file, made, graphics) } });
-        if (backup) said = await this.#showCame(project.folder, backup, there, all.map(({ name }) => name.trim()), names, made);
+        if (backup) said = await this.#showCame(project, backup, there, all.map(({ name }) => name.trim()), names, made);
         done = true;
         // What NoaCG makes is checked already. A package from elsewhere is not, and a backup can hold one with a fault.
         return backup ? made : made.filter((_, i) => graphics[i].files);
@@ -1468,7 +1468,7 @@ export class Own {
 
   /** The running order of a backup file comes to the project's. Called inside a step, with the graphics there already.
    *  @returns {Promise<string | undefined>} what the person has to know of it */
-  async #showCame(folder, { show, left, stays: said, layers }, { graphics, rundown, broken }, were, names, made) {
+  async #showCame({ id, folder }, { show, left, stays: said, layers }, { graphics, rundown, broken }, were, names, made) {
     let lost = [...left];
     // Without a word in the file each of them stays up. Where the project names those that stay, they have to be named too.
     const stays = said ?? (rundown?.stays ? Object.fromEntries(were.map((name) => [name, true])) : null);
@@ -1492,6 +1492,13 @@ export class Own {
       next = came.rundown;
       if (!came.over && !lost.includes(OVER)) lost.unshift(OVER);
       if (!came.said) lost.push(REPLACE);
+    }
+    // What a person typed below a picture goes out in its cue, so it comes back below the picture.
+    if (!broken) for (const [i, name] of made.entries()) {
+      const { rundown: after, fields } = toBoxes(next, names[i], Object.fromEntries((await fieldsIn(path.join(folder, name)) ?? []).map(({ field, value }) => [field, value])));
+      if (!Object.keys(fields).length) continue;
+      next = after;
+      this.bench.keepTyped(id, name, fields);
     }
     if (next !== rundown) await writeRundown(folder, next);
     const other = names.filter((name, i) => name !== were[i]).map((name) => `“${name}”`);

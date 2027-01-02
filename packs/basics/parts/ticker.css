@@ -3,7 +3,7 @@
 .ticker-box.is-empty { display: none; }
 .ticker-top { flex: none; position: relative; z-index: 1; display: flex; align-items: center; padding: 0 S(36) 0 120px; }
 .ticker-mask { max-width: 560px; }
-.ticker-label { font-size: T(38); font-weight: 700; line-height: 1.2; padding-top: 0.07em; white-space: nowrap; }
+.ticker-label { font-size: T(38); font-weight: 700; line-height: 1.2; padding-top: 0.07em; }
 .ticker-low { flex: 1 1 auto; min-width: 0; background: var(--panel-bg); color: var(--text-color); }
 .ticker-view { position: relative; height: 100%; overflow: hidden; }
 #ticker-track { position: absolute; left: 0; top: 0; height: 100%; display: flex; align-items: center; white-space: nowrap; will-change: transform; }

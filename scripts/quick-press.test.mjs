@@ -19,6 +19,7 @@ function board(parts) {
     clearTimeout: (id) => b.timers.delete(id),
     part: (id) => b.parts[id] && { key: id, name: id, about: 'cue', counts: false, refused: null, run: () => (b.sent.push(id), new Promise((ok, fail) => b.answers.push({ ok, fail }))), ...b.parts[id] },
     note: (text) => b.notes.push(text),
+    missed: () => { b.missed = (b.missed ?? 0) + 1; },
   });
   b.click = (id, by = 0) => { b.presses.down(id, b.now, by); b.presses.up(id, by); };
   b.answer = async (i, done = { outcome: 'accepted' }) => { b.answers[i].ok(done); await tick(); };
@@ -201,6 +202,33 @@ test('preview-rules.md V5: a Take while a finger is still on a cue sends nothing
   b.parts.take = { ...b.parts.take, about: 'anna' };
   b.click('take', 2);
   assert.deepEqual(b.sent, ['anna', 'take']);
+});
+
+test('preview-rules.md V5: a press that was to go to PREVIEW and did nothing is told', () => {
+  const b = board({ anna: { picks: true, counts: true, refused: 'This cue was deleted.' }, ben: { picks: true, counts: true }, plus: { refused: 'No' } });
+  b.click('plus');
+  b.click('ben');
+  b.presses.down('ben', b.now);
+  b.presses.up(null);
+  assert.equal(b.missed, undefined, 'it went, or the finger slid off');
+  b.click('anna');
+  assert.equal(b.missed, 1);
+  b.presses.down('ben', b.now);
+  b.parts.ben = { ...b.parts.ben, about: 'other' };
+  b.presses.up('ben');
+  assert.equal(b.missed, 2);
+  b.presses.down('ben', b.now);
+  b.presses.cancel();
+  b.presses.cancel();
+  assert.equal(b.missed, 3, 'the page turned under it');
+  b.presses.down('ben', b.now);
+  b.presses.up('other', 0, true);
+  assert.equal(b.missed, 4, 'the button went from under the finger');
+  assert.match(b.notes.at(-1), /ben changed while you pressed/);
+  b.presses.down('ben', b.now);
+  delete b.parts.ben;
+  b.presses.up(null);
+  assert.equal(b.missed, 5, 'deleted, and the finger rolled');
 });
 
 test('preview-rules.md V5: what Take is about moves under the finger: nothing is sent', () => {

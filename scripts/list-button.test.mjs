@@ -103,11 +103,51 @@ test('another computer’s point on air is asked about; the row chosen here is n
   assert.match(state([up('x', north, { ...north, f1: '42' })], { choice }).question, /42 on air/);
 });
 
+test('what another computer moved on air last does not wait here (#5463)', () => {
+  const newer = (...keys) => ({ newer: new Set(keys) });
+  const counted = state([up('x', north, { ...north, f1: '41' }, newer('f1'))]);
+  assert.deepEqual([counted.count, counted.question, counted.refused, counted.beside[0].same], [0, null, 'Nothing waits to be sent.', ['f0']]);
+  // A whole row that it just sent.
+  assert.equal(state([up('x', north, south, newer('f0', 'f1'))]).count, 0);
+  // A name put right here goes alone.
+  // A figure typed here under a row that another computer sent, and a name that is no longer held: half a row never goes.
+  assert.equal(state([up('x', { ...north, f1: '45' }, south, newer('f0'))]).count, 0);
+  assert.equal(state([up('x', north, south, newer('f1'))]).count, 0);
+  const named = state([up('x', { f0: 'Norht', f1: '40' }, { ...north, f1: '41' }, newer('f1'))]);
+  assert.deepEqual(named.waits.map((w) => [w.texts, w.same]), [[{ f0: 'Norht' }, []]]);
+  assert.equal(named.question, 'X: Norht is not in the table. Press again to send it instead of North.');
+  // One of two figures.
+  const two = state([up('x', { f1: '40', f2: '61' }, { f1: '41', f2: '60' }, { fields: [VOTES, TURNOUT], figures: new Set(['f1', 'f2']), ...newer('f1') })]);
+  assert.deepEqual(two.waits.map((w) => w.texts), [{ f2: '61' }]);
+});
+
+test('a question names every figure that would go over another one, whatever it asks about (#5463)', () => {
+  const score = (values, aired) => up('s', values, aired, { label: 'Score', fields: [VOTES, TURNOUT], figures: new Set(['f1', 'f2']) });
+  const asks = (...cues) => state(cues).question;
+  assert.equal(asks(up('x', north, north), score({ f1: '96', f2: '60' }, { f1: '98', f2: '61' })),
+    'Score does not hold what the table has for North. Score: Votes is 98 on air and 96 in the cue, Turnout is 61 on air and 60 in the cue. Press again to send it as it is.');
+  assert.equal(asks(up('x', north, north), score({ f1: '40', f2: '61' }, { f1: '98', f2: '62' })),
+    'Score: Votes is 98 on air and 40 in the cue, Turnout is 62 on air and 61 in the cue. Press again to send 40 and 61.');
+  assert.equal(asks(up('x', north, north), score({ f1: '90', f2: '58' }, { f1: '98', f2: '58' })),
+    'These hold different rows. Score: Votes is 98 on air and 90 in the cue. Press again to send them as they are.');
+  assert.equal(asks(up('y', north, null), score({ f1: '40', f2: '61' }, { f1: '98', f2: '61' })),
+    'This page has not seen what Y shows. Score: Votes is 98 on air and 40 in the cue. Press again to send it.');
+  const many = state(['a', 'b', 'c', 'd', 'e'].map((id) => up(id, north, { ...north, f1: '98' }))).question;
+  assert.match(many, /D: Votes is 98 on air and 40 in the cue, and 1 more\. Press again to send what the cues hold\.$/);
+  // One more point between the two presses is another question.
+  const ask = createListAsk();
+  const at98 = state([up('x', north, { ...north, f1: '98' })]), at99 = state([up('x', north, { ...north, f1: '99' })]);
+  assert.ok(ask.press('l', at98, 0));
+  assert.ok(ask.press('l', at99, 1000));
+  assert.equal(ask.press('l', at99, 2000), null);
+});
+
 test('a corrected name keeps the question; another row of the table needs none', () => {
   const anne = table([row('a', 'Anne', '40'), row('b', 'South', '90')]);
   assert.match(state([up('x', { f0: 'Anne', f1: '40' }, { f0: 'Anna', f1: '41' })], { t: anne }).question, /Votes is 41/);
   // Corrected by hand, the table still has the old one.
-  assert.equal(state([up('x', { f0: 'Norht', f1: '40' }, { f0: 'North', f1: '41' })]).question, 'X: Norht is not in the table. Press again to send it instead of North.');
+  assert.equal(state([up('x', { f0: 'Norht', f1: '40' }, north)]).question, 'X: Norht is not in the table. Press again to send it instead of North.');
+  assert.equal(state([up('x', { f0: 'Norht', f1: '40' }, { f0: 'North', f1: '41' })]).question, 'X: Norht is not in the table. X: Votes is 41 on air and 40 in the cue. Press again to send them.');
   assert.equal(state([up('x', south, { ...north, f1: '41' })]).question, null);
 });
 

@@ -116,7 +116,7 @@ export const GRAPHICS = [
     out: [0.42, { '.topic-low': cut(0, 0.22, '0% 0 0 0', '100% 0 0 0'), '.topic-top': closes(0.08, 0.42) }],
   },
   {
-    id: 'list', name: 'List', type: 'infographic', layer: 44, tall: true, description: 'A heading and up to eight lines, beside the picture',
+    id: 'list', name: 'List', type: 'infographic', layer: 44, tall: true, description: 'A heading and its lines, beside the picture',
     fields: [text('Heading', 'Tonight'), { ftype: 'textarea', title: 'Lines', value: '19.00 | Doors and coffee\n19.30 | Ellen on the new harbour\n20.15 | Questions from the room\n21.00 | Music by The Low Tide' }, behind],
     in: [1, { '.list-top': opens(0, 0.55), '.list-low': cut(0.18, 0.9, '0 0 100% 0', '0 0 0% 0'), '#f0': rises(0.2, 0.75) }],
     out: [0.42, { '.list-low': cut(0, 0.32, '0 0 0% 0', '0 0 100% 0'), '.list-top': closes(0.14, 0.42) }],

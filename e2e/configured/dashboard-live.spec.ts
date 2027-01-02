@@ -297,7 +297,7 @@ test('a button on air follows both computers and the output, waits for the log a
   await page.evaluate(async () => {
     const m = await __noacgImport('/src/model/shows.ts');
     const id = decodeURIComponent(/#\/production\/([^/?#]+)/.exec(location.hash)![1]);
-    m.importShowDataset(id, { header: ['Commentator 1', 'Short name 1', 'Score 1'], rows: [['Anna Row', 'ANN', '71'], ['Bea Row', 'BEA', '82'], ['Cleo Row', 'CLE', '93'], ['Dora Row', 'DOR', '71']] }, { name: 'Pairs' });
+    m.importShowDataset(id, { header: ['Commentator 1', 'Short name 1', 'Score 1'], rows: [['Anna Row', 'ANN', '71'], ['Bea Row', 'BEA', '82'], ['Cleo Row', 'CLE', '93'], ['Dora Row', 'DOR', '71'], ['Eva Row', 'EVA', '64']] }, { name: 'Pairs' });
     const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
     if (failure) throw new Error(failure);
   });
@@ -348,9 +348,25 @@ test('a button on air follows both computers and the output, waits for the log a
   // The output can have the point before this computer has heard of it, and nothing could be asked about it then.
   await expect(score(page).locator('b')).toHaveText('83');
   await waits(page, 2);
+  // The question stayed away here now and then (#5392): a failure says where the press was heard and what left the page.
+  await page.evaluate(() => {
+    const heard: string[] = ((window as unknown as { heard: string[] }).heard = []);
+    for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'blur']) {
+      window.addEventListener(type, (e) => {
+        const at = e instanceof PointerEvent ? document.elementFromPoint(e.clientX, e.clientY) : null;
+        heard.push(`${Math.round(e.timeStamp)} ${type} ${at ? (at.closest<HTMLElement>('[data-board-button]')?.dataset.boardButton ?? at.className) : ''}`);
+      }, true);
+    }
+  });
   await page.getByTestId('dashboard-list-rows').getByTestId('dashboard-list-update').click();
   await says('83');
-  await expect(page.getByTestId('production-note')).toContainText('83 on air and 93 in the cue');
+  await expect.poll(async () => JSON.stringify({
+    note: await page.getByTestId('production-note').textContent(),
+    button: await update(page).first().innerText(),
+    score: await score(page).locator('b').textContent(),
+    sent,
+    heard: await page.evaluate(() => (window as unknown as { heard: string[] }).heard),
+  }), { timeout: 10_000 }).toContain('83 on air and 93 in the cue');
   await page.waitForTimeout(600);
   await page.getByTestId('dashboard-list-rows').getByTestId('dashboard-list-update').click();
   await says('Cleo Row');
@@ -370,6 +386,8 @@ test('a button on air follows both computers and the output, waits for the log a
   });
   await score(other).getByTestId('dashboard-plus').click();
   await expect(score(page).locator('b')).toHaveText('94', { timeout: 20_000 });
+  // The older score of this computer does not wait to go over it (#5463).
+  await waits(page, 0);
   await choose(page, 'Anna Row');
   await page.keyboard.press('Escape');
   await syncs(other);
@@ -413,6 +431,22 @@ test('a button on air follows both computers and the output, waits for the log a
     await expect(list(p), 'the row is whole').not.toContainText('Changed');
     await expect(p.getByTestId('production-team-note')).toHaveCount(0);
   }
+  // A point on one computer, and the next row chosen there: Update on the other sends that row's figure (#5468).
+  await button(page, 'Score and clock').click();
+  await looks(other, 'Score and clock', 'air');
+  await score(other).getByTestId('dashboard-plus').click();
+  await expect(score(page).locator('b')).toHaveText('72', { timeout: 20_000 });
+  await choose(other, 'Eva Row');
+  await other.keyboard.press('Escape');
+  await back(page, () => expect(list(page)).toContainText('Eva Row', { timeout: 4_000 }));
+  await waits(page, 1);
+  await update(page).click();
+  await expect(page.getByTestId('production-note')).toContainText('72 on air and 64 in the cue');
+  await page.waitForTimeout(600);
+  await update(page).click();
+  await shows(64);
+  await button(page, 'Score and clock').click();
+  await looks(other, 'Score and clock', 'off');
 
   // Turned off here while the other computer's board is open: that board stays and works until it is left (AC-12).
   const setup = async (press: string) => {
@@ -599,5 +633,31 @@ test('a page where a press goes to Preview, on two computers: each Take airs its
   await looks(page, 'Turnout', 'air');
   await page.getByTestId('verb-out-all').click();
   await looks(other, 'Turnout', 'off');
+
+  // A page that is too old to put a press on Preview is said beside the choice, until it is reloaded.
+  await page.getByTestId('dashboard-arrange').click();
+  await button(page, 'Seats').click();
+  await expect(page.getByTestId('dashboard-press-choice')).toBeVisible();
+  await expect(page.getByTestId('dashboard-older')).toHaveCount(0);
+  // The module on the dev server, a chunk of its name's making on the build.
+  const older = /\/OutputHealth\.tsx|\/assets\/[^?]+\.js/;
+  const says = /\bdash:\s*1\b/;
+  let served = 0;
+  await there.route(older, async (route) => {
+    const response = await route.fetch();
+    const body = await response.text();
+    served += says.test(body) ? 1 : 0;
+    await route.fulfill({ response, body: body.replace(says, 'dash:0') });
+  });
+  await other.reload();
+  await expect(page.getByTestId('dashboard-older')).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByTestId('arrange-older')).toContainText('Reload that page first');
+  expect(served).toBe(1);
+  await page.getByTestId('dashboard-press-choice').getByRole('button', { name: 'To Preview', exact: true }).click();
+  await expect(page.getByTestId('dashboard-press-choice').getByRole('button', { name: 'To Preview', exact: true }), 'said, not refused').toHaveAttribute('aria-pressed', 'true');
+  if (process.env.NOACG_SHOTS) await page.screenshot({ path: `${process.env.NOACG_SHOTS}/older.png` });
+  await there.unroute(older);
+  await other.reload();
+  await expect(page.getByTestId('dashboard-older')).toHaveCount(0, { timeout: 40_000 });
   await there.close();
 });

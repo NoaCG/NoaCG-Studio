@@ -122,7 +122,14 @@ async function zips() {
   const was = fs.readFileSync(page, 'utf8');
   await window.keyboard.press('Escape');
   await window.click(tile('Strap'));
+  const small = async () => (await view()).graphics.find(({ title }) => title === 'Strap')?.thumbnail;
+  await until(async () => Boolean(await small()), true, 60);
+  const before = await small();
   await window.frameLocator('#fields iframe').locator('.field[data-key="f0"] input').fill('Mira Vale');
+  // The small picture of it says the same.
+  await until(async () => await small() !== before, true, 60);
+  await see('7a typed words on the small picture');
+  if (pictures) for (const [name, picture] of [['before', before], ['typed', await small()]]) fs.writeFileSync(path.join(pictures, `export 7a ${name}.png`), Buffer.from(picture.split(',')[1], 'base64'));
   await exportTo('ograf');
   await window.click('#ograf');
   await window.waitForSelector('#saved:has-text("Saved as ograf.zip")', { timeout: 90_000 });
@@ -223,6 +230,13 @@ async function faulty() {
 
 /** A backup of all, opened in a new project and once more in the same. */
 async function backup() {
+  const field = (name) => window.frameLocator('#fields iframe').locator(`.field[data-key="${name}"] input`);
+  const shown = () => window.frameLocator('#picture iframe').locator('#f0').first().innerText();
+  await window.click(tile('Clock'));
+  const sample = await field('f0').inputValue();
+  await field('f0').fill('Aino Laine');
+  await field('f0').press('Enter');
+  await until(shown, 'Aino Laine');
   await exportTo('pack');
   await window.waitForSelector('#to-pack:has-text("Backup file")');
   await see('10 backup');
@@ -246,7 +260,15 @@ async function backup() {
   await bring(4);
   const { stays: _, ...wanted } = order(project);
   assert.deepEqual((({ stays: __, ...came }) => came)(order(other)), wanted);
-  await see('11 on another computer');
+  // The words that were typed stand on the picture and below it, also once the project is opened again.
+  for (const again of [false, true]) {
+    if (again) await openFolder(other);
+    await window.click(tile('Clock'));
+    await until(() => field('f0').inputValue(), 'Aino Laine');
+    await until(shown, 'Aino Laine');
+    await see(`11 on another computer${again ? ', opened again' : ''}`);
+  }
+  assert.notEqual(sample, 'Aino Laine');
   await bring(8);
   await until(async () => (await window.innerText('#notice')).startsWith('Names that were taken got a number: “'), true);
   const twice = order(other);

@@ -89,6 +89,37 @@ async function answerAll(sent) {
 }
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+test('links that lead out of the folder are asked about once, also after a restart, and again when one leads elsewhere', async () => {
+  const id = await open({ agents: [{ ...agent, followsLinks: true }] });
+  const link = path.join(project, 'strap', 'notes.txt');
+  for (const name of ['one.txt', 'two.txt']) fs.writeFileSync(path.join(root, name), 'mine');
+  const leadTo = (name) => { fs.rmSync(link, { force: true }); fs.symlinkSync(path.join(root, name), link, 'file'); };
+  const send = async (pick) => {
+    const sent = bench.send('Hello');
+    if (pick !== undefined) {
+      await until(async () => (await bench.view()).waiting.length);
+      const { waiting, entries } = await bench.view();
+      assert.match(JSON.stringify(entries.at(-1)), /This folder has links to places outside it\. Stand-in may read.*notes\.txt → /);
+      bench.answer(waiting[0], { yes: { picks: [pick] } });
+    }
+    await sent;
+    const { end, type } = (await bench.view()).entries.at(-1);
+    return end ?? type;
+  };
+  const started = () => fs.existsSync(path.join(root, 'memory.json'));
+  leadTo('one.txt');
+  assert.deepEqual([await send(1), started()], ['trouble', false]);
+  assert.equal(await send(0), 'end_turn');
+  assert.equal(await send(), 'end_turn');
+  await bench.end();
+  bench = make({ agents: [{ ...agent, followsLinks: true }] });
+  await bench.findAgents();
+  await bench.open(id);
+  assert.equal(await send(), 'end_turn');
+  leadTo('two.txt');
+  assert.equal(await send(0), 'end_turn');
+});
+
 test('an edit by hand and the check after it are one step, and nothing else changes', async () => {
   await open();
   const before = read('reporter', 'index.html');
@@ -1139,6 +1170,11 @@ test('a text that replaces a typed one gives it back with undo, also when the fi
   const texts = async () => [now().fields.f0?.value, (await bench.valuesOf('strap')).f0];
   await edit('Anna');
   bench.keepTyped(id, 'strap', typed);
+  // The small picture shows it, without what the files say anew since then.
+  assert.deepEqual(await bench.valuesSeen('strap'), { ...await bench.valuesOf('strap'), f0: 'Bo' });
+  bench.keepTyped(id, 'strap', { f0: { value: 'Bo', was: 'Older' } });
+  assert.equal(await bench.valuesSeen('strap'), null);
+  bench.keepTyped(id, 'strap', typed);
   // The panel said nothing, as while it loads again. What is typed is known all the same.
   await edit('Bob');
   assert.deepEqual([await texts(), now().put, now().fields.f1], [[undefined, 'Bob'], { f0: 1 }, typed.f1]);
@@ -1245,6 +1281,121 @@ test('the words typed below versions go with the one that is chosen, and come ba
   await bench.undo();
   await bench.keepVersion('strap');
   assert.deepEqual(all(), ['one', undefined, undefined]);
+});
+
+test('new versions begin with the words typed below the original, where they have the same field', async () => {
+  const id = await open();
+  const page = (...fields) => PAGE.replace(/\[.*?\]/, JSON.stringify(fields.map(([field, title, value]) => ({ field, title, value }))));
+  const write = (name, html) => answerAll(bench.send(`Write ${name}/index.html: ${html}`));
+  await write('strap', page(['f0', 'Home', '0'], ['f1', 'Away', '0'], ['f2', 'Place', 'Hall']));
+  const typed = { f0: { value: '3', was: '0' }, f1: { value: '2', was: '0' }, f2: { value: 'Arena', was: 'Hall' } };
+  bench.keepTyped(id, 'strap', typed);
+  await write('strap-version-1', page(['f0', 'Home', '0'], ['f1', 'Away', '0'], ['f2', 'Place', 'Hall']));
+  assert.deepEqual(bench.typedIn('strap-version-1').fields, typed);
+  // The sides changed places, and the place says what the person asked for now.
+  await write('strap-version-2', page(['f0', 'Away', '0'], ['f1', 'Away', '0'], ['f2', 'Place', 'Ice rink']));
+  assert.deepEqual(bench.typedIn('strap-version-2').fields, { f1: typed.f1 });
+  // Later messages leave them alone.
+  bench.keepTyped(id, 'strap-version-1', {});
+  await write('strap-version-3', page(['f9', 'Other', '']));
+  assert.deepEqual([bench.typedIn('strap-version-1').fields, bench.typedIn('strap-version-3').fields], [{}, {}]);
+});
+
+test('a version in the folder of one that was undone begins with the words that count now, and undo finds each its own', async () => {
+  const id = await open();
+  const make = (name) => answerAll(bench.send(`Write ${name}/index.html: ${PAGE}`));
+  const typed = (value) => ({ f0: { value, was: 'Anna' } });
+  await make('strap');
+  bench.keepTyped(id, 'strap', typed('3'));
+  await make('strap-version-1');
+  const first = bench.typedIn('strap-version-1').fields;
+  assert.deepEqual(first, typed('3'));
+  await bench.undo();
+  bench.keepTyped(id, 'strap', typed('5'));
+  await make('strap-version-1');
+  assert.deepEqual(bench.typedIn('strap-version-1').fields, typed('5'));
+  await bench.undo();
+  await bench.redo();
+  assert.deepEqual(bench.typedIn('strap-version-1').fields, typed('5'));
+});
+
+test('words below a graphic that was removed are there when it comes back, whatever was made meanwhile', async () => {
+  const id = await open();
+  const make = (name) => answerAll(bench.send(`Write ${name}/index.html: ${PAGE}`));
+  await make('strap');
+  const words = { f0: { value: 'Aino', was: 'Anna' } };
+  bench.keepTyped(id, 'strap', words);
+  await bench.removeGraphics(['strap']);
+  await make('strap');
+  assert.deepEqual(bench.typedIn('strap').fields, {});
+  bench.keepTyped(id, 'strap', { f0: { value: 'Other', was: 'Anna' } });
+  await bench.undo();
+  // The steps are still there when the project is opened again, so their words are too.
+  await bench.close();
+  await bench.open(id);
+  await bench.undo();
+  assert.deepEqual(bench.typedIn('strap').fields, words);
+  await bench.redo();
+  await bench.close();
+  await bench.open(id);
+  await bench.redo();
+  assert.deepEqual(bench.typedIn('strap').fields, { f0: { value: 'Other', was: 'Anna' } });
+  await bench.undo();
+  await bench.undo();
+  await bench.removeGraphics(['strap']);
+  await make('other');
+  await bench.undo();
+  await bench.undo();
+  assert.deepEqual(bench.typedIn('strap').fields, words);
+});
+
+test('a step that fails halfway has its own words too, and the older ones come back with its undo', async () => {
+  const id = await open();
+  const words = { f0: { value: 'Aino', was: 'Maya' } };
+  bench.keepTyped(id, 'strap', words);
+  await bench.removeGraphics(['strap']);
+  const { error } = await bench.step('Half', async () => {
+    fs.mkdirSync(path.join(project, 'strap'));
+    fs.writeFileSync(path.join(project, 'strap', 'index.html'), PAGE);
+    throw new Error('no more');
+  });
+  assert.match(error, /no more/);
+  assert.deepEqual(bench.typedIn('strap').fields, {});
+  await bench.undo();
+  await bench.undo();
+  assert.deepEqual(bench.typedIn('strap').fields, words);
+  // One that leaves nothing changes nothing.
+  await bench.removeGraphics(['strap']);
+  await bench.step('Nothing', async () => { throw new Error('at once'); });
+  await bench.undo();
+  assert.deepEqual(bench.typedIn('strap').fields, words);
+});
+
+test('the message after a stopped one can be stopped too', async () => {
+  await open();
+  const first = bench.send('Ask after the stop');
+  await until(async () => (await bench.view()).entries.some(({ type }) => type === 'agent'));
+  await bench.stop();
+  await first;
+  // What goes before an agent gets its message can take a while.
+  bench.house.view = async () => null;
+  const rules = bench.house.of.bind(bench.house);
+  let go;
+  const held = new Promise((resolve) => { go = resolve; });
+  bench.house.of = async (...all) => { await held; return rules(...all); };
+  const next = bench.send('And this');
+  await until(async () => (await bench.view()).state === 'working');
+  assert.equal((await bench.view()).stops, false);
+  go();
+  await answerAll(next);
+});
+
+test('a graphic that an agent gave more than its planned name has the planned one in the end', async () => {
+  await open();
+  fs.writeFileSync(path.join(project, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'Menu', label: 'Menu' }] }));
+  await answerAll(bench.send(`Write menu/index.html: ${PAGE.replace('<head>', '<head><title>Salt and Smoke: Menu</title>').replace('{"DataFields"', '{"description":"Salt and Smoke: Menu","DataFields"')}`));
+  const { graphics, show } = await bench.view();
+  assert.deepEqual([graphics.find(({ name }) => name === 'menu').title, show.count], ['Menu', { made: 3, all: 3 }]);
 });
 
 test('the version that is kept gets the name without a number, and its cues follow', async () => {

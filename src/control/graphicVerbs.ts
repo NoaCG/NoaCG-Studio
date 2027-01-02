@@ -62,7 +62,7 @@ import type { BoundPress } from './productionDataSession';
 import { sourceIdOf } from '../model/productionData.ts';
 import type { createSendDebts } from './failedSends';
 import { ALL_OUT_CONFIRM_MS, allOutTargets } from './allOut.ts';
-import { createAirCorrections } from './airCorrections.ts';
+import { createAirCorrections, NUMBER } from './airCorrections.ts';
 import { askedPlace, asksOtherwise, effectiveAdjust, IDENTITY, styleKey, type AppliedAppearance, type PlaceHint } from './cueAdjust.ts';
 import { createLivePress } from './livePress.ts';
 import { moveLiveCue } from './airState.ts';
@@ -580,6 +580,10 @@ export interface GraphicVerbs {
   lookStands: (graphic: string) => () => boolean;
   /** This page's cues moved: a correction whose save arrived is no longer held (./airCorrections.ts). */
   cuesRead: (cues: readonly ShowCue[]) => void;
+  /** The fields of a cue that now hold another row of a table, whoever chose it (#5468). */
+  rowCame: (cueId: string, fields: readonly string[]) => void;
+  /** The fields of the cue on air that another page moved last, so this page's copy is the older one (#5463). */
+  newerOnAir: (graphic: string, cueId: string) => ReadonlySet<string>;
   /** Which of two values both sides of a save gave a cue's field is the newer by the presses on air
    *  (model/teamShowMerge.ts `AiredFirst`). */
   airedFirst: AiredFirst;
@@ -840,7 +844,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   /** Those of them that are one count: a number moved by an action, or by an update of that field only. Text
    *  that was put right alone, and a row's fields sent together, are not. */
   const countsOf = (msg: { t: string }, figures: Record<string, string>, alone: readonly string[]): readonly string[] =>
-    msg.t === 'update' && Object.keys(figures).length > 1 ? [] : alone.filter((key) => /^-?\d+([.,]\d+)?$/.test(figures[key].trim()));
+    msg.t === 'update' && Object.keys(figures).length > 1 ? [] : alone.filter((key) => NUMBER.test(figures[key].trim()));
   // `behind` marks this page's own Takes, Updates and Outs of a graphic as still out, all of which
   // the next live press there waits for too (`afterPress`): a press never overlaps one unless its own
   // fallback lets it go.
@@ -1991,7 +1995,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    * A LIST'S UPDATE (docs/work-specs/dashboard-pages/list-rules.md L4): the fields that differed at the press, of
    * every graphic, as partial updates in ONE send. At its turn a graphic that shows another cue is left out and
    * named. A text that changed meanwhile stops all of them, since they could show different rows, and so does a figure
-   * that was the same in both rows and was counted on air by the press before this one. A place, size or
+   * that was the same in both rows and was counted on air by the press before this one, or was counted by another
+   * page since the press. A place, size or
    * style that waits goes on waiting: the texts go with the look that is on air.
    */
   const updateTexts: GraphicVerbs['updateTexts'] = async (asked, beside = []) => {
@@ -2017,6 +2022,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         const cue = p.cueById?.(cueId);
         if (!cue || typedSendRefusal(cue) || p.typedAiring?.(graphic)) return false;
         const others = new Set([...Object.keys(p.boundFields(graphic)), ...p.candidateFields(cue), ...p.airedCandidateFields(graphic)]);
+        // Counted by another page since the press: what was pressed here is the older one.
+        for (const key of newerOnAir(graphic, cueId)) others.add(key);
         const { values } = p.cueView(cue);
         return Object.entries(texts).every(([key, text]) => !others.has(key) && (values[key] ?? '') === text) && asCue(a);
       });
@@ -2995,6 +3002,13 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       if (values && reset.values?.every(({ key, path, set }) => path || values[key] === set)) reset.written = true;
     }
   };
+  const rowCame: GraphicVerbs['rowCame'] = (cueId, fields) => {
+    const p = page();
+    const cue = p.cueById?.(cueId);
+    const graphic = cue && p.graphicOf(cue);
+    if (graphic) corrections.rowCame(graphic, cueId, fields);
+  };
+  const newerOnAir: GraphicVerbs['newerOnAir'] = (graphic, cueId) => new Set(Object.keys(cuesOwn(graphic, cueId, corrections.held(graphic, cueId).kept)));
   const resetNow = (): Reset | null => (lastReset && io.now() - lastReset.at <= RESET_UNDO_MS ? lastReset : null);
 
   /** Snap the live graphic straight to states (`{group: state}`; « Back and ⟲ Reset), with an
@@ -3093,5 +3107,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (!undone) corrections.chosen(cueId, values);
   };
 
-  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, onLayer, judgeOut, pressed, takenAfter, outOver, answered, inOrder: sendsOrdered, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, sendOut: (graphic) => (flying.get(graphic) ?? 0) > 0, take, press, update, updateText, updateTexts, cueChosen, cueTyped: (cueId, values, filled) => (filled ? corrections.chosen(cueId, values) : corrections.typedIn(cueId, values)), followFigures, bump, count, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, heardUp: markers.heardUp, mayBeUp: markers.mayBeUp, takesUnanswered, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, airedFirst, countHeard, cuesEdited, looksEdited };
+  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, onLayer, judgeOut, pressed, takenAfter, outOver, answered, inOrder: sendsOrdered, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, sendOut: (graphic) => (flying.get(graphic) ?? 0) > 0, take, press, update, updateText, updateTexts, cueChosen, cueTyped: (cueId, values, filled) => (filled ? corrections.chosen(cueId, values) : corrections.typedIn(cueId, values)), followFigures, bump, count, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, heardUp: markers.heardUp, mayBeUp: markers.mayBeUp, takesUnanswered, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, rowCame, newerOnAir, airedFirst, countHeard, cuesEdited, looksEdited };
 }

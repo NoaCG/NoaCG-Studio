@@ -285,6 +285,20 @@ test('preview-rules.md P1: a new page does with a press what the page beside it 
   assert.ok(!('press' in mergeDashboardPages(first, BASE, first).pages[0]), 'and back');
 });
 
+test('preview-rules.md P6: the page\'s choice changes the buttons that follow it, adds nothing, and one Undo takes it back', () => {
+  const own = E.patchButton('a', { press: 'air' })(BASE);
+  const on = E.setPress('p1', true)(own);
+  assert.equal(on[0].press, 'preview');
+  assert.deepEqual(on[0].groups, own[0].groups);
+  assert.deepEqual(['a', 'b'].map((id) => toPreview(on[0], find(on, id))), [false, true]);
+  assert.equal(E.setPress('p1', true)(on), null, 'on already');
+  assert.deepEqual(E.setPress('p1', false)(on), own);
+  const { edit, lost } = E.takeBack({ was: own, now: on });
+  assert.deepEqual(edit(on), own);
+  assert.equal(lost(), false);
+  assert.ok(!('press' in find(E.patchButton('a', { press: undefined })(own), 'a')), 'as the page again');
+});
+
 test('preview-rules.md P1, case 18: what each pair of the page\'s and the button\'s choice does', () => {
   const does = (page, press, kind = 'cue') => toPreview({ press: page }, { kind, press });
   assert.deepEqual([undefined, 'air', 'preview', 'later'].map((own) => [does(undefined, own), does('preview', own)]), [[false, true], [false, false], [true, true], [true, true]]);

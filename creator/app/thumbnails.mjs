@@ -5,6 +5,7 @@ import { LISTENS } from '../src/serve.mjs';
 
 const WIDTH = 300; // twice what the page shows, for sharp screens
 const QUIET = 700; // files often change several at a time
+const TYPED = 2000; // somebody who types goes on
 const SETTLED = 2500; // after this the graphic has come in
 const STUCK = 45_000; // a graphic whose code never ends gives no picture
 
@@ -15,8 +16,10 @@ export class Thumbnails {
   #closed = false;
 
   /** @param {(width: number, height: number) => BrowserWindow} window opens one out of sight
-   *  @param {(page: object, graphic: object) => Promise<unknown>} play plays one that was made elsewhere */
-  constructor(onChange, window, play) { Object.assign(this, { onChange, window, play }); }
+   *  @param {(page: object, graphic: object) => Promise<unknown>} play plays one that was made elsewhere
+   *  @param {(graphic: object) => Record<string, object>} typed what the person typed below a graphic, by its field
+   *  @param {(graphic: object) => Promise<Record<string, unknown>|null>} words the values that it shows with that, or null for those in its files */
+  constructor(onChange, window, { play, typed, words }) { Object.assign(this, { onChange, window, play, typed, words }); }
 
   /** The newest picture of each graphic, as an address for an image. */
   of(graphic) { return this.#kept.get(graphic.origin)?.picture ?? null; }
@@ -25,10 +28,11 @@ export class Thumbnails {
   follow(graphics) {
     for (const origin of this.#kept.keys()) if (!graphics.some((one) => one.origin === origin)) this.#kept.delete(origin);
     for (const graphic of graphics) {
-      const { origin, changes: stamp } = graphic;
+      const { origin, changes } = graphic;
+      const typed = JSON.stringify(this.typed(graphic));
       const kept = this.#kept.get(origin);
-      if (kept?.stamp === stamp) continue;
-      this.#kept.set(origin, { stamp, picture: kept?.picture ?? null, due: Date.now() + QUIET, graphic });
+      if (kept?.changes === changes && kept.typed === typed) continue;
+      this.#kept.set(origin, { changes, typed, picture: kept?.picture ?? null, due: Date.now() + (kept?.changes === changes ? TYPED : QUIET), graphic });
     }
     void this.#work();
   }
@@ -42,7 +46,7 @@ export class Thumbnails {
     if (this.#busy) return;
     this.#busy = true;
     let next;
-    while (!this.#closed && (next = [...this.#kept].find(([, one]) => one.due))) {
+    while (!this.#closed && (next = [...this.#kept].filter(([, one]) => one.due).sort(([, a], [, b]) => a.due - b.due)[0])) {
       const [origin, one] = next;
       const wait = one.due - Date.now();
       if (wait > 0) { await later(wait); continue; }
@@ -76,7 +80,7 @@ export class Thumbnails {
     this.#window.setContentSize(width, height);
     await this.#window.loadURL(address);
     if (elsewhere) await this.play(webContents, graphic);
-    else await webContents.executeJavaScript(firstPlay());
+    else await webContents.executeJavaScript(firstPlay(await this.words(graphic)));
     // Some come in later than others, and a busy computer is slower.
     for (let left = 3; ; left -= 1) {
       await later(SETTLED);

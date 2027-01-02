@@ -8606,6 +8606,59 @@ test('a name put right by hand, then plus, a goal and Reset: the cue takes the f
   }
 });
 
+test('another computer counts and then chooses the next row: Update and Take here air that row whole (#5468)', async () => {
+  const hears = (r, votes) => {
+    r.verbs.heard([{ graphic: 'Strap', msg: { t: 'update', data: { votes } } }]);
+    r.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { ...parts.air.aired, Strap: { ...parts.air.aired.Strap, votes } } } }));
+  };
+  const last = (r) => r.sends.at(-1).batches.flat().find((item) => item.msg.t === 'update').msg.data;
+  const presses = {
+    update: (r) => r.verbs.update(r.on('Strap')),
+    take: (r) => r.verbs.take(r.on('Strap').editingCue),
+    'take after an Out': async (r) => {
+      const off = r.verbs.outGraphic('Strap');
+      await settle();
+      r.sends[0].answer.resolve({ ...noneLeft });
+      await off;
+      return r.verbs.take(r.on('Strap').editingCue);
+    },
+  };
+  for (const [name, press] of Object.entries(presses)) for (const chose of [true, false]) {
+    const r = listRig();
+    hears(r, '41');
+    if (chose) {
+      r.saved.c1 = SOUTH;
+      r.verbs.rowCame('c1', ['name', 'votes']);
+    }
+    assert.deepEqual([...r.verbs.newerOnAir('Strap', 'c1')], chose ? [] : ['votes'], name);
+    const done = press(r);
+    for (let i = 0; i < 4; i += 1) await settle();
+    assert.deepEqual(last(r), chose ? SOUTH : { ...NORTH, votes: '41' }, name);
+    r.sends.at(-1).answer.resolve({ ...noneLeft });
+    await done;
+  }
+});
+
+test('a figure that another computer counted since the press stops the whole Update all (#5463)', async () => {
+  for (const counted of [false, true]) {
+    const late = { ...NORTH, votes: '38' };
+    const r = listRig({ holds: [late, late] });
+    const look = Promise.withResolvers();
+    r.page.appearanceOf = () => look.promise;
+    const press = r.verbs.updateTexts(r.asked({ votes: '38' }));
+    await settle();
+    if (counted) {
+      r.verbs.heard([{ graphic: 'Board', msg: { t: 'update', data: { votes: '41' } } }]);
+      r.session.apply((parts) => ({ ...parts, air: { ...parts.air, aired: { ...parts.air.aired, Board: { ...NORTH, votes: '41' } } } }));
+    }
+    look.resolve(undefined);
+    await settle();
+    assert.equal(r.sends.length, counted ? 0 : 1);
+    r.sends[0]?.answer.resolve({ ...noneLeft });
+    assert.deepEqual(await press, counted ? { outcome: 'refused', note: 'The text changed while this waited. Press again.' } : { outcome: 'accepted' });
+  }
+});
+
 test('a plus pressed before the row was chosen, answered after it, is not written over the row', async () => {
   const r = listRig();
   const plus = r.verbs.bump(r.on('Strap'), 'votes', 1);

@@ -39,7 +39,7 @@ if (process.env.WITH_CODEX) {
   step('Its own copy of everything works with the real Codex and a pretend model');
   const inside = path.join(folder, 'resources', 'app', 'test');
   fs.mkdirSync(inside);
-  for (const name of ['programs.mjs', 'pretend-model.mjs']) fs.copyFileSync(new URL(name, import.meta.url), path.join(inside, name));
+  for (const name of ['programs.mjs', 'pretend-model.mjs', 'listening.mjs']) fs.copyFileSync(new URL(name, import.meta.url), path.join(inside, name));
   execFileSync(program, [path.join(inside, 'programs.mjs')], { stdio: 'inherit', timeout: 600_000, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
 }
 const projects = path.join(USERPROFILE, 'Documents', 'NoaCG Creator');
