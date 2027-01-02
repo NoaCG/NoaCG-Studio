@@ -20,6 +20,7 @@ const P = await import('../src/blocks/paints.ts');
 const A = await import('../src/control/cueAdjust.ts');
 const adjust = await import('../src/model/adjust.ts');
 const { COLOUR_UPDATE_JS } = await import('../src/assets/colourUpdate.ts');
+const { importHtmlTemplate } = await import('../src/model/importTemplate.ts');
 const { localReceiverJs } = await import('../src/control/localReceiver.ts');
 
 const JS = 'function fitSvgText() {}\nfunction update() {}';
@@ -251,6 +252,14 @@ describe('an Update that only changes a color', () => {
   });
 });
 
+test('an exported file that comes back in has its colors as they were drawn', () => {
+  const t = JSON.parse(readFileSync(new URL('./fixtures/pre-tl2/countdown.json', import.meta.url), 'utf8'));
+  const out = P.namePaints(t);
+  const back = importHtmlTemplate('back.html', out.html.replace('</head>', () => `<style>${out.css}</style></head>`)).template;
+  assert.equal(back.css, t.css.trim());
+  assert.ok(!/--paint-|--ink-|as-drawn/.test(back.html));
+});
+
 describe('the relay receiver of an exported overlay', () => {
   test('carries it only where the package\'s colors are named and a look is applied', () => {
     const looks = localReceiverJs('X', { appearance: true });
@@ -289,6 +298,7 @@ test('on the output stage and behind the relay, a color reaches the drawing and 
     const frame = page.frames()[1];
     const look = (vars, frameOf) => ({ v: 1, ...(frameOf ? { frame: frameOf } : {}), vars });
     const seen = () => frame.evaluate(() => ({ calls: window.calls.splice(0).map((d) => JSON.parse(d)), plate: getComputedStyle(document.getElementById('plate')).fill, text: getComputedStyle(document.getElementById('f0')).fill }));
+    const send = (msg) => page.evaluate((m) => window.stage.apply('G', m), msg);
     /** What the document holds once it has run the message: the stage asks for its state behind every one. */
     const after = async (msg) => {
       await page.evaluate((m) => new Promise((done) => {
@@ -309,6 +319,10 @@ test('on the output stage and behind the relay, a color reaches the drawing and 
     assert.deepEqual((await after({ t: 'update', data: { f0: 'Bo' }, settle: true, appearance: look({ [PAINT]: '#00ff00' }) })).calls, [{ f0: 'Bo' }], 'a value sent right behind a press');
     assert.deepEqual((await after({ t: 'update', data: { f0: 'Bo' }, appearance: look({ [PAINT]: '#0000ff' }, { dx: 4, dy: 0, s: 1, ox: 0, oy: 0 }) })).calls, [{ f0: 'Bo' }], 'a place with the color');
     assert.deepEqual((await after({ t: 'update', data: { f0: 'Bo' }, appearance: look({ [PAINT]: '#00ff00', 'display-weight': '700' }, { dx: 4, dy: 0, s: 1, ox: 0, oy: 0 }) })).calls, [{ f0: 'Bo' }], 'a weight with the color');
+    // A new typeface, and a color before its file is in: the fit is still owed, so both Updates run.
+    const face = { ...look({ 'font-heading': '"Inter", sans-serif' }), fonts: [{ family: 'Inter', src: 'fonts/inter.woff2', weight: [100, 900] }] };
+    await send({ t: 'update', data: { f0: 'Bo' }, appearance: face });
+    assert.deepEqual((await after({ t: 'update', data: { f0: 'Bo' }, appearance: { ...face, vars: { ...face.vars, [PAINT]: '#0000ff' } } })).calls.length, 2, 'a color that overtook a typeface');
     await after({ t: 'stop' });
     assert.deepEqual((await after({ t: 'update', data: { f0: 'Bo' }, appearance: look({ [PAINT]: '#0000ff' }) })).calls, [{ f0: 'Bo' }], 'down again: a Take\'s Update');
 
