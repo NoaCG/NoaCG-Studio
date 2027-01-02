@@ -128,14 +128,18 @@ test('+ Add, all of them: another tab\'s cue stays and is not doubled, and a ref
   await deaf(page);
   const id = await openEmpty(page, 'Tabs');
   await addMine(page, id);
-  await rowsOf(page).first().getByTestId('select-cue').click();
+  await page.evaluate(async (id) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    m.addShowCue(id, m.loadShows()[0].graphics[0].id, { label: 'Second' });
+  }, id);
+  await rowsOf(page).nth(1).getByTestId('select-cue').click();
   await openList(page);
   await page.getByTestId('basics-title').click();
   await fillStorage(page);
   await page.getByTestId('basics-add').click();
   await expect(page.getByTestId('rundown-note')).toContainText('Nothing was added');
-  await expect(rowsOf(page)).toHaveCount(1);
-  await expect(rowsOf(page).first()).toHaveClass(/selected/);
+  await expect(rowsOf(page)).toHaveCount(2);
+  await expect(rowsOf(page).nth(1)).toHaveClass(/selected/);
   await openList(page);
   await expect(page.getByTestId('basics-title')).toHaveAttribute('aria-checked', 'true');
   await freeStorage(page);
@@ -148,17 +152,19 @@ test('+ Add, all of them: another tab\'s cue stays and is not doubled, and a ref
   await openList(other);
   await other.getByTestId('basics-start').click();
   await other.getByTestId('basics-add').click();
-  await expect(rowsOf(other)).toHaveCount(2);
+  await expect(rowsOf(other)).toHaveCount(3);
   await settleDurableWrites(other);
-  await expect(rowsOf(page)).toHaveCount(1);
+  await expect(rowsOf(page)).toHaveCount(2);
 
   await openList(page);
   await page.getByTestId('basics-add-all').click();
   // The other tab's Starting soon first, as it was stored first.
-  const all = ['Mine', ...ORDER];
+  const all = ['Mine', 'Mine', ...ORDER];
   await expect.poll(async () => (await stored(page))[0].cues).toEqual(all);
   await expect(rowsOf(page)).toHaveCount(all.length);
-  await expect(rowsOf(page).nth(2)).toHaveClass(/selected/);
+  await expect(rowsOf(page).nth(3)).toHaveClass(/selected/);
+  // As with every add over another tab's change, the history ends there and the page says so.
+  await expect(page.getByTestId('rundown-note')).toContainText('The rundown changed elsewhere');
 });
 
 test('the wizard has it among the ready shows', async ({ page }) => {

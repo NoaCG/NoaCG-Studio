@@ -730,6 +730,8 @@ async function boot(): Promise<void> {
       readyChanged();
     },
     onAdded: (spec, next) => {
+      // A Take may run on it before the rest of its version is adopted.
+      learnBoxes(next, spec.key);
       // Warmed, once its document loads, with its own first cue (the onLoaded pass above).
       const cue = firstCueOf(next.cues, spec.key);
       if (cue) firstCue.set(spec.key, cue);
@@ -1713,10 +1715,7 @@ async function boot(): Promise<void> {
         holds.forEach((hold, graphic) => {
           const spec = payload ? payload.graphics.find((g) => g.key === graphic) : undefined;
           const step = demandFor({ hosted: hosts(graphic), covered: covered.has(hold), answered: !!payload, published: !!spec, elsewhere: elsewhere(graphic), cancelled: isCancelled(hold.rows) });
-          if (step === 'add' && spec && payload) {
-            learnBoxes(payload, spec.key);
-            swapper.addNow(spec, payload);
-          }
+          if (step === 'add' && spec && payload) swapper.addNow(spec, payload);
           else if (step === 'settle') settleHold(graphic);
           else if (step === 'fail') fail(graphic, 'unpublished');
         });
@@ -1787,7 +1786,7 @@ async function boot(): Promise<void> {
     } else {
       const started = { rows: [entry], from: at };
       holds.set(graphic, started);
-      if (!hosts(graphic)) demand();
+      if (!hosts(graphic) && !swapper.addQueued(graphic)) demand();
       loadDeadline(graphic, started);
     }
     // S4's 5 s passing is said when it passes (`late`), not at the next report.

@@ -53,25 +53,51 @@ test('a changed and an added graphic wait for the waiting Take before their fram
   assert.deepEqual(started, ['add Bug', 'build Strap'], 'both start once the Take has run');
 });
 
-for (const air of [true, false]) test(`three new graphics with ${air ? 'something' : 'nothing'} on air`, async () => {
+/** An output that holds Strap and is handed A, B and C. */
+function threeNew({ onAir, stageGraphics = ['Strap'] }) {
   const started = [];
   const loaded = new Set();
-  const stage = { add: (spec) => { started.push(spec.key); stage.graphics.push(spec.key); }, released: (key) => loaded.has(key), graphics: ['Strap'] };
-  const swapper = createSwapper({ stage, held: { Strap: 's1' }, onAir: (graphic) => air && graphic === 'Strap', onAdded() {}, changed() {} });
+  const stage = { add: (spec) => { started.push(spec.key); stage.graphics.push(spec.key); }, released: (key) => loaded.has(key), graphics: [...stageGraphics] };
+  const swapper = createSwapper({ stage, held: { Strap: 's1' }, onAir, onAdded() {}, changed() {} });
   const graphics = ['Strap', 'A', 'B', 'C'].map((key) => ({ key }));
   const payload = { ver: { n: 2, h: 'h2', g: { Strap: 's1', A: 'a', B: 'b', C: 'c' } }, graphics };
-  const done = swapper.apply(payload, () => {});
-  await new Promise((r) => setTimeout(r, 120));
-  if (!air) { assert.deepEqual(started, ['A', 'B', 'C']); return; }
+  return { started, loaded, swapper, payload, done: swapper.apply(payload, () => {}) };
+}
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const strapUp = (graphic) => graphic === 'Strap';
+
+test('new graphics start one after the other while something is on air, and a Take has its own at once', async () => {
+  const { started, loaded, swapper, payload, done } = threeNew({ onAir: strapUp });
+  await pause(120);
   assert.deepEqual(started, ['A']);
-  // A held Take asks for the last one: at once, and it is not started again in its turn.
-  swapper.addNow(graphics[3], payload);
+  assert.deepEqual(swapper.building(), ['B', 'C']);
+  // From the copy that is here: nothing is asked of the server. It is not started again in its turn.
+  assert.equal(swapper.addQueued('C'), true);
+  assert.equal(swapper.addQueued('Unknown'), false);
   assert.deepEqual(started, ['A', 'C']);
   loaded.add('A');
-  await new Promise((r) => setTimeout(r, 120));
-  assert.deepEqual(started, ['A', 'C', 'B']);
-  loaded.add('B');
   await done;
   assert.deepEqual(started, ['A', 'C', 'B']);
-  assert.ok(swapper.holds(payload.ver.g, graphics.map((g) => g.key)));
+  assert.ok(swapper.holds(payload.ver.g, payload.graphics.map((g) => g.key)));
+  assert.equal(swapper.addQueued('B'), false);
+});
+
+test('with nothing on air they start together', async () => {
+  const { started } = threeNew({ onAir: () => false });
+  await pause(20);
+  assert.deepEqual(started, ['A', 'B', 'C']);
+});
+
+test('an imported package alone on air, which is no frame of the stage, counts', async () => {
+  const { started } = threeNew({ onAir: strapUp, stageGraphics: [] });
+  await pause(120);
+  assert.deepEqual(started, ['A']);
+});
+
+test('one that never loads holds up the next for two seconds, not for good', async () => {
+  const { started, done } = threeNew({ onAir: strapUp });
+  await pause(1500);
+  assert.deepEqual(started, ['A']);
+  await done;
+  assert.deepEqual(started, ['A', 'B', 'C']);
 });

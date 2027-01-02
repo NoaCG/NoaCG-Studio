@@ -63,8 +63,8 @@ All files are fetched, one after the other, when the page is idle, so a press us
 A published show's outputs take the new graphics by themselves. Ten documents started in one go stopped a moving
 ticker for 100 to 117 ms on a local stack, where one alone costs nothing. So, while anything is on air there, an output starts a new
 graphic once the one before it has loaded, 2 s at most: ten take about half a second, and the longest stop
-was 33 ms. With nothing on air they start together, as before. A Take of a graphic that is not there yet is
-served at once, as before (`addNow`), and that graphic is not added again. This holds for every publish with
+was 33 ms. With nothing on air they start together, as before. A Take of a graphic that still waits its
+turn adds it at once, from the copy this output has read, so it needs no connection, and it is not added again. This holds for every publish with
 several new graphics, whatever they come from.
 
 ## P4. Cases with a test
@@ -84,7 +84,7 @@ several new graphics, whatever they come from.
 | Another tab, not heard of, added Name | Add all gives no second Name, the other tab's cue stays, and a cue that exists is selected |
 | A graphic deleted in another tab after the files were looked at | nothing written, and the page says to try again |
 | By keyboard, and at 270 and 390 pixels | every graphic, Back and Add can be reached; Escape closes |
-| An output with something on air gets three new graphics | each starts once the one before has loaded; with nothing on air, all at once; one that a Take asked for is not added twice |
+| An output with something on air gets three new graphics | each starts once the one before has loaded; with nothing on air, all at once; one that a Take asked for comes at once without a connection, and not twice; one that never loads holds the next up 2 s; an imported package on air counts |
 | Published show with a graphic up: add all | the output shows the same, without a longer stop in its movement than for one added graphic |
 
 The last is walked and measured on a local stack.
