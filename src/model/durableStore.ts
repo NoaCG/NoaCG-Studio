@@ -67,6 +67,7 @@ import { isCueDraftFields, type CueFields, type DraftCommit, type DraftCommitId 
 import { accountKey, enterReserveCopy, libraryAccount, RESERVE_SYNC_NOTES_KEY, SYNC_NOTES_KEY, unscopedKey } from './accountScope';
 import { uuid } from './id';
 import { heldAside, HeldList, heldRecordsOf, shareList, storeByRecord, type DurableValue } from './heldRecords.ts';
+import { refusedForSize, tooLargeWords } from './listLimit.ts';
 import { storageFull } from './reserveWords';
 import * as byRecord from './recordStore.ts';
 import { CLOSING_SAVES_KEY, closingLists, closingNote, forgetClosing, keepClosing, withClosing, withdrawClosing } from './closingSaves.ts';
@@ -839,9 +840,10 @@ function inTransaction<T>(target: IDBDatabase, mode: IDBTransactionMode, run: (s
   return new Promise((resolve, reject) => {
     const tx = target.transaction(STORE, mode);
     let answer: T, error: unknown;
-    const stop = (e: unknown) => { error ??= e; try { tx.abort(); } catch { reject(error as Error); } };
-    // A request that was still waiting only says that the transaction ended; `tx.error` says why.
+    // A request that was still waiting only says that the transaction ended; `tx.error` says why, in the
+    // abort event, which is still to come then.
     const only = () => (error as Error | undefined)?.name === 'AbortError';
+    const stop = (e: unknown) => { error ??= e; try { tx.abort(); } catch { if (!only()) reject(error as Error); } };
     tx.onabort = () => reject((only() ? tx.error ?? error : error ?? tx.error ?? new Error('IndexedDB write was aborted')) as Error);
     try { void Promise.resolve(run(tx.objectStore(STORE))).then((value) => { answer = value; }, stop); }
     catch (e) { stop(e); }
@@ -1033,7 +1035,7 @@ function queueWrite(key: string, value: DurableValue | null, previous: DurableVa
     const settled = writeRecords(target, key, storedKey, base, value, account)
       .then((moved) => { if (moved) adoptLater(key, true, true); return null; }, (e: unknown) => (e instanceof StoredAsText
         ? redoAsText(target, key, seq, account, base, value)
-        : rollBackRecords(target, key, seq, account, base, value, isQuotaError(e) ? FULL_MESSAGE : FAILED_MESSAGE)));
+        : rollBackRecords(target, key, seq, account, base, value, whyRefused(e, key))));
     void settled.then(landed);
     trackWrite({ sequence: seq, key, value, account, settled });
     return;
@@ -1053,7 +1055,7 @@ function queueWrite(key: string, value: DurableValue | null, previous: DurableVa
     }
     return null;
   }, async (e: unknown) => {
-    const message = isQuotaError(e) ? FULL_MESSAGE : FAILED_MESSAGE;
+    const message = whyRefused(e, key, text);
     // The previous mirror value can itself belong to an earlier refused put. Read the last
     // accepted database value; never latch that earlier optimistic edit as the rollback.
     let accepted = textBefore;
@@ -1102,7 +1104,7 @@ class StoredAsText extends Error {}
  * the list is then put without asking, which replaces the text that is lost.
  */
 function writeText(target: IDBDatabase, key: RecordKey, storedKey: string, before: string | null, text: string | null, isNewest?: () => boolean): Promise<byRecord.LoadedRecords | string | null> {
-  let lost = false;
+  let lost = false, put = text;
   const written = inTransaction(target, 'readwrite', async (store) => {
     let found: unknown;
     if (text !== null && !pageClosing && isNewest) {
@@ -1123,7 +1125,7 @@ function writeText(target: IDBDatabase, key: RecordKey, storedKey: string, befor
     if (!converted) {
       const joined = text !== null && typeof found === 'string' && found !== before ? joinTexts(found, before, text) : null;
       if (joined === null || joined === text) return null;
-      store.put(joined, storedKey);
+      store.put(put = joined, storedKey);
       return joined;
     }
     const loaded = await byRecord.loadRecords(store, storedKey);
@@ -1132,7 +1134,7 @@ function writeText(target: IDBDatabase, key: RecordKey, storedKey: string, befor
     // of records again by a tab that closed. It then stays unnoted, whole, for `mergeOlderBuild`.
     const was = typeof found === 'string' ? found : before;
     const waits = text !== null && was !== null && !await byRecord.tookIn(store, storedKey, was);
-    if (waits && was !== before) store.put(joinTexts(was, before, text) ?? text, storedKey);
+    if (waits && was !== before) store.put(put = joinTexts(was, before, text) ?? text, storedKey);
     const [base, next] = [before, text].map((t) => JSON.parse(t ?? '[]') as unknown[]);
     const from = shareList(base, [loaded.list]), to = shareList(next, [from]);
     const after = byRecord.putChanges(store, key, storedKey, from, to, loaded.index, loaded.unreadable);
@@ -1142,7 +1144,7 @@ function writeText(target: IDBDatabase, key: RecordKey, storedKey: string, befor
   });
   return written.catch((e: unknown) => {
     if (lost && isNewest?.()) return writeText(target, key, storedKey, before, text);
-    throw e;
+    throw refusedForSize(e, put) ? new TooLarge() : e;
   });
 }
 
@@ -1279,7 +1281,7 @@ const recordsById = (list: HeldList) => new Map(list.records.map((record) => [(r
 /** An edit made on records that another tab has written back as one text. */
 async function redoAsText(target: IDBDatabase, key: RecordKey, seq: number, account: string | null, base: HeldList, next: HeldList): Promise<string | null> {
   const storedKey = accountKey(key, account);
-  let message: string | null = null;
+  let message: string | null = null, put: unknown;
   try {
     await inTransaction(target, 'readwrite', (store) => new Promise<void>((resolve, reject) => {
       readList(store, key, storedKey, null, (read) => {
@@ -1290,13 +1292,13 @@ async function redoAsText(target: IDBDatabase, key: RecordKey, seq: number, acco
             if (edited.has(id)) stored.set(id, edited.get(id));
             else stored.delete(id);
           }
-          putList(store, key, storedKey, read, new HeldList([...stored.values()]));
+          put = putList(store, key, storedKey, read, new HeldList([...stored.values()])).value;
           resolve();
         } catch (e) { reject(e as Error); }
       }, () => reject(new Error(UNREADABLE_MESSAGE)));
     }));
   } catch (e) {
-    message = isQuotaError(e) ? FULL_MESSAGE : FAILED_MESSAGE;
+    message = whyRefused(e, key, put);
   }
   if (namespace === account && latestWrite.get(key) === seq) await adoptWrite(key, true);
   if (message && namespace === account) reportError(key, message, seq);
@@ -1306,6 +1308,12 @@ async function redoAsText(target: IDBDatabase, key: RecordKey, seq: number, acco
 const FULL_MESSAGE = 'Browser storage is full — delete an old graphic (large fonts/images count) or export and remove one.';
 const FAILED_MESSAGE = 'Your work could not be saved to browser storage.';
 const UNREADABLE_MESSAGE = 'The stored production could not be read safely.';
+
+/** Why `put` was refused, in the words for `key`. A list stored by record has no text that could be too large. */
+const whyRefused = (e: unknown, key: string, put?: unknown): string =>
+  (isQuotaError(e) ? FULL_MESSAGE : ((e instanceof TooLarge || refusedForSize(e, put)) && tooLargeWords(key)) || FAILED_MESSAGE);
+/** Another tab's save made the text too large (`writeText`), which the caller's own text may not be. */
+class TooLarge extends Error {}
 
 /** Put the last accepted database value back in the mirror after a refused write, unless a newer
  *  write owns the mirror now, and report the refusal. */
@@ -1471,7 +1479,7 @@ export function rebasedDurableSet(
       }
       resolve(null);
     };
-    const failed = () => fail(refusal ?? (isQuotaError(tx.error) ? FULL_MESSAGE : FAILED_MESSAGE));
+    const failed = () => fail(refusal ?? whyRefused(tx.error, key, stored?.value));
     tx.onerror = failed;
     tx.onabort = failed;
   });
@@ -1568,7 +1576,8 @@ export async function conditionalDurableWrite(
     };
     const failed = () => finish(refusal ? refused(refusal) : {
       status: 'failed', value: null,
-      error: isQuotaError(writeError ?? tx.error) ? 'Browser storage is full. Undo was not saved.' : 'Undo could not be saved to browser storage.',
+      error: refusedForSize(tx.error, stored?.value) ? whyRefused(tx.error, key, stored?.value)
+        : isQuotaError(writeError ?? tx.error) ? 'Browser storage is full. Undo was not saved.' : 'Undo could not be saved to browser storage.',
     });
     tx.onerror = failed;
     tx.onabort = failed;

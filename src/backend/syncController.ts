@@ -12,6 +12,7 @@ import { consumeDeliberateSignOut, getSignedInUserId, subscribeAuth } from './au
 import { bindLibraryToAccount, followLibraryChangesInOtherTabs } from './accountLibrary';
 import { canAuthorAccount, changeSyncedElsewhere, changeTeamOnly, changeWrote, closingTaken, commitDurableWrites, libraryInUse, markOwnWritesSynced, ownWrites, setAccountAuthoringEnabled, type TabWrites } from '../model/durableStore';
 import { onReserveCopy } from '../model/accountScope';
+import { fullList, notBroughtWords } from '../model/listLimit';
 import { LIBRARY_NOT_OPEN } from '../model/reserveWords';
 import { LocalStorageProvider } from './storage';
 import { SupabaseProvider } from './supabaseProvider';
@@ -361,10 +362,13 @@ export async function syncNow(): Promise<SyncPassReceipt> {
       // The pass completed and the bookmark advanced, but some records could not be applied —
       // surface them (SyncStatus shows the detail in its panel). They retry next pass.
       // What the reserve copy has no room for has one cause and one remedy, so it is said once.
-      const listed = result.failures.filter((f) => f.message !== LIBRARY_NOT_OPEN);
+      // So is a list that is full (model/listLimit.ts).
+      const full = new Set(result.failures.map((f) => f.message).filter((message) => fullList(message) !== undefined));
+      const listed = result.failures.filter((f) => f.message !== LIBRARY_NOT_OPEN && !full.has(f.message));
       const shown = listed.slice(0, 3).map((f) => `${f.kind} "${f.name}": ${f.message}`);
       const extra = listed.length > shown.length ? '; …' : '';
-      const said = listed.length < result.failures.length ? [LIBRARY_NOT_OPEN] : [];
+      const said = result.failures.some((f) => f.message === LIBRARY_NOT_OPEN) ? [LIBRARY_NOT_OPEN] : [];
+      for (const message of full) said.push(notBroughtWords(fullList(message) ?? null));
       if (listed.length > 0) said.push(`${listed.length} record${listed.length === 1 ? '' : 's'} failed to sync — ${shown.join('; ')}${extra}`);
       setState({
         phase: 'error',

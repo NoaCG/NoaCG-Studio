@@ -46,6 +46,7 @@ function controller(timers = [], browser = { navigator: {} }, closing = Promise.
     './storage': { LocalStorageProvider: class {} },
     '../model/accountScope': { onReserveCopy: () => false },
     '../model/reserveWords': { LIBRARY_NOT_OPEN: 'The library did not open.' },
+    '../model/listLimit': { fullList: () => undefined, notBroughtWords: () => '' },
     '../model/keptWrite': {},
     './supabaseProvider': { SupabaseProvider: class { async purgeTombstones() {} } },
     './sync': { libraryHasArrived: () => true, runSync: () => { const pass = deferred(); passes.push(pass); return pass.promise; } },
