@@ -20,11 +20,11 @@ A minus or plus gets the choice that a cue's button has: *Straight to air* (the 
 **S4. *Update* is the one there was.** It sends the selected cue's text, whoever typed it. A second *Update* right after the first is no double click where a figure changed in between.
 
 **S5. The page remembers which figure on air a waiting one was counted from.** When air has another by then, or a press that moved it has no answer, *Update* leaves the waiting figure out and says "NPI is 0 now. 5 was waiting and is not sent. Update again to send 5." Pressed again after that sentence, it sends it. That keeps a point out of the next game.
-- A reset, *Goal*, a straight plus, a typed figure or a colleague's point replaces a waiting figure, and the status line says so.
+- A reset, *Goal*, a straight plus, a typed figure or a colleague's point replaces a waiting figure, and the status line says so, also where both make the same figure. One that another page sent with its *Update* waits no more, and nothing is said.
 - Undo of one press goes back to the press before it. Undo of a reset brings back what was on air, not what waited.
 - After a reload the frame is still there, and the figure is plain text of the cue.
 
-**S6. What else sends it.** *Update*, *Re-take* and a new Take of the cue. A Take cannot ask, so a figure that S5 would leave out stays behind, and it says so. Back, Reset to the first step, *Next* and other actions send the figure that is on air.
+**S6. What else sends it.** *Update*, *Re-take* and a new Take of the cue. A Take cannot ask, so a figure that S5 would leave out stays behind, and it says so. Back, Reset to the first step, *Next* and other actions send the figure that is on air, also where another computer counted the one that waits.
 
 **S7. TAKE does not take the score off by habit.** While a figure waits in the selected cue and that cue is on air, TAKE, SPACE and a page's own *Take* do nothing and say "Press Update to send 5, or Out to take it off." *Out* works as always, and so does a press of the cue's own button.
 

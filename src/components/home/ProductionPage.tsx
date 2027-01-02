@@ -5879,6 +5879,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     boundFields,
     pressMin: (graphic, field) => poolMachines.get(graphic)?.descriptors.find((d) => d.key === field)?.pressMin,
     voteFigures: (graphic) => resultFigureFields(latestShow.current?.graphics.find((g) => g.name === graphic)?.template.fields ?? []),
+    waitsFor: (graphic) => (show.dashboardPages ?? []).flatMap((p) => p.groups).flatMap((g) => g.buttons)
+      .flatMap((b) => (b.kind === 'control' && b.counts === 'preview' && b.control?.startsWith('step:') && graphicByPoolId.get(b.target)?.name === graphic ? [b.control.slice('step:'.length)] : [])),
     eventMoves: (graphic, event) => {
       const machine = poolMachines.get(graphic);
       return machine ? eventMoves(machine.buttons.filter((b) => b.event === event), machine) : [];

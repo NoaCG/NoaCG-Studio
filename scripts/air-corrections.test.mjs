@@ -141,11 +141,11 @@ test('a save that never arrives holds this page\'s text back for a bounded time,
   const r = rig();
   r.hear({ f0: 'Corrected' });
   r.at.now = CORRECTION_KEPT_MS - 1;
-  assert.deepEqual(r.held(), { kept: { f0: 'Corrected' }, lapsed: false });
+  assert.deepEqual(r.held(), { kept: { f0: 'Corrected' }, lapsed: false, keys: ['f0'] });
   r.at.now = CORRECTION_KEPT_MS;
-  assert.deepEqual(r.held(), { kept: {}, lapsed: true });
+  assert.deepEqual(r.held(), { kept: {}, lapsed: true, keys: ['f0'] });
   assert.equal(r.update(), 'Older');
-  assert.deepEqual(r.held(), { kept: {}, lapsed: false });
+  assert.deepEqual(r.held(), { kept: {}, lapsed: false, keys: [] });
 });
 
 test('another cue on the layer keeps nothing', () => {

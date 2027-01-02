@@ -217,13 +217,15 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
     if (done.ok || done.replaced) return { outcome: 'accepted' };
     return { outcome: done.uncertain ? 'unknown' : 'failed', note: done.note };
   };
+  /** The figures that wait, as an Update would send them: none where no button lets one wait. */
+  const waitingFigures = () => [...targets.controls].flatMap(([id, { button }]) => (targets.counts.get(id) === 'preview' ? [`${button.target} ${quickState(quick(button.target), button).waits?.to ?? ''}`] : [])).join();
   const verbPart = (verb: string): QuickPart => {
     const s = boardVerbState(verb, verbFacts());
     return {
       key: `verb ${verb}`, verb: true, name: s.name || s.text, about: s.about, counts: verb === 'next', refused: s.refused,
       // What is in a folder is part of what a Take of it is for, as with the folder's own button.
       ...(verb === 'take' ? { takes: true as const, set: (preview.on && facts(preview.on, false).target) ?? undefined } : {}),
-      ...(verb === 'update' ? { sends: JSON.stringify(preview.facts.view.editingCue?.values) } : {}),
+      ...(verb === 'update' ? { sends: waitingFigures() } : {}),
       run: verb === 'take' ? takePreview : async (at) => { preview.run(verb as Exclude<BoardVerb, 'take'>, at); return { outcome: 'accepted' }; },
     };
   };

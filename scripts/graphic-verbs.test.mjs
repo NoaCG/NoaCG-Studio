@@ -9735,3 +9735,109 @@ test('a correction still on its way: a press to PREVIEW counts from the correcte
   await r.toPreview(1);
   assert.equal(r.home(), '8');
 });
+
+test('a waiting figure that another page sent: the next count starts from it, one Update sends it, and a correction after it is asked about (S5)', async () => {
+  const r = waitRig();
+  await r.toPreview(1);
+  const sentThere = () => hearRows(r, [{ graphic: 'Score', msg: { t: 'update', data: { home: '4', away: '1', name: 'HIFK' }, oid: 'other-screen' } }]);
+  sentThere();
+  assert.deepEqual(r.verbs.waiting.inCue('c1'), []);
+  await r.toPreview(1);
+  assert.equal((await r.update()).data.home, '5');
+
+  const corrected = waitRig();
+  await corrected.toPreview(1);
+  hearRows(corrected, [{ graphic: 'Score', msg: { t: 'update', data: { home: '4', away: '1', name: 'HIFK' }, oid: 'other-screen' } }]);
+  await corrected.toPreview(1);
+  corrected.colleague('3');
+  assert.equal((await corrected.update()).data?.home, undefined);
+});
+
+test('a straight point that makes the very figure that waits is told, here and from a colleague, and an Update that sends it is not (S5)', async () => {
+  const same = /NPI is 4 now\. 4 was waiting and is not sent\./;
+  const own = waitRig();
+  await own.toPreview(1);
+  await own.toAir(1);
+  assert.match(own.notes.at(-1), same);
+  const theirs = waitRig();
+  await theirs.toPreview(1);
+  theirs.colleague('4');
+  assert.match(theirs.notes.at(-1), same);
+  const savedFirst = waitRig();
+  await savedFirst.toPreview(1);
+  await savedFirst.toPreview(1);
+  savedFirst.saved.c1 = { ...savedFirst.saved.c1, home: '4' };
+  savedFirst.reads();
+  savedFirst.colleague('4');
+  assert.match(savedFirst.notes.at(-1), same);
+  const sent = waitRig();
+  await sent.toPreview(1);
+  await sent.update();
+  assert.deepEqual(sent.notes.filter((note) => /waiting/.test(note ?? '')), []);
+});
+
+test('a correction whose save never came: a count to PREVIEW still starts from air after its hold is over (S2)', async () => {
+  const r = waitRig();
+  r.verbs.heard([{ graphic: 'Score', msg: { t: 'update', data: { home: '6' }, oid: 'dock-1' } }], () => false);
+  r.colleague('6');
+  r.clock.now += 20_000;
+  await r.toPreview(1);
+  assert.equal(r.home(), '7');
+});
+
+test('Undo of a count made over an older copy: Update asks before it puts that copy on air', async () => {
+  const r = waitRig();
+  r.verbs.heard([{ graphic: 'Score', msg: { t: 'update', data: { home: '7' }, oid: 'dock-1' } }], () => false);
+  r.colleague('7');
+  await r.toPreview(1);
+  r.saved.c1 = { ...r.saved.c1, home: '3', name: 'HIFK Helsinki' };
+  r.reads();
+  assert.equal((await r.update()).data.home, undefined);
+});
+
+test('Back sends the figure on air also where another page counted the one that waits (S6)', async () => {
+  const r = waitRig();
+  r.page.waitsFor = () => ['home'];
+  r.saved.c1 = { ...r.saved.c1, home: '5', away: '2' };
+  const snapping = r.verbs.snap(r.view(), { reveal: 'shown' });
+  await settle();
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await snapping;
+  const { data } = r.sends.at(-1).batches[0].find(({ msg }) => msg.t === 'update').msg;
+  assert.deepEqual([data.home, data.away], ['3', '2']);
+});
+
+test('a press that did not count holds back no later figure: one that went, or one typed since', async () => {
+  const missed = async () => { const r = waitRig(); r.page.saveTyped = async () => false; await r.toPreview(1); r.page.saveTyped = undefined; return r; };
+  const counted = await missed();
+  await counted.toAir(1);
+  counted.saved.c1 = { ...counted.saved.c1, home: '9' };
+  assert.equal((await counted.update()).data.home, '9');
+  const typed = await missed();
+  typed.verbs.cueTyped('c1', { home: '9' });
+  typed.saved.c1 = { ...typed.saved.c1, home: '9' };
+  assert.equal((await typed.update()).data.home, '9');
+});
+
+test('taken off air while a figure waits, it counts on in the cue without a word of a lost one; a new game at 0 tells the one it cleared', async () => {
+  const off = waitRig();
+  await off.toPreview(1);
+  const out = outOf(off);
+  await settle();
+  off.sends.at(-1).answer.resolve({ ...noneLeft });
+  await out;
+  const notes = off.notes.length;
+  await off.verbs.count('Score', 'home', 1);
+  off.reads();
+  assert.equal(off.home(), '5');
+  assert.deepEqual(off.notes.slice(notes).filter((note) => /waiting/.test(note ?? '')), []);
+
+  const fresh = waitRig({ aired: { Score: { home: '0' } }, cues: [graphicCue('c1', 'Score', { home: '0' })] });
+  await fresh.toPreview(1);
+  const reset = fresh.verbs.event(fresh.view(), { event: 'newGame', set: { home: '0' } });
+  await settle();
+  fresh.sends.at(-1).answer.resolve({ ...noneLeft });
+  await reset;
+  fresh.reads();
+  assert.match(fresh.notes.at(-1), /NPI is 0 now\. 1 was waiting and is not sent\./);
+});

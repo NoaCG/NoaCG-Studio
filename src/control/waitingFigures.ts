@@ -23,6 +23,8 @@ export interface WaitingFigure {
   after: number;
   /** The press number of an Update of it that got no answer. */
   unsure?: number;
+  /** An older copy that the cue held before the first press: an Undo of them all puts it back, and it is not on air. */
+  over?: string;
 }
 
 export interface WaitingFigures {
@@ -31,8 +33,8 @@ export interface WaitingFigures {
   of: (cueId: string, key: string) => WaitingFigure | undefined;
   /** What waits in this cue. */
   inCue: (cueId: string) => WaitingFigure[];
-  /** A press counted. Returns what takes it back where the cue did not take the figure. */
-  put: (of: Pick<WaitingFigure, 'graphic' | 'cueId' | 'key' | 'figure'>, counted: { from: string; after: number }) => () => void;
+  /** A press counted. `over`: the older copy that the cue held then, where the count was from air. Returns what takes it back where the cue did not take the figure. */
+  put: (of: Pick<WaitingFigure, 'graphic' | 'cueId' | 'key' | 'figure'>, counted: { from: string; after: number; over?: string }) => () => void;
   /** An Update, or a Take, sent it and it landed; or it waits no more. */
   over: (cueId: string, keys: readonly string[]) => void;
   /** An Update of these got no answer. */
@@ -42,7 +44,7 @@ export interface WaitingFigures {
   /** The cue as it reads now: the figures that something else replaced, which no longer wait. `airs`: what is on air. */
   read: (cueId: string, values: Readonly<Record<string, string>>, airs: (w: WaitingFigure) => string | undefined) => { was: WaitingFigure; now: string }[];
   /** A press that did not count, until the next one of the figure does or an Update has said so. */
-  missed: { add: (cueId: string, key: string) => void; has: (cueId: string, key: string) => boolean; over: (cueId: string, key?: string) => void };
+  missed: { add: (cueId: string, key: string) => void; has: (cueId: string, key: string) => boolean; over: (cueId: string, keys?: readonly string[]) => void };
 }
 
 export const waitingAt = (cueId: string, key: string): string => `${cueId}:${key}`;
@@ -59,10 +61,10 @@ export function createWaitingFigures(): WaitingFigures {
     part,
     of: (cueId, key) => part.get()[waitingAt(cueId, key)],
     inCue,
-    put: (of, { from, after }) => {
+    put: (of, { from, after, over }) => {
       const at = waitingAt(of.cueId, of.key);
       const was = part.get()[at];
-      set(at, { ...of, steps: new Set([...(was?.steps ?? []), of.figure]), from: was?.from ?? new Set([from]), after: Math.max(after, was?.after ?? 0) });
+      set(at, { ...of, steps: new Set([...(was?.steps ?? []), of.figure]), from: was?.from ?? new Set([from]), after: Math.max(after, was?.after ?? 0), over: was ? was.over : over });
       return () => set(at, was);
     },
     over: (cueId, keys) => { for (const key of keys) set(waitingAt(cueId, key), undefined); },
@@ -78,13 +80,15 @@ export function createWaitingFigures(): WaitingFigures {
         // Undo of one press leaves what the press before it made, and Undo of them all what was on air. The same
         // figure on air is a straight press that got there.
         if (was.steps.has(now) && !was.from.has(now) && airs(was) !== now) { set(at, { ...was, figure: now, unsure: undefined }); return []; }
+        // Update would put an older copy over what is on air: it asks.
+        if (now === was.over && airs(was) !== now) { set(at, { ...was, figure: now, from: new Set(), unsure: undefined }); return []; }
         set(at, undefined);
         return was.from.has(now) ? [] : [{ was, now }];
       }),
     missed: {
       add: (cueId, key) => void misses.add(waitingAt(cueId, key)),
       has: (cueId, key) => misses.has(waitingAt(cueId, key)),
-      over: (cueId, key) => { for (const at of misses) if (key === undefined ? at.startsWith(waitingAt(cueId, '')) : at === waitingAt(cueId, key)) misses.delete(at); },
+      over: (cueId, keys) => { for (const at of misses) if (keys ? keys.some((key) => at === waitingAt(cueId, key)) : at.startsWith(waitingAt(cueId, ''))) misses.delete(at); },
     },
   };
 }

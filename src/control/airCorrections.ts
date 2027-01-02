@@ -92,8 +92,8 @@ export interface AirCorrections {
    *  other and after `base`, and the figure still stands there: any other text is somebody's words. */
   newer: (graphic: string, cueId: string, key: string, base: string, ours: string, theirs: string) => 'ours' | 'theirs' | null;
   /** The held fields of `cueId`: those a press sends as they are on air, with what is there, and
-   *  whether a hold lapsed that it therefore replaces. */
-  held: (graphic: string, cueId: string) => { kept: Record<string, string>; lapsed: boolean };
+   *  whether a hold lapsed that it therefore replaces. `keys`: all of them, a lapsed one too: this page's text is the older copy. */
+  held: (graphic: string, cueId: string) => { kept: Record<string, string>; lapsed: boolean; keys: string[] };
 }
 
 export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
@@ -366,13 +366,13 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
       const hold = standing(graphic);
       const kept: Record<string, string> = {};
       let lapsed = false;
-      if (hold?.cue !== cueId) return { kept, lapsed };
+      if (hold?.cue !== cueId) return { kept, lapsed, keys: [] };
       for (const [key, { at: heardAt }] of hold.fields) {
         const value = heldValue(graphic, hold, key);
         if (io.now() - heardAt >= CORRECTION_KEPT_MS) lapsed = true;
         else if (value !== undefined) kept[key] = value;
       }
-      return { kept, lapsed };
+      return { kept, lapsed, keys: [...hold.fields.keys()] };
     },
   };
 }

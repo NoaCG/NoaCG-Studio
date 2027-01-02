@@ -72,6 +72,7 @@ export interface QuickState {
 
 export const CONTROL_GONE = 'Gone';
 export const GRAPHIC_GONE = 'This graphic was removed';
+export const NEWER_CHOICE = 'Reload the page to use this button.';
 const READING = 'Checking what is on air.';
 
 /** What a press of one part of a button is, for the page to send. */
@@ -80,10 +81,9 @@ export type QuickRun =
   | { is: 'event'; button: ControlButton }
   | { is: 'next' };
 
-/** `undefined`: the graphic is no longer in the show. */
-export const NEWER_CHOICE = 'Reload the page to use this button.';
 /** What a button is for, with where its minus and plus go. */
 type QuickButton = ButtonPoint & Pick<DashboardButton, 'counts'>;
+/** `undefined`: the graphic is no longer in the show. */
 export function quickState(g: QuickGraphic | undefined, b: QuickButton): QuickState {
   if (!g) return { kind: 'gone', name: '', graphic: '', word: GRAPHIC_GONE, refused: GRAPHIC_GONE, on: false };
   const c = findQuick(g.list, b);
