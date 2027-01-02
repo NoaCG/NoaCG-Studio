@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { choiceBack, createListAsk, CUES_GONE, listOffers, listRows, listState, rowValues, stagedFields, TABLE_GONE } = await import('../src/control/listButton.ts');
+const { choiceAired, choiceBack, chosenAgain, chosenRow, createListAsk, CUES_GONE, listOffers, listRows, listState, rowValues, stagedFields, TABLE_GONE } = await import('../src/control/listButton.ts');
 
 const row = (id, name, votes, turnout) => ({ id, values: { c1: name, c2: votes, c3: turnout } });
 const table = (rows, columns = ['Name', 'Votes', 'Turnout']) => ({ id: 't1', name: 'Districts', kind: 'generic', columns: columns.map((label, i) => ({ key: `c${i + 1}`, label })), rows });
@@ -297,6 +297,54 @@ test('a choice that a send is putting on air waits until the send is answered (t
   assert.equal(held('40', true), true, 'taken back: it goes on waiting');
   assert.equal(held('90', true), false);
   assert.equal(held('91', true), false);
+});
+
+test('a row chosen while it is on air already never waits, unless a send of this page is out that can still fail (#5519)', () => {
+  const votes = (value, aired) => [up('v', { f1: value }, aired && { f1: aired }, { fields: [VOTES] })];
+  const held = (c, aired) => stagedFields(districts, votes('90', aired), undefined, 'v', c).length > 0;
+  const chosen = (aired, settled) => chosenRow(votes('90', aired), new Map([['v', { f1: '90' }]]), () => settled);
+  assert.equal(held(chosen('90', true), '91'), false, 'a point of another computer since');
+  assert.equal(held(chosen('40', true), '41'), true);
+  // The send of it was out, was taken back, and a point is counted on the row before.
+  const unsure = chosen('90', false);
+  assert.equal(held(unsure, '40'), true);
+  // Another send that lands says nothing of the one taken back.
+  choiceAired(unsure, 'v', { other: '1' }, { f1: '90' });
+  assert.equal(held(unsure, '41'), true);
+  choiceAired(unsure, 'v', { f1: '90' }, { f1: '90' });
+  assert.equal(held(unsure, '91'), false);
+});
+
+test('a row chosen again is the same choice, but not once another row is on air (#5519)', () => {
+  const votes = (value, aired) => [up('v', { f1: value }, { f1: aired }, { fields: [VOTES] })];
+  const row = (value) => new Map([['v', { f1: value }]]);
+  const first = chosenRow(votes('40', '40'), row('90'), () => true);
+  assert.equal(chosenAgain(first, votes('90', '40'), row('90')), true);
+  assert.equal(chosenAgain(first, votes('90', '40'), row('7')), false);
+  assert.equal(chosenAgain(first, votes('91', '40'), row('90')), false, 'counted since');
+  const over = chosenRow(votes('90', '90'), row('90'), () => true);
+  assert.equal(chosenAgain(over, votes('90', '90'), row('90')), true);
+  assert.equal(chosenAgain(over, votes('90', '7'), row('90')), false, 'another computer put the next row on air');
+  const named = (aired) => [up('x', north, aired)], whole = new Map([['x', north]]), sent = chosenRow(named(north), whole, () => true);
+  const counted = { counted: new Set(['f1']) };
+  assert.equal(chosenAgain(sent, [up('x', north, { ...north, f1: '41' }, counted)], whole), true, 'a point of another computer');
+  assert.equal(chosenAgain(sent, [up('x', north, south, counted)], whole), false);
+  // A text that several rows share says nothing of the row.
+  assert.equal(chosenAgain(sent, named({ ...north, f1: '41' }), whole), false);
+});
+
+test('a choice that a send of this page put on air is over, also with points counted before the page looks (#5519)', () => {
+  const now = (aired) => [up('x', { ...north, f1: '50' }, aired)];
+  const held = (values, aired = north) => {
+    const c = chosenRow(now(aired), new Map([['x', { ...north, f1: '50' }]]), () => true);
+    choiceAired(c, 'x', values, now(aired)[0].values);
+    return stagedFields(districts, now({ ...aired, f1: '51' }), undefined, 'x', c).length > 0;
+  };
+  assert.equal(held({ f1: '50' }), false, 'a list sends only what waits');
+  assert.equal(held({ ...north, f1: '50', other: 'x' }), false);
+  assert.equal(held({ f1: '49' }), true, 'another figure');
+  assert.equal(held({ ...north, f1: '49' }), true, 'also with the rest');
+  assert.equal(held({ f1: '50' }, { ...north, f0: 'Elsewhere' }), true, 'its name is not on air');
 });
 
 test('Undo gives no cue the figure of a row it did not hold (third look, 3)', () => {
