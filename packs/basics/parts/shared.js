@@ -50,6 +50,14 @@ function basicsSplit(line) {
   return false;
 }
 
+// A larger text size in the style makes the words larger where there is room, never the smallest size they may
+// get. So every smallest size is a share of this one.
+function basicsPlain(size) {
+  var style = getComputedStyle(document.documentElement);
+  var larger = (parseFloat(style.getPropertyValue('--scale')) || 1) * (parseFloat(style.getPropertyValue('--type-scale')) || 1);
+  return size / Math.max(1, larger);
+}
+
 // A line of text: data-rows is the most rows it may take, data-floor the smallest share of its size.
 function basicsFit(line) {
   var mask = line.parentNode;
@@ -65,7 +73,7 @@ function basicsFit(line) {
   mask.style.width = '';
   var size = parseFloat(getComputedStyle(line).fontSize);
   var most = Number(line.getAttribute('data-rows'));
-  var floor = size * Number(line.getAttribute('data-floor') || 0.6);
+  var floor = basicsPlain(size) * Number(line.getAttribute('data-floor') || 0.6);
   var rows = function () { return Math.round(line.offsetHeight / parseFloat(getComputedStyle(line).lineHeight)); };
   while (size > floor && (rows() > most || line.scrollWidth > mask.clientWidth + 1 || basicsSplit(line))) {
     size = Math.max(floor, size - 2);

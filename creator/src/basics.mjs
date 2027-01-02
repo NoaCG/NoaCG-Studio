@@ -74,7 +74,7 @@ function js(one) {
     ...(one.clock ? [text('../shared/clock.js')] : []),
     text('player.js'),
     `var BASICS_ROOT = '.${rootOf(one)}';\n${text('shared.js')}`,
-    ...(one.id === 'list' ? [text('list.js')] : []),
+    ...(['list', 'names'].includes(one.id) ? [text(`${one.id}.js`)] : []),
     text('../shared/animation.js').replace('/* ANIMATION DATA */', () => `var NOACG_ANIM = ${JSON.stringify(animation, null, 2)};`),
   ].join('\n\n') + '\n';
 }

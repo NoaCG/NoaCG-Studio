@@ -45,7 +45,7 @@ One set, named Basics, in Studio and in Creator, from one source.
   nothing. Without a box the letters are the lighter of the look's two inks. The shadow keeps them clear over
   a bright picture. End credits have it in "Behind the names", with a full and a see-through colour.
 - Long words: a line grows sideways, then takes a second row, then gets smaller. A single word never
-  breaks in the middle while smaller letters can keep it whole. List shows every line there is room for: its
+  breaks in the middle while smaller letters can keep it whole, also when the text size is set larger. List shows every line there is room for: its
   panel gets wider before the letters get small, and the cue's panel says so when lines are left out. In Two
   names, a short name leaves its room to a long one.
 - The colours have a short way from the page: the panel of a selected cue opens Setup, Look.
