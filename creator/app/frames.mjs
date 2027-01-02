@@ -264,8 +264,9 @@ function panel(look, files, kept) {
 }
 export const panelLook = (files, kept = null) => `(${panel})(${written(LOOK)}, ${written(files)}, ${written(kept)})`;
 
-/** A graphic without a panel yet, because it was never checked: it still shows itself. */
-export const firstPlay = () => '(() => { if (window.creatorPlayed) return; window.creatorPlayed = true; setTimeout(() => { if (typeof play === "function") play(); }, 200); })()';
+/** A graphic without a panel, because it was never checked or is out of sight: it still shows itself.
+ *  @param {Record<string, unknown>|null} [values] other ones than its files hold, which a panel would send it before Play */
+export const firstPlay = (values = null) => `(() => { if (window.creatorPlayed) return; window.creatorPlayed = true; setTimeout(() => { const values = ${written(values)}; try { if (values && typeof update === "function") update(JSON.stringify(values)); } catch { /* it still plays */ } if (typeof play === "function") play(); }, 200); })()`;
 
 /** Clicks what a graphic shows at a place, and tells whether there is anything. Its wide empty boxes
  *  let the click through to the graphic behind. */
