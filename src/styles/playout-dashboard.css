@@ -2540,6 +2540,7 @@ span.pd-mv-name { cursor: default; }
   border-radius: 4px;
   padding: 2px 5px;
 }
+.pd-rundown .pd-cue-label .pd-cue-no-scene { flex: none; font-size: 12px; color: var(--text-dim); }
 /* NOT ON OUTPUTS inside the name's button (live-production-reliability P2): like NEXT ON SERVER it
    gives way before the name does, down to `NOT…`, its tooltip saying the rest. */
 .pd-rundown .pd-cue-label .pd-cue-off {

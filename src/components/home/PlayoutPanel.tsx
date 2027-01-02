@@ -398,10 +398,9 @@ export function ObsScenesSection({ on, loaded = 0, locked, alone, onToggle, chil
               when scene becomes active” off.
             </li>
             <li>
-              If a graphic changes while its scene is off air, such as a score, use Add Existing to put the same source in your other OBS scenes too. There, place it
-              wholly outside the picture: Edit, Transform, Edit Transform, and a position past the canvas width.
+              If a graphic changes while its scene is off air, such as a score, a Cut can show its old picture first. To avoid that, use Add Existing to put the same
+              source in your other OBS scenes too, wholly outside the picture: Edit, Transform, Edit Transform, and a position past the canvas width.
             </li>
-            <li>Without step 2, a Cut can show the old picture first. Going through Studio Mode's preview avoids it too.</li>
           </ol>
           <a className="pd-pp-link" href={OBS_SCENES_GUIDE_URL} target="_blank" rel="noopener" data-testid="obs-scene-steps-guide">
             Guide

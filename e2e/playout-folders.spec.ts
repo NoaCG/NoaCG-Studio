@@ -605,7 +605,7 @@ test('OBS scenes: a graphic added to a second scene becomes its copy, Take and O
   await expect(page.getByTestId('verb-out-all')).toHaveAttribute('title', /except the scenes’ graphics/);
   await take('Hand');
   // Hand is on no scene's link, and its row says so (#5467).
-  await expect(row('Hand').getByTestId('cue-no-scene')).toHaveText('In no OBS scene');
+  await expect(row('Hand').getByTestId('cue-no-scene')).toHaveText('In no scene');
   await expect(row('Hairline').getByTestId('cue-no-scene')).toHaveCount(0);
   await page.getByTestId('verb-out-all').click();
   await expect(row('Hand')).not.toHaveClass(/up-here/);

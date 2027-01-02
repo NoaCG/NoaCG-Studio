@@ -1538,8 +1538,8 @@ export default function CueRundown({
                 )}
                 {/* ON AIR, yet on no scene's link (#5467): only the whole production's link shows it. */}
                 {inScenes && cueGraphic && (cueIsLive || isSelected) && !inScenes.has(cueGraphic) && (
-                  <span className="pd-cue-sum" title="The links of your OBS scenes do not show it. Move it into a scene’s folder, or use the link for the whole production, under Playout settings." data-testid="cue-no-scene">
-                    In no OBS scene
+                  <span className="pd-cue-no-scene" title="The links of your OBS scenes do not show it. Move it into a scene’s folder, or use the link for the whole production, under Playout settings." data-testid="cue-no-scene">
+                    In no scene
                   </span>
                 )}
                 {summary && summary !== view.label && <span className="pd-cue-sum">{summary}</span>}
