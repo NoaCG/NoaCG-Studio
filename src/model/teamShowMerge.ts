@@ -306,10 +306,10 @@ function mergeCue(baseItem: Item, ourItem: Item, theirItem: Item, oneText: boole
     });
   }
   if (ours.some((part) => theirText.has(part)) || (oneText && ours.length > 0 && [...theirText].some((part) => part !== 'note'))) {
-    const text = (side: ShowCue, part: string) => side.values?.[part.slice(VALUE.length)] ?? '';
+    const text = (side: ShowCue, part: string) => String(side.values?.[part.slice(VALUE.length)] ?? '');
     const names = [...theirText].filter((part) => part.startsWith(VALUE) && !( FIGURE.test(text(t, part).trim())));
     const kept = oneText || !aired || names.length !== 1 || !ours.includes(names[0]) ? [] : ours.filter((part) =>
-      part.startsWith(VALUE) && parseFloat(text(b, part)) !== 0
+      part.startsWith(VALUE) && parseFloat(text(b, part) || '0') !== 0
       && aired(t.id, part.slice(VALUE.length), text(b, part), text(o, part), text(t, part)) === 'ours');
     if (kept.length > 0) merged.values = { ...t.values, ...Object.fromEntries(kept.map((part) => [part.slice(VALUE.length), text(o, part)])) };
     parts.unshift(...ours.filter((part) => !kept.includes(part)));

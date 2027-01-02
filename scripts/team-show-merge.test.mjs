@@ -756,6 +756,8 @@ test('one name put right by two people keeps the votes counted here under it (#5
   assert.deepEqual(merge({ ...ours, name: 'Vaino', against: '53' }, { ...before, name: 'Aino', against: '38' }), { ...before, name: 'Aino', against: '38' }, 'a name that only they changed');
   const start = { ...before, votes: '0', against: '0' }, guest = { ...start, name: 'Aino' };
   assert.deepEqual(mergeTeamShow(at(start), at({ ...start, name: 'Vainö', votes: '69' }), at(guest), AT).doc.cues[0].values, guest, 'from 0 it can be the next guest');
+  const blank = { ...start, votes: '' }, blankGuest = { ...guest, votes: '' };
+  assert.deepEqual(mergeTeamShow(at(blank), at({ ...blank, name: 'Vainö', votes: '69' }), at(blankGuest), AT).doc.cues[0].values, blankGuest, 'and so it can from an empty figure');
   const labelled = mergeTeamShow(base, at(ours, 'Mine'), at(theirs, 'Theirs'), AT).doc.cues[0];
   assert.deepEqual([labelled.label, labelled.values.votes], ['Theirs', '69']);
   const result = (doc) => ({ ...doc, resultCues: { q1: 'c1' } });

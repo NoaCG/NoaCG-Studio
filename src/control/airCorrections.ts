@@ -197,7 +197,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
   const rowsAhead = new Map<string, readonly Ahead[]>();
   const aheadOf = (cueId: string, key: string) => !!rowsAhead.get(cueId)?.some(({ keys }) => keys.includes(key));
   const setAhead = (cueId: string, rows: readonly Ahead[]) => void (rows.length > 0 ? rowsAhead.set(cueId, rows) : rowsAhead.delete(cueId));
-  const number = (text = '') => NUMBER.test(text.trim());
+  const number = (text: unknown = '') => NUMBER.test(String(text).trim());
   /** The texts in which a cue and its graphic differ. */
   const textsApart = (graphic: string, cueId: string, keys: readonly string[]) => keys.filter((key) => {
     const [shown, aired] = [io.shown(cueId, key) ?? '', onAir(graphic, cueId, key)];
@@ -250,7 +250,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
    *  since, the figure was put there. */
   const lateOver = (cueId: string, key: string) => {
     const field = at(cueId, key), late = lates.get(field), run = runs.get(field);
-    if (!late || !run || io.shown(cueId, key) !== late.value || run.figures[run.figures.length - 1].at !== late.newest) return;
+    if (!late || !run || io.shown(cueId, key) !== late.value || run.figures.slice(-1)[0]?.at !== late.newest) return;
     if (io.now() - late.of >= lateFor(run.graphic, cueId)) putThere(cueId, key);
   };
   /** Per cue and field, what was last sent of it, an older copy too. */
@@ -569,7 +569,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
     newer: (graphic, cueId, key, base, ours, theirs) => {
       const field = at(cueId, key);
       const run = runOf(field);
-      if (ours === theirs || typed.has(field) || notLanded.has(field) || run[run.length - 1] !== (onAir(graphic, cueId, key) ?? lastSent(field))) return null;
+      if (run.length === 0 || ours === theirs || typed.has(field) || notLanded.has(field) || run[run.length - 1] !== (onAir(graphic, cueId, key) ?? lastSent(field))) return null;
       const [before, mine, other] = [base, ours, theirs].map((value) => run.lastIndexOf(value));
       // One of the two is as it was: ours is the newer where presses made it, also where they came back to it.
       if (base === ours) return other >= 0 && mine > other ? 'ours' : null;

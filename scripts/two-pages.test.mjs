@@ -683,6 +683,20 @@ test('counts stay where only the first of them were saved, however late the Take
   }
 });
 
+test('two saves of a cue that was never on air here meet, each with its own figure', async () => {
+  const d = world();
+  const cue = (votes) => ({ id: 'c2', sourceId: 'score', label: 'Next', kind: 'graphic', graphic: 'Score', values: { ...row(1), votes } });
+  const show = (votes) => ({ ...d.a.show, cues: [d.a.show.cues[0], cue(votes)] });
+  const merged = mergeTeamShow(show('0'), show('1'), show('2'), '').doc;
+  assert.equal(merged.cues.find(({ id }) => id === 'c2').values.votes, '2');
+});
+
+test('a stored value that is no text stops no page', async () => {
+  const d = world();
+  await d.b.plus('votes');
+  assert.doesNotThrow(() => d.a.verbs.cuesRead([{ ...d.a.show.cues[0], values: { ...d.a.cue(), votes: 67, name: null } }]));
+});
+
 test('a cue that was sent with its figure held it: one from between is a correction', async () => {
   const d = world(), start = { name: 'Team X', votes: '0', rival: 'Team Y', against: '0' };
   d.a.type(start);
