@@ -35,6 +35,7 @@ import { awaitDurableReady } from './_durable';
 import { frameCss, type AppliedAppearance } from '../src/control/cueAdjust';
 import { bakeAppearance } from '../src/control/appearanceRuntime';
 import { installDoor } from './_door';
+import type { SpxTemplate } from '../src/model/types';
 
 // This file serves documents the app does not boot; they need the door too (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -89,6 +90,19 @@ window.__probe = () => {
 window.play = () => el.playAction({});
 </script></body></html>`;
 
+/** The same renderer drawing frames one at a time, as a video is made: one settled frame. */
+const OGRAF_OFFLINE = `<!doctype html><html><head><meta charset="utf-8">
+<style>html, body { margin: 0; overflow: hidden; background: transparent; }</style></head><body>
+<script type="module">
+import Graphic from './graphic.mjs';
+customElements.define('noacg-offline', Graphic);
+const el = document.createElement('noacg-offline');
+document.body.appendChild(el);
+await el.load({ data: {}, renderType: 'non-realtime', renderCharacteristics: {} });
+await el.setActionsSchedule({ schedule: [{ timestamp: 0, action: { type: 'playAction', params: {} } }] });
+window.__drawn = (await el.goToTime({ timestamp: 4000 })).statusCode;
+</script></body></html>`;
+
 /** What the renderer page serves: studio documents by key, package files by path. */
 interface Served {
   docs: Map<string, string>;
@@ -106,6 +120,7 @@ async function openRenderer(browser: Browser, served: Served): Promise<Page> {
       return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;overflow:hidden;background:rgb(${GROUND.join(',')})"><div id="stage" style="position:absolute;left:0;top:0;width:1920px;height:1080px;overflow:hidden"></div></body></html>` });
     }
     if (path.startsWith('doc/')) return route.fulfill({ contentType: 'text/html', body: served.docs.get(path.slice(4)) ?? '' });
+    if (path.endsWith('/__offline.html')) return route.fulfill({ contentType: 'text/html', body: OGRAF_OFFLINE });
     if (path.endsWith('/__host.html')) return route.fulfill({ contentType: 'text/html', body: OGRAF_HOST });
     const file = served.files.get(path);
     if (file) return route.fulfill({ contentType: type, body: file });
@@ -250,6 +265,16 @@ async function landing(page: Page, path: string, look: AppliedAppearance | null,
   await visibility('');
   expect(hidden, `${path}: the stage hides`).toBe(0);
   return page.screenshot({ clip });
+}
+
+/** The frame an OGraf package draws for a video, its page's clock run on while it works. */
+async function offlineFrame(page: Page, path: string): Promise<Buffer> {
+  await page.evaluate((url) => {
+    document.getElementById('stage')!.innerHTML = `<iframe src="${url}" style="position:absolute;left:0;top:0;border:0;width:1920px;height:1080px;color-scheme:normal"></iframe>`;
+  }, `${ORIGIN}/${path}`);
+  const drawn = async () => page.frames().find((f) => decodeURIComponent(f.url()).endsWith(path))?.evaluate(() => (window as unknown as { __drawn?: number }).__drawn);
+  await expect.poll(async () => { await page.clock.runFor(100); return drawn(); }, { timeout: 20_000 }).toBe(200);
+  return page.screenshot({ clip: { x: 0, y: 0, width: 1920, height: 1080 } });
 }
 
 /** Baked files against the same target's file framed by the stage, once landed: one mount of the
@@ -501,7 +526,11 @@ test('each target bakes the graphic\'s type and colour, painting what the design
     // A sport board on Oswald: its numbers are set in Saira, the face's paired sibling, which ships too.
     sb14: { font: { fontId: 'oswald' }, vars: { accent: '#22cc66' } },
   } as const;
-  const built = await page.evaluate(async ({ targets, style }) => {
+  // An imported drawing, saved by an earlier build: its card, and everything white in it, texts and shapes.
+  const DRAWING = JSON.parse(readFileSync(new URL('../scripts/fixtures/pre-tl2/countdown.json', import.meta.url), 'utf8')) as SpxTemplate;
+  const REPAINTED = { '#0E1116': '#0b6b3a', '#FFFFFF': '#ffe08a' };
+  const PAINTS = { 'paint-gehhhm': '#0b6b3a', 'paint-ffffff': '#ffe08a', 'ink-ffffff': '#ffe08a' };
+  const built = await page.evaluate(async ({ targets, style, drawing, repainted, paints }) => {
     const { variantById } = await __noacgImport('/src/templates/catalog.ts');
     const { createGraphic } = await __noacgImport('/src/model/library.ts');
     const shows = await __noacgImport('/src/model/shows.ts');
@@ -523,9 +552,14 @@ test('each target bakes the graphic\'s type and colour, painting what the design
       const made = createGraphic(restyled, { name: `${tpl.name} restyled` });
       shows.addGraphicToShow(rewritten.id, { ...restyled, name: tpl.name }, { graphicId: made.doc!.id });
     }
+    shows.addGraphicToShow(styled.id, drawing, { graphicId: createGraphic(drawing, { name: drawing.name }).doc!.id });
+    const swap = (text: string) => Object.entries(repainted).reduce((out, [was, now]) => out.replace(new RegExp(was, 'gi'), now), text);
+    const redrawn = { ...drawing, html: swap(drawing.html), css: swap(drawing.css) };
+    shows.addGraphicToShow(rewritten.id, redrawn, { graphicId: createGraphic(redrawn, { name: `${drawing.name} restyled` }).doc!.id });
     const pool = shows.loadShows().find((x) => x.id === styled.id)!;
     shows.setGraphicAdjust(styled.id, pool.graphics[0].id, style.lt01 as never);
     shows.setGraphicAdjust(styled.id, pool.graphics[1].id, style.sb14 as never);
+    shows.setGraphicAdjust(styled.id, pool.graphics[2].id, { v: 1, vars: paints } as never);
     const fresh = shows.loadShows().find((x) => x.id === styled.id)!;
     const reference = shows.loadShows().find((x) => x.id === rewritten.id)!;
     const out: Record<string, { baked: string; restyled: string; plain: string; looks: Record<string, unknown> }> = {};
@@ -539,7 +573,7 @@ test('each target bakes the graphic\'s type and colour, painting what the design
       };
     }
     return { out, graphics: fresh.graphics.map((g) => ({ id: g.id, name: g.name })) };
-  }, { targets: TARGETS, style: STYLE });
+  }, { targets: TARGETS, style: STYLE, drawing: DRAWING, repainted: REPAINTED, paints: PAINTS });
 
   const served: Served = { docs: new Map(), files: new Map() };
   for (const target of TARGETS) {
@@ -590,6 +624,12 @@ test('each target bakes the graphic\'s type and colour, painting what the design
       expect(r.painted, `${target} ${g.name} shows something`).toBeGreaterThan(1_000);
       expect(unstyled.apart, `${target} ${g.name}: the style shows`).toBeGreaterThan(RESIDUAL_BOUND);
       expect(r.apart, `${target} ${g.name}:\n${rows.join('\n')}`).toBeLessThanOrEqual(RESIDUAL_BOUND);
+      if (target !== 'ograf') continue;
+      // And in the frames it draws one at a time for a video (#5461).
+      const offline = (file: string) => offlineFrame(renderer, file.replace('__host.html', '__offline.html'));
+      const [own, wanted, without] = [await offline(baked), await offline(restyled), await offline(plain)];
+      expect(differingShifted(without, wanted), `${g.name}, frame by frame: the style shows`).toBeGreaterThan(RESIDUAL_BOUND);
+      expect(differingShifted(own, wanted), `${g.name}, frame by frame`).toBeLessThanOrEqual(RESIDUAL_BOUND);
     }
   }
   console.log(rows.join('\n'));
