@@ -61,6 +61,7 @@
 .live-dock-row select { flex: 1; min-width: 0; }
 .live-dock-row input[type='time'] { width: 8.5em; }
 .live-dock-label { font-weight: 700; }
+.live-dock-hint { color: var(--text-dim); }
 .live-dock-dim { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 .live-dock-held { font-variant-numeric: tabular-nums; color: var(--text-dim); }
 /* The blocks (AC-3): the document keeps rundown order and `order` places them, so a cut moves no

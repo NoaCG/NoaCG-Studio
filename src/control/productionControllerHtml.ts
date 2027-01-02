@@ -82,7 +82,9 @@ export interface ControllerPayload {
   /** Each with the PLAYOUT LAYER its production assigned (docs/PLAYOUT_DASHBOARD.md §5). */
   /** `replaces`: the graphics a Take of this one takes off its layer (./ografOutcome.ts
    *  `layerPeers`), absent for none. */
-  graphics: (EmittedGraphic & { file: string; layer: number; replaces?: string[] })[];
+  /** `source`: what an OBS or vMix source loads, relative to the relay's address. Absent for an OBS
+   *  scene's settled file, which is loaded from the disk. */
+  graphics: (EmittedGraphic & { file: string; layer: number; replaces?: string[]; source?: string })[];
   cues: EmittedCue[];
   /** The production's PINNED graphics (docs/work-specs/pinned-live-controls/spec.md), in pin
    *  order, by the names in graphics: their live blocks stay above the editor whatever cue is
@@ -404,6 +406,12 @@ ${payload.cards?.length ? CONTROLLER_CARDS_CSS + cardCss.replace(/\/\*[\s\S]*?\*
   .feed { flex:none; overflow-wrap:anywhere; font-size:12.5px; color:var(--dim); padding-bottom:12px; }
   .feed summary { cursor:pointer; padding:2px 0; }
   .feed div { padding:1px 0; }
+  .feed p { margin:4px 0; }
+  .feed .address { display:flex; align-items:center; gap:8px; padding:3px 0; }
+  .address span { flex:0 1 auto; color:var(--text); }
+  .address code { flex:0 1 auto; min-width:0; font-family:var(--mono); font-size:11.5px; user-select:all; -webkit-user-select:all; }
+  .address button { font:inherit; font-size:11.5px; padding:2px 9px; flex:none; color:var(--text); background:var(--panel-2);
+    border:1px solid var(--line); border-radius:6px; cursor:pointer; }
   .feed .t { font-family:var(--mono); font-size:11px; color:#5c6371; margin-right:8px; }
 
   /* The cue rail. */
@@ -526,6 +534,11 @@ ${payload.cards?.length ? CONTROLLER_CARDS_CSS + cardCss.replace(/\/\*[\s\S]*?\*
     <details class="feed">
       <summary>Activity <span id="feed-last"></span></summary>
       <div id="feed"></div>
+    </details>
+    <details class="feed" id="addresses" data-testid="addresses" hidden>
+      <summary>Addresses for OBS and vMix</summary>
+      <p>One browser source per graphic, ${payload.width} × ${payload.height}.</p>
+      <div id="address-list"></div>
     </details>
     </div>
   </section>
@@ -943,6 +956,38 @@ function buildStage(hostId, stream) {
 }
 buildStage('stage-pvw', 'preview');
 buildStage('stage-pgm', 'program');
+
+// ── WHERE OBS AND VMIX LOAD EACH GRAPHIC (#5467): the addresses GETTING-ON-AIR.md lists, on the port
+// this page itself came from. Opened from the disk there is no such address. ──
+(function () {
+  if (location.protocol.indexOf('http') !== 0) return;
+  var list = document.getElementById('address-list');
+  PAYLOAD.graphics.forEach(function (g) {
+    if (!g.source) return;
+    var row = document.createElement('div');
+    row.className = 'address';
+    var name = document.createElement('span');
+    name.textContent = g.name;
+    var code = document.createElement('code');
+    code.textContent = location.origin + '/' + g.source;
+    var copy = document.createElement('button');
+    copy.type = 'button';
+    copy.textContent = 'Copy';
+    copy.setAttribute('aria-label', 'Copy the address of ' + g.name);
+    copy.addEventListener('click', function () {
+      // Refused, or a browser without it: the address is marked, for the person's own copy.
+      var mark = function () { getSelection().selectAllChildren(code); };
+      if (!navigator.clipboard) return mark();
+      navigator.clipboard.writeText(code.textContent).then(function () {
+        copy.textContent = 'Copied';
+        setTimeout(function () { copy.textContent = 'Copy'; }, 2000);
+      }, mark);
+    });
+    row.append(name, code, copy);
+    list.appendChild(row);
+    document.getElementById('addresses').hidden = false;
+  });
+})();
 
 // ── TOO LONG TO FIT (owner ruling 2026-08-23, docs/SVG_IMPORT_PLAN.md §3) ────────────────────
 // A graphic whose fit ladder ran out of room — panel filled, wrapped into the height the design

@@ -62,6 +62,7 @@ export default function LiveDock({
   cards = NO_CARDS,
   cardLine = null,
   cardQuestion,
+  pinnable = false,
   update = null,
   noUpdate = '',
   onUpdate,
@@ -121,6 +122,8 @@ export default function LiveDock({
   cardLine?: string | null;
   /** The question of a card's press, over that place, so it moves nothing (SampleNameQuestion.tsx). */
   cardQuestion?: ReactNode;
+  /** Some graphic of the production has live controls: with none pinned, the cards' place says how. */
+  pinnable?: boolean;
   /** A saved text to send to the cue on air (AC-12), and the press that sends it. */
   update?: DockUpdateOffer | null;
   /** What Update's place says while there is none. */
@@ -277,7 +280,7 @@ export default function LiveDock({
           ))}
         </section>
       )}
-      <Cards key={show.id} cards={cards} here={here} />
+      <Cards key={show.id} cards={cards} here={here} pinnable={pinnable} />
       {onUpdate && <UpdatePlace offer={update} none={noUpdate} onUpdate={onUpdate} line={cardLine} question={cardQuestion} />}
       {overlay && <OverlayBlock cues={overlay} cueOnAir={cueOnAir} takeRefusal={takeRefusal} marks={marks} now={now} onPress={onPress} />}
       {layout && (
@@ -388,15 +391,18 @@ const noPin = { pinned: true, disabled: true, toggle: () => {} };
  * them, so nothing here changes height by itself (K5): a pin that arrives or goes while the operator is
  * at the dock shows once both the pointer and the focus have left.
  */
-function Cards({ cards, here }: { cards: readonly LiveBlockView[]; here: boolean }) {
+function Cards({ cards, here, pinnable }: { cards: readonly LiveBlockView[]; here: boolean; pinnable: boolean }) {
   const [folded, setFolded] = useState(readFolded);
   /** The cards as last drawn. */
   const drawn = useRef(cards);
   const shown = here ? drawn.current.map((was) => cards.find((b) => b.graphic === was.graphic) ?? was) : cards;
+  const hinted = useRef(pinnable);
+  const hint = here ? hinted.current : pinnable;
   useEffect(() => {
     drawn.current = shown;
+    hinted.current = hint;
   });
-  if (shown.length === 0) return null;
+  if (shown.length === 0) return hint ? <div className="live-dock-hint" data-testid="dock-cards-none">Pin a graphic’s buttons on the production page to have them here.</div> : null;
   return (
     <section className="live-dock-section" data-testid="dock-cards">
       <button

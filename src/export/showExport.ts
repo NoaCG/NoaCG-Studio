@@ -472,6 +472,17 @@ export async function buildShowZipFor(from: Show, targetId: string, opts?: ShowE
       panelGraphics.map(({ template }, i) => ({ name: template.name, pool: show.graphics[i]?.name ?? template.name, layer: showGraphicLayer(show.graphics[i]) })),
       obsScenesOf(show),
     );
+    const loads = panelGraphics.map(({ template }, i) =>
+      productionSource(
+        {
+          name: template.name,
+          file: `${slug(template.name)}/${slug(template.name)}.html`,
+          layer: showGraphicLayer(show.graphics[i]),
+        },
+        sceneGraphics.has(show.graphics[i].name),
+      ),
+    );
+    sources = loads;
     const first = panelGraphics[0]?.template;
     const graphics = panelGraphics.map(({ template, entries }, i) => ({
       // The production's ARRANGE for this graphic, baked at export (§6e: ARRANGE renders on
@@ -490,6 +501,7 @@ export async function buildShowZipFor(from: Show, targetId: string, opts?: ShowE
       }),
       file: `${slug(template.name)}/${slug(template.name)}.html`,
       layer: showGraphicLayer(show.graphics[i]),
+      ...(loads[i].fallback ? {} : { source: loads[i].source }),
       ...(replaces[i].length > 0 ? { replaces: replaces[i] } : {}),
     }));
     const airs = new Set(cues.map((c) => c.id));
@@ -524,17 +536,7 @@ export async function buildShowZipFor(from: Show, targetId: string, opts?: ShowE
         height: first?.resolution.height ?? 1080,
       }, liveCardCss),
     );
-    sources = panelGraphics.map(({ template }, i) =>
-      productionSource(
-        {
-          name: template.name,
-          file: `${slug(template.name)}/${slug(template.name)}.html`,
-          layer: showGraphicLayer(show.graphics[i]),
-        },
-        sceneGraphics.has(show.graphics[i].name),
-      ),
-    );
-    addLocalControlBundle(root, { v: 1, show: { name: show.name }, graphics: sources });
+    addLocalControlBundle(root, { v: 1, show: { name: show.name }, graphics: loads });
   }
   // Only the overlay flavour above actually bundled the relay + launchers, so only its guide
   // may describe them (the acceptance finding: a CasparCG package's guide named a

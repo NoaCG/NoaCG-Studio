@@ -8059,6 +8059,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
           if (mixGate.press(mixIo, { kind: 'update', id: offer.cueId, cueIds: [offer.cueId] }, undefined, press) !== 'held') press();
         }}
         cards={blockViews}
+        pinnable={liveGraphics.size > 0}
         cardLine={(blockViews.length > 0 || offered) && ((!publication.refusal && phoneAway) || airChecking) || (phonePressLine(phoneState.marks) ?? cardNote ?? airUnseen)}
         cardQuestion={airAsks}
         cueOnAir={cueOnAirNow}
