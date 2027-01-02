@@ -417,6 +417,8 @@ const CATALOG_TRIGGERS = [
   // a Graphic mounts is measured over the whole catalog before it lands
   // (docs/work-specs/ograf-shadow-root/spec.md, AC-3 and AC-11).
   /^src\/export\/targets\/ograf\.ts$/,
+  // The Basics, which long-value-containment.spec.ts fetches as the files users get.
+  /^(public\/)?packs\/basics\//,
 ];
 
 /**

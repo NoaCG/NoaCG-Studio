@@ -8,7 +8,7 @@ import { after, before, test } from 'node:test';
 import vm from 'node:vm';
 import { hear } from '../src/listen.mjs';
 import { fits, mayName, ografPlayer, ografControls, pageControls, pageServer, presses, reads, saidOf, says, spxControls, spxServer, valuesFor } from '../src/plays.mjs';
-import { mayAsk, only } from '../app/frames.mjs';
+import { firstPlay, mayAsk, only } from '../app/frames.mjs';
 import { STUCK, Templates } from '../app/outside.mjs';
 import { aboutTemplate, addressOf, besideItself, LISTENS, serveTemplate } from '../src/serve.mjs';
 
@@ -658,4 +658,15 @@ test('a page that goes away in the middle leaves no file open', { skip: process.
   }
   for (const end = Date.now() + 5000; held() && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(held(), 0);
+});
+
+test('a small picture plays its graphic with the typed words, also when the graphic does not take them', () => {
+  const run = (update, values) => {
+    const told = [];
+    vm.runInNewContext(firstPlay(values), { window: {}, setTimeout: (then) => then(), update: (text) => { told.push(text); update(); }, play: () => told.push('play') });
+    return told;
+  };
+  assert.deepEqual(run(() => {}, { name: 'Mira' }), ['{"name":"Mira"}', 'play']);
+  assert.deepEqual(run(() => { throw new Error('no'); }, { name: 'Mira' }), ['{"name":"Mira"}', 'play']);
+  assert.deepEqual(run(() => {}), ['play']);
 });
