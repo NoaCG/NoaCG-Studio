@@ -219,6 +219,8 @@ export class Workbench {
       shown: project?.[REMEMBERED.shown] ?? null,
       style: open && styleFrom(project.style),
       state,
+      // The person pressed Stop, and what is there is still looked at.
+      stops: state !== 'idle' && Boolean(talk?.stopped),
       // The message that the agent works on. Work begins a moment before its entry is there.
       asked: talk?.asked ?? null,
       doing: talk?.doing ?? null,

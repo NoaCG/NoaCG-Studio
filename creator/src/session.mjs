@@ -511,7 +511,7 @@ export class AgentSession {
     if (!rule.allow) request.told = [call.kind, call.name, ...Object.keys(call.rawInput ?? {})].filter(Boolean).join(' ');
     this.requests.push(request);
     if (request.by === 'person') {
-      request.answer = await this.#wait(this.answer(request, call), signal);
+      request.answer = await this.#wait(() => this.answer(request, call), signal);
     }
     this.onEvent({ type: 'request', request });
     // Only ever this one time: an "always" answer would outlive the question.
@@ -522,14 +522,16 @@ export class AgentSession {
   }
 
   /** Waits for the person: 'none' when the question ended without an answer. */
-  async #wait(answer, signal) {
+  async #wait(ask, signal) {
+    // One that comes after the stop is not for the person any more, however long the agent takes to end.
+    if (this.#stopped) return 'none';
     this.#set('waiting');
     let end;
     const ended = new Promise((resolve) => { end = () => resolve('none'); });
     this.#waiting.add(end);
     // The agent can take its question back.
     signal?.addEventListener('abort', end, { once: true });
-    const got = await Promise.race([answer, ended]);
+    const got = await Promise.race([ask(), ended]);
     this.#waiting.delete(end);
     if (this.state === 'waiting' && this.#waiting.size === 0) this.#set(this.#inTurn ? 'working' : 'ready');
     return got;
@@ -540,7 +542,7 @@ export class AgentSession {
     this.#letsGo(false);
     const form = this.ask && mode === 'form' ? readForm(message, requestedSchema) : null;
     if (!form) return { action: 'decline' };
-    const asked = this.#wait(this.ask(form), signal).then((answers) => {
+    const asked = this.#wait(() => this.ask(form), signal).then((answers) => {
       this.onEvent({ type: 'request', request: form });
       return answers;
     });

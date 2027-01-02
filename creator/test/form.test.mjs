@@ -62,6 +62,9 @@ test('faults are told in plain words, whichever way an agent names them', () => 
   assert.equal(kind({ message: 'HTTP 503' }), 'busy');
   assert.equal(kind({ message: 'The agent ended', detail: 'at run (index.js:512:7)' }), null);
   assert.equal(kind({ message: 'logo 500.png cannot be read' }), null);
+  // A program that does not know how it is started closes the connection too. The internet is not to blame.
+  const refused = plainly('OpenCode', { message: 'ACP connection closed', detail: 'Unrecognized flag: --hostname in command opencode acp' });
+  assert.deepEqual([refused.kind, /internet/.test(refused.text)], ['version', false]);
   assert.deepEqual(plainly('Codex', { message: 'Something else', detail: 'why' }), { kind: null, text: 'Something else', details: 'why' });
 });
 

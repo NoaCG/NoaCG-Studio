@@ -378,6 +378,9 @@ async function answer(sessionId, prompt) {
     const last = () => edit(sessionId, 'board/index.html', '<b>LATE</b>');
     talk('Made it.');
     return new Promise((resolve) => { stop = () => { setTimeout(last, 100); resolve('cancelled'); }; });
+  } else if (/^Ask after the stop/.test(text)) {
+    talk('Made it.');
+    return new Promise((resolve) => { stop = () => { void act(sessionId, { kind: 'execute', title: 'dir', rawInput: { command: 'dir' } }, true, () => []).then(resolve); }; });
   } else if (/^Write after the stop/.test(text)) {
     return new Promise((resolve) => {
       // Well inside the 400 ms in which Creator looks again, also when the computer has much to do.
