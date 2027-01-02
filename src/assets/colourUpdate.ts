@@ -38,12 +38,14 @@ export const COLOUR_UPDATE_JS = `var colourUpdate = (function () {
   wrap('noacgApplyPayload', function (own) {
     return function (payload) {
       for (var k in payload) if (told && has.call(payload, k)) delete told[k];
+      passedOver = null; // older than what the event writes
       return own.apply(this, arguments);
     };
   });
   wrap('noacgSnap', function (own) {
     return function (assignments) {
       if (told) told = {};
+      passedOver = null;
       try { return own.apply(this, arguments); } finally { played = !!assignments; }
     };
   });

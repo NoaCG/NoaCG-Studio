@@ -214,6 +214,12 @@ describe('an Update that only changes a color', () => {
     p.give({ f0: 'A much longer name' });
     assert.ok(p.skips({ f0: 'A much longer name' }));
   });
+  test('a Take does not bring back a value from before an event', () => {
+    const p = up();
+    assert.ok(p.skips({ f0: 'Ada' }));
+    p.run("noacgApplyPayload({ f0: 'Bo' }); play()");
+    assert.equal(p.w.calls.length, 1);
+  });
   test('after a snap nothing is known until it is given again', () => {
     const p = up();
     p.run("noacgSnap({ main: 'on' })");

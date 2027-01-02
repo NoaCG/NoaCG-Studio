@@ -514,6 +514,6 @@ export function namePaints<T extends { html: string; css: string; js: string }>(
 export const paintsHeld = (template: { html: string; css: string; js: string }): PaintsHeld | null => painted(template).held;
 
 /** Whether a graphic's colors have been named: its documents then take a color without an `update()`
- *  (control/colourUpdate.ts). */
+ *  (assets/colourUpdate.ts). */
 export const hasNamedPaints = (template: { css: string }): boolean => template.css.includes(PAINTS_NOTE);
 
