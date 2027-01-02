@@ -95,7 +95,7 @@ import { useDataProblems } from './SourcesLine';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { openParts, showOpen } from '../../model/showOpen.ts';
 import { isControlCue, isGraphicCue, readLocked, readWanted } from '../../model/controlCue.ts';
-import { sceneCueMap, sceneRoleOf } from '../../model/obsScenes';
+import { sceneCueMap, sceneGraphicNames, sceneRoleOf } from '../../model/obsScenes';
 import { companionWarning, type CompanionLooks } from '../../control/companionSend';
 import { obsSceneWarning, type ObsScenesLook } from '../../control/obsSceneSend';
 import { controlKindName, controlRowSummary } from '../../control/controlSend';
@@ -495,6 +495,8 @@ export default function CueRundown({
   /** The folders that are OBS scenes (model/obsScenes.ts), for a cue's role item. */
   const sceneCues = useMemo(() => sceneCueMap(show), [show]);
   const sceneIds = useMemo(() => new Set(sceneCues.keys()), [sceneCues]);
+  /** The graphics the scene links carry, while the production has scenes. */
+  const inScenes = useMemo(() => (sceneIds.size > 0 ? sceneGraphicNames(show) : null), [show, sceneIds]);
   /** Each cue's further scenes (obs-overlay-default AC-4, D4), by cue id: where else it shows, and
    *  the row mark's words. */
   const alsoScenes = useMemo(() => {
@@ -1561,6 +1563,12 @@ export default function CueRundown({
                     data-testid="cue-media-offline"
                   >
                     <span aria-hidden="true">⚠ </span>MEDIA OFFLINE
+                  </span>
+                )}
+                {/* ON AIR, yet on no scene's link (#5467): only the whole production's link shows it. */}
+                {inScenes && cueGraphic && (cueIsLive || isSelected) && !inScenes.has(cueGraphic) && (
+                  <span className="pd-cue-no-scene" title="The links of your OBS scenes do not show it. Move it into a scene’s folder, or use the link for the whole production, under Playout settings." data-testid="cue-no-scene">
+                    In no scene
                   </span>
                 )}
                 {summary && summary !== view.label && <span className="pd-cue-sum">{summary}</span>}

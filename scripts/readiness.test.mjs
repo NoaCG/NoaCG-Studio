@@ -342,6 +342,51 @@ test('without Presence, or with only outputs from before READY, Step 1’s line 
   assert.equal(old.outputs[0].state, 'Connected, but loaded before READY existed');
 });
 
+test('a scene link left over after OBS scenes were switched off is listed and hides nothing (#5465)', () => {
+  const link = (id, over = {}) => output({ id, engine: 'OBS · Chromium 150', scene: { id: 'desk', known: false }, ready: { n: 0, of: 0, v: V13, is: [{ k: 'scene', g: 'Scene link', d: 'desk' }] }, ...over });
+  const main = output({ engine: 'OBS · Chromium 150', ready: { n: 4, of: 4, v: V13, is: [] } });
+  const none = { v: V13, list: [] };
+  const view = (over) => read({ published: V13, scenes: none, peers: [main, link('a'), link('b')], ...over });
+
+  const off = view();
+  assert.equal(off.summary.label, '● Ready for playout · 1 of 1 output');
+  assert.equal(off.summary.broken, null);
+  assert.deepEqual(off.outputs.map((l) => `${l.tone}:${l.state}`), ['ok:Ready for playout', ...Array(2).fill('idle:Old scene link. Remove this source in OBS.')]);
+  // A real fault of the output in use stands out again.
+  const fault = view({ peers: [{ ...main, ready: { ...main.ready, is: [{ k: 'script', g: 'Quiz' }] } }, link('a')] });
+  assert.deepEqual(fault.summary.broken, { line: 'Not ready: Quiz (script error)', short: 'Not ready: Quiz' });
+  // Alone it is all there is, and nothing plays the production.
+  assert.deepEqual(view({ peers: [link('a')] }).summary.broken, { line: 'Old scene link. Remove this source in OBS.', short: 'Old scene link' });
+  // With scenes on, a link that names none is a mistake. Scenes of another version, or none known, are no evidence.
+  for (const scenes of [{ v: V13, list: [{ id: 'sofa', graphics: [] }] }, { v: V12, list: [] }, null]) {
+    assert.match(view({ scenes }).summary.broken.line, /Not ready: Scene link \(no such OBS scene\)/);
+  }
+  // Made in the production and not published yet, it is no old link: the publish gives it its scene.
+  for (const peers of [[link('a')], [main, link('a')]]) {
+    assert.deepEqual(view({ peers, scenes: { ...none, draft: new Set(['desk']) } }).outputs.at(-1).state, 'Publish to load');
+  }
+  // Published since, and the link still holds the version before it: behind, with nothing left to publish.
+  const late = link('a', { ready: { n: 0, of: 0, v: V12, is: [{ k: 'scene', g: 'Scene link', d: 'desk' }] } });
+  assert.match(view({ peers: [late], scenes: { v: V13, list: [{ id: 'desk', graphics: ['Strap'] }], draft: new Set(['desk']) } }).outputs[0].state, /^(Behind|Updating)/);
+  // The same page sent on to the whole production's link is the main output from then on, and missed when it goes.
+  const moved = rememberOutputs([{ id: 'out1', name: 'OBS', seen: 1, scene: 'desk' }], [main], 2, new Set(['out1']), none);
+  assert.deepEqual(rememberOutputs(moved, [], 3, new Set(['out1']), none).map((e) => e.id), ['out1']);
+
+  // Closing one is no loss, whichever came first: the switch, or the source removed in OBS.
+  const held = link('a', { scene: { id: 'desk', known: true }, ready: { n: 1, of: 1, v: V12, is: [] } });
+  const on = { v: V12, list: [{ id: 'desk', graphics: ['Strap'] }] };
+  const before = rememberOutputs([], [output(), held], 1, new Set(), on);
+  assert.deepEqual(before.map((e) => e.id), ['out1', 'a']);
+  const emptied = rememberOutputs(before, [main, link('a')], 2, new Set(['out1', 'a']), none);
+  assert.deepEqual(emptied.map((e) => e.id), ['out1']);
+  assert.deepEqual(rememberOutputs(emptied, [main], 3, new Set(['out1', 'a']), none).map((e) => e.id), ['out1']);
+  const removed = rememberOutputs(before, [output()], 2, new Set(['out1', 'a']), on);
+  assert.deepEqual(removed.map((e) => e.id), ['out1', 'a'], 'while its scene is published, a link that goes is missed');
+  assert.deepEqual(rememberOutputs(removed, [main], 3, new Set(['out1']), none).map((e) => e.id), ['out1']);
+  // The whole production's link that goes is always missed.
+  assert.deepEqual(rememberOutputs(emptied, [], 3, new Set(['out1']), none).map((e) => e.id), ['out1']);
+});
+
 test('expected outputs: kept, refreshed, replaced by a new page of the same name, forgotten', () => {
   let exp = rememberOutputs([], [output({ id: 'a', name: 'CasparCG 1-20' }), output({ id: 'b', engine: 'OBS · Chromium 127' })], 1);
   assert.deepEqual(exp.map((e) => `${e.id}:${e.name}:${e.seen}`), ['a:CasparCG 1-20:1', 'b:OBS · Chromium 127:1']);

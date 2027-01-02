@@ -601,6 +601,22 @@ test('Update stands in one place, names its cue, and nothing it says moves a row
   expect(await page.evaluate(() => (window as unknown as { __dock: { updated: () => string[] } }).__dock.updated())).toEqual(['c-s0-0']);
 });
 
+test('with live controls and none pinned, the dock says where they come from, and the line moves nothing under a pointer (#5467)', async ({ page }) => {
+  await mount(page);
+  const hint = page.getByTestId('dock-cards-none');
+  const pinnable = (on: boolean) => page.evaluate((v) => (window as unknown as { __dock: { pinnable: (on: boolean) => void } }).__dock.pinnable(v), on);
+  await expect(hint).toHaveCount(0);
+  await page.getByTestId('dock-update').hover();
+  await pinnable(true);
+  await expect(hint).toHaveCount(0);
+  await leave(page);
+  await expect(hint).toHaveText('Pin a graphic’s buttons on the production page to have them here.');
+  for (const width of [80, 300]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await hint.evaluate((el) => el.scrollWidth <= el.clientWidth), `the line at ${width} px`).toBe(true);
+  }
+});
+
 test('the line about the outputs says that presses are slow unless a scene has something worse to say, and moves no button as it comes and goes, at any width (AC-13)', async ({ page }) => {
   await mount(page);
   await cut(page, { s0: 'program', s1: 'preview' });

@@ -147,6 +147,9 @@ to, without anyone pressing Take or Out on a cut. The rest of this guide is that
    graphics for the first frames. Taking a scene through Studio Mode preview shows neither.
    Mark that folder **Shared collection** (in its ⋯ menu): the dock and the multiview then keep it
    in view whichever OBS scene is on air. Marking or unmarking sends nothing and changes no link.
+   For a direct Cut that is right from the first frame, add the source to the OBS scenes that must
+   not show it too, wholly outside the picture, as described under
+   [A scene that must not show the graphics](#the-overlay-the-default).
 
 A link opened before the production is published stays transparent and checks again by itself, so
 you can build the OBS scenes first and publish afterwards.
@@ -298,6 +301,7 @@ The ticks last while the production page and the links stay open.
 | Loaded twice | Two browser sources load this link | Keep one, and add it to the other OBS scene with Add Existing |
 | (state) · N instances reporting | A shared collection loaded by N browser sources. Add Existing gives one per OBS; separate sources stay in step only through what is on air | Nothing, if each is a separate OBS; otherwise keep one and use Add Existing |
 | Publish to load | The source loaded before this scene was published | Publish |
+| Old scene link | The link of a scene from before **One link per OBS scene** was switched off. It shows nothing | Remove the source in OBS |
 | Not ready: (graphic) | A graphic of this scene cannot play | Open the row's tooltip for the reason |
 | Commands slow | The source is not on the live channel | Check the playout PC's network, or refresh the source |
 | Not known | This page itself is not connected | Check this computer's network |

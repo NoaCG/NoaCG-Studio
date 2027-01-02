@@ -77,6 +77,8 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
   let noUpdate = noOfferWords([]);
   let cardLine: string | null = null;
   const updated: string[] = [];
+  /** Some graphic has live controls, and none is pinned. */
+  let pinnable = false;
   const choices = [
     { id: show.id, name: show.name, teamId: null, owner: 'Personal' },
     { id: 'p2', name: 'Morning Show', teamId: 't1', owner: 'Studio team' },
@@ -143,6 +145,7 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
           noUpdate={noUpdate}
           onUpdate={(offer) => updated.push(offer.cueId)}
           cardLine={cardLine}
+          pinnable={pinnable}
           deadlineValue={() => null}
           writeDeadline={() => {}}
           noLinks={noLinks}
@@ -211,6 +214,11 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
       update = next.offer;
       noUpdate = next.none ?? noOfferWords([]);
       cardLine = next.line;
+      render();
+    },
+    /** The production has live controls that nobody pinned. */
+    pinnable(on: boolean) {
+      pinnable = on;
       render();
     },
     updated: () => [...updated],
