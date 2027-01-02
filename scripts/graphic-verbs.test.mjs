@@ -9988,3 +9988,28 @@ test('a chosen row that waits, counted on, and a straight point for the row on a
     assert.deepEqual([data.name, data.home], ['Ilves', '8'], verb);
   }
 });
+
+test('a chosen row that waits is counted on from its own figure, whatever is pressed for the row on air, and whoever chose it', async () => {
+  for (const button of [{ event: 'goal', adjust: { home: 1 } }, { event: 'newGame', set: { home: '0' } }]) {
+    const r = waitRig();
+    r.page.stagedFields = () => ['home', 'name'];
+    r.saved.c1 = { ...r.saved.c1, home: '7', name: 'Ilves' };
+    await r.toPreview(1);
+    const pressing = r.verbs.event(r.view(), button);
+    await settle();
+    r.sends.at(-1).answer.resolve({ ...noneLeft });
+    await pressing;
+    hearRows(r, r.sends.at(-1).batches[0]);
+    await r.toPreview(1);
+    assert.equal(r.home(), '9', button.event);
+    const sent = await r.update();
+    assert.deepEqual([sent.data.name, sent.data.home], ['Ilves', '9']);
+  }
+  const there = waitRig();
+  there.page.stagedFields = () => ['home', 'name'];
+  there.saved.c1 = { ...there.saved.c1, home: '7', name: 'Ilves' };
+  there.verbs.heard([{ graphic: 'Score', msg: { t: 'update', data: { home: '4' }, oid: 'other' } }], () => false);
+  there.colleague('4');
+  await there.toPreview(1);
+  assert.equal(there.home(), '8');
+});

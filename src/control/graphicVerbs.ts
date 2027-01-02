@@ -1306,7 +1306,10 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         if (!reached(graphic, batch)) unsent();
         // Air has these figures from this send, whatever an older press with no answer came to.
         else if (cueId) {
+          const row = stagedOf(page(), graphic, cueId);
           for (const w of waiting.inCue(cueId)) {
+            // A press for the row on air is of no figure of the next one.
+            if (moved && row.includes(w.key)) continue;
             // The cue has the press's figure only once that is saved: until then a waiting one of another value is guarded.
             if (moved && w.key in moved && moved[w.key] !== w.figure) waiting.replaced(w);
             else if (moved && w.key in moved) replacedOnAir(w, notSentNote(nameOfField(page(), graphic, w.key), w.figure, w.figure));
@@ -2327,18 +2330,20 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const holds = page().savedValues(cueId)?.[fieldKey] ?? '';
     const airs = baseOf(graphic, fieldKey, undefined) ?? '0';
     let was = waiting.of(cueId, fieldKey);
-    const stale = was?.stale && was.figure === holds;
+    // A chosen row's own figure is no copy of what airs, whoever chose it.
+    const row = stagedOf(page(), graphic, cueId).includes(fieldKey);
+    const stale = !row && was?.stale && was.figure === holds;
     // It is on air by now, sent from another page: this press counts from there.
-    if (was && (was.stale || (was.unsure === undefined && was.figure === airs))) was = void waiting.over(cueId, [fieldKey]);
+    if (was && !row && (was.stale || (was.unsure === undefined && was.figure === airs))) was = void waiting.over(cueId, [fieldKey]);
     // A press to air with no answer: whether its figure counts is the operator's to say, and is said once.
-    const open = newestOf(openPresses(graphic, cueId, fieldKey).filter((press) => !press.landed()));
+    const open = row ? undefined : newestOf(openPresses(graphic, cueId, fieldKey).filter((press) => !press.landed()));
     if (open && open.stamp > Math.max(was?.after ?? 0, asked.get(waitingAt(cueId, fieldKey)) ?? 0)) {
       asked.set(waitingAt(cueId, fieldKey), open.stamp);
       return refused(`The last press on air is not confirmed. The figure is now ${was && was.figure === holds ? holds : airs}. Press again to count from it.`);
     }
     // The cue's own figure where it is the one that waits: counted here, or typed or counted on another page. Else
     // it is an older copy of a press or a correction that is not in the cue yet, and air is right.
-    const older = stale || !!open || corrections.held(graphic, cueId).keys.includes(fieldKey);
+    const older = !row && (stale || !!open || corrections.held(graphic, cueId).keys.includes(fieldKey));
     const from = was && was.figure === holds ? holds : older || holds === '' ? airs : holds;
     const figure = io.adjustedValue(from, delta, page().pressMin?.(graphic, fieldKey));
     const takeBack = waiting.put({ graphic, cueId, key: fieldKey, figure }, { from: airs, after: open?.stamp ?? 0, ...(older && holds !== airs ? { over: holds } : {}) });

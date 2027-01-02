@@ -75,7 +75,7 @@ export function createWaitingFigures(): WaitingFigures {
     over: (cueId, keys) => { for (const key of keys) set(waitingAt(cueId, key), undefined); },
     replaced: (w) => set(waitingAt(w.cueId, w.key), { ...w, from: new Set(), unsure: undefined, stale: 'replaced' }),
     unsure: (cueId, figures, stamp) => {
-      for (const w of inCue(cueId)) if (figures[w.key] === w.figure) set(waitingAt(cueId, w.key), { ...w, from: new Set([...w.from, w.figure]), unsure: stamp });
+      for (const w of inCue(cueId)) if (figures[w.key] === w.figure) set(waitingAt(cueId, w.key), { ...w, from: new Set([...w.from, w.figure]), unsure: stamp, stale: undefined });
     },
     heard: (stamp) => { for (const w of Object.values(part.get())) if (w.unsure === stamp) set(waitingAt(w.cueId, w.key), undefined); },
     read: (cueId, values, airs) =>
