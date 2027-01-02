@@ -528,6 +528,9 @@ test('each target bakes the graphic\'s type and colour, painting what the design
   } as const;
   // An imported drawing, saved by an earlier build: its card, and everything white in it, texts and shapes.
   const DRAWING = JSON.parse(readFileSync(new URL('../scripts/fixtures/pre-tl2/countdown.json', import.meta.url), 'utf8')) as SpxTemplate;
+  // And a shape behind a mask whose white is written as a word, so the redrawn one keeps it: what a mask shows never follows a color.
+  DRAWING.html = DRAWING.html.replace(/<\/svg>(?![\s\S]*<\/svg>)/, () => '<mask id="hole"><rect x="40" y="40" width="300" height="200" fill="white"/></mask><rect width="500" height="500" fill="#FFFFFF" mask="url(#hole)"/></svg>');
+  expect(DRAWING.html).toContain('id="hole"');
   const REPAINTED = { '#0E1116': '#0b6b3a', '#FFFFFF': '#ffe08a' };
   const PAINTS = { 'paint-gehhhm': '#0b6b3a', 'paint-ffffff': '#ffe08a', 'ink-ffffff': '#ffe08a' };
   const built = await page.evaluate(async ({ targets, style, drawing, repainted, paints }) => {
