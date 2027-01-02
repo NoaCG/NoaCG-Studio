@@ -140,7 +140,7 @@ Agreed with Mirko on 2 January 2027, with pictures: quick buttons take less room
 - **Where a group starts Small.** *Add all*, *Put on the dashboard* and the graphics' groups of *Fill from the rundown* make a Small group. An empty Normal group becomes Small when quick buttons are its first, by *Add all* or one by one, since a new group is Normal before anybody chose; Undo takes back both. A group that has buttons, or that
   somebody made Large, keeps its size, and so does every saved one. A cue that is put into a Small group is a Small cue, as before; its settings or the group's change that. Nothing new is saved, so an older page reads it.
   Accepted: when two people put the first buttons into one empty group at the same moment, one a score and one a cue, the group is Small.
-- **What a show on air sees.** Groups at Normal: nothing. Groups that somebody had set to Small: figures become 14 px wider, other buttons 34 px wider and both 2 px lower, and the group's line can say "Off air" for them; the same for a single Small button in another group. So a full row can break at another place the next time the page is loaded. Never while it is open.
+- **What a show on air sees.** Groups at Normal: nothing. Groups that somebody had set to Small: figures become 14 px wider, other buttons 34 px wider and both 2 px less high, and the group's line can say "Off air" for them; the same for a single Small button in another group. So a full row can break at another place the next time the page is loaded. Never while it is open.
 
 ## Failure cases
 
