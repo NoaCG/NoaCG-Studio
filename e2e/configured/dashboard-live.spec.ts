@@ -633,5 +633,31 @@ test('a page where a press goes to Preview, on two computers: each Take airs its
   await looks(page, 'Turnout', 'air');
   await page.getByTestId('verb-out-all').click();
   await looks(other, 'Turnout', 'off');
+
+  // A page that is too old to put a press on Preview is said beside the choice, until it is reloaded.
+  await page.getByTestId('dashboard-arrange').click();
+  await button(page, 'Seats').click();
+  await expect(page.getByTestId('dashboard-press-choice')).toBeVisible();
+  await expect(page.getByTestId('dashboard-older')).toHaveCount(0);
+  // The module on the dev server, a chunk of its name's making on the build.
+  const older = /\/OutputHealth\.tsx|\/assets\/[^?]+\.js/;
+  const says = /\bdash:\s*1\b/;
+  let served = 0;
+  await there.route(older, async (route) => {
+    const response = await route.fetch();
+    const body = await response.text();
+    served += says.test(body) ? 1 : 0;
+    await route.fulfill({ response, body: body.replace(says, 'dash:0') });
+  });
+  await other.reload();
+  await expect(page.getByTestId('dashboard-older')).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByTestId('arrange-older')).toContainText('Reload that page first');
+  expect(served).toBe(1);
+  await page.getByTestId('dashboard-press-choice').getByRole('button', { name: 'To Preview', exact: true }).click();
+  await expect(page.getByTestId('dashboard-press-choice').getByRole('button', { name: 'To Preview', exact: true }), 'said, not refused').toHaveAttribute('aria-pressed', 'true');
+  if (process.env.NOACG_SHOTS) await page.screenshot({ path: `${process.env.NOACG_SHOTS}/older.png` });
+  await there.unroute(older);
+  await other.reload();
+  await expect(page.getByTestId('dashboard-older')).toHaveCount(0, { timeout: 40_000 });
   await there.close();
 });

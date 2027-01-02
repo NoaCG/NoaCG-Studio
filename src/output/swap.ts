@@ -25,6 +25,10 @@ import { planPublish, swapsNow } from './swapPlan';
  *  air for longer than this takes its change at once. */
 const SETTLE_CAP_MS = 10_000;
 
+/** With something on air, the next new graphic waits this long at most for the one before it to load. */
+const ADD_WAIT_MS = 2_000;
+const ADD_POLL_MS = 50;
+
 export interface Swapper {
   /** Build what `payload` changes for this output, one frame at a time, swapping each change in as
    *  soon as the rule allows. `progress` counts the builds; resolves with how many there were. */
@@ -43,6 +47,9 @@ export interface Swapper {
   /** Add a graphic the stage does not host now, from `payload`, ahead of any build (G2 section 3:
    *  a held Take's demand). */
   addNow(spec: OutputGraphicSpec, payload: OutputPayload): void;
+  /** A Take waits for `graphic`, which the publish being taken still has to add: added now, from what this
+   *  output has read, with no connection needed. False: it is not one of those. */
+  addQueued(graphic: string): boolean;
   /** The digest of the design `graphic`'s frame was built from ('' when nobody knows it). */
   design(graphic: string): string;
   /** The changes that failed, one issue each. */
@@ -52,7 +59,7 @@ export interface Swapper {
 }
 
 export interface SwapperOptions {
-  stage: Pick<OutputStage, 'prepare' | 'add' | 'remove' | 'requestState' | 'motion' | 'replies' | 'graphics'>;
+  stage: Pick<OutputStage, 'prepare' | 'add' | 'remove' | 'requestState' | 'motion' | 'replies' | 'graphics' | 'released'>;
   /** Per graphic, the digest of the frame the boot built ('' when the boot payload had no stamp). */
   held: Record<string, string>;
   /** Whether `graphic` is on air on this output now. */
@@ -96,6 +103,8 @@ export function createSwapper(opts: SwapperOptions): Swapper {
   const settling = new Map<string, object>();
   /** The builds of the publish being taken that have not finished. */
   let toBuild: string[] = [];
+  /** The new graphics of it that have not been added, and where they come from. */
+  let toAdd: { payload: OutputPayload; keys: string[] } | null = null;
 
   /** Load `spec` in a hidden frame and check it: the frame with its check, or why it failed. */
   const build = async (spec: OutputGraphicSpec, payload: OutputPayload): Promise<GraphicCheck | ReadyIssue> => {
@@ -175,6 +184,15 @@ export function createSwapper(opts: SwapperOptions): Swapper {
     }
   };
 
+  const addNow = (spec: OutputGraphicSpec, payload: OutputPayload) => {
+    if (held[spec.key] !== undefined || stage.graphics.indexOf(spec.key) >= 0) return;
+    gone.delete(spec.key);
+    stage.add(spec, payload.ver ? payload.ver.h : undefined, { loadSound: opts.loadSound ? opts.loadSound(payload) : undefined });
+    held[spec.key] = payload.ver ? payload.ver.g[spec.key] || '' : '';
+    opts.onAdded(spec, payload);
+    opts.changed();
+  };
+
   return {
     async apply(payload, progress) {
       const next = payload.ver ? payload.ver.g : {};
@@ -194,13 +212,25 @@ export function createSwapper(opts: SwapperOptions): Swapper {
       for (const graphic of keys) gone.delete(graphic);
       for (const graphic of plan.remove) gone.add(graphic);
       const specOf = (graphic: string) => payload.graphics.find((g) => g.key === graphic)!;
-      for (const graphic of plan.add) {
-        if (opts.quiet) await opts.quiet(graphic);
-        // The publication it comes from: an imported package's base is asked with it, before this
-        // output has adopted that version.
-        stage.add(specOf(graphic), payload.ver?.h);
-        held[graphic] = next[graphic] ?? '';
-        opts.onAdded(specOf(graphic), payload);
+      let before: string | null = null;
+      try {
+        for (const [i, graphic] of plan.add.entries()) {
+          toAdd = { payload, keys: plan.add.slice(i) };
+          // Ten documents started in one go stop what moves on air for a moment, so each waits for the one before.
+          const until = now() + ADD_WAIT_MS;
+          while (before !== null && !stage.released(before) && now() < until && Object.keys(held).some(opts.onAir)) await wait(ADD_POLL_MS);
+          before = graphic;
+          if (opts.quiet) await opts.quiet(graphic);
+          // A Take asked for it meanwhile (`addQueued`, `addNow`).
+          if (held[graphic] !== undefined) continue;
+          // The publication it comes from: an imported package's base is asked with it, before this
+          // output has adopted that version.
+          stage.add(specOf(graphic), payload.ver?.h);
+          held[graphic] = next[graphic] ?? '';
+          opts.onAdded(specOf(graphic), payload);
+        }
+      } finally {
+        toAdd = null;
       }
       // One at a time: a playout box's main thread is the one that must not miss frames.
       for (let i = 0; i < plan.build.length; i += 1) {
@@ -237,13 +267,12 @@ export function createSwapper(opts: SwapperOptions): Swapper {
     building() {
       return toBuild.slice();
     },
-    addNow(spec, payload) {
-      if (held[spec.key] !== undefined || stage.graphics.indexOf(spec.key) >= 0) return;
-      gone.delete(spec.key);
-      stage.add(spec, payload.ver ? payload.ver.h : undefined, { loadSound: opts.loadSound ? opts.loadSound(payload) : undefined });
-      held[spec.key] = payload.ver ? payload.ver.g[spec.key] || '' : '';
-      opts.onAdded(spec, payload);
-      opts.changed();
+    addNow,
+    addQueued(graphic) {
+      const spec = toAdd && toAdd.keys.indexOf(graphic) >= 0 ? toAdd.payload.graphics.find((g) => g.key === graphic) : undefined;
+      if (!toAdd || !spec) return false;
+      addNow(spec, toAdd.payload);
+      return true;
     },
     holds(next, keys) {
       if (ready.size > 0 || gone.size > 0 || failures.size > 0) return false;

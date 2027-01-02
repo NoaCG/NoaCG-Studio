@@ -497,7 +497,7 @@ async function dragsButtons(page: Page) {
   await page.waitForTimeout(800);
   await page.getByTestId('dashboard-arrange').click();
   // The window was left with the mouse down, and its up was never heard: All out goes at the first press.
-  const allOut = page.getByRole('button', { name: 'All out' });
+  const allOut = page.getByTestId('verb-out-all');
   await go(await middle(keys.nth(0)));
   await page.mouse.down();
   await page.evaluate(() => {
@@ -1296,6 +1296,28 @@ test('an election night: a district chosen from a list changes nothing on air un
   await page.getByTestId('mix-yes').click();
   await air('Turnout', 'Turnout in District 2406');
   await expect(asks).toHaveCount(0);
+  // A press that goes to Preview sends nothing, so it asks nothing. The Take of what is there asks.
+  await title('Turnout in District 2407');
+  await page.getByTestId('view-dashboard').click();
+  await page.waitForTimeout(800);
+  await cue('Turnout').click();
+  await expect(cue('Turnout')).toHaveAttribute('data-look', 'off');
+  await page.getByTestId('dashboard-arrange').click();
+  await page.getByTestId('dashboard-press-choice').getByRole('button', { name: 'To Preview', exact: true }).click();
+  await page.getByTestId('dashboard-arrange').click();
+  await page.waitForTimeout(800);
+  sent = await log.count();
+  await cue('Turnout').click();
+  await expect(cue('Turnout').locator('.pvw')).toBeVisible();
+  await expect(asks).toHaveCount(0);
+  expect(await log.count()).toBe(sent);
+  await page.waitForTimeout(800);
+  await page.getByTestId('verb-take').click();
+  await expect(asks).toContainText('District has District 2403 on air, Turnout has District 2407. Take anyway?');
+  expect(await log.count()).toBe(sent);
+  await page.getByTestId('mix-yes').click();
+  await air('Turnout', 'Turnout in District 2407');
+  await expect(asks).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -1840,6 +1862,57 @@ test('a page where a press goes to Preview: it never sends, Take airs what is th
   await expect(note).toContainText('still down');
   await page.waitForTimeout(900);
   await expect(on('b3-name')).toHaveAttribute('data-look', 'off');
+  // The checkbox is for the rundown: a button with the focus does what its own mark says, with it on and off.
+  for (const mode of [true, false]) {
+    await spaceFirst.setChecked(mode);
+    await pause();
+    await on('b3-name').focus();
+    await page.keyboard.press('Space');
+    await pause();
+    await expect(on('b3-name')).toHaveClass(/previewed/);
+    await expect(on('b3-name')).toHaveAttribute('data-look', 'off');
+    await on('b3-turnout').focus();
+    await page.keyboard.press('Space');
+    await expect(on('b3-turnout')).toHaveAttribute('data-look', 'up');
+    await expect(on('b3-name')).toHaveClass(/previewed/);
+    await pause();
+    await page.getByTestId('verb-out-all').click();
+    await expect(on('b3-turnout')).toHaveAttribute('data-look', 'off');
+    expect(await spaceFirst.isChecked()).toBe(mode);
+  }
+  await pause();
+
+  // ── Chosen in Arrange, for the page and for a button; each is one step to undo ──
+  await page.getByTestId('dashboard-prev').click();
+  await page.getByTestId('dashboard-arrange').click();
+  const choice = page.getByTestId('dashboard-press-choice');
+  const choose = (name: string) => choice.getByRole('button', { name }).click();
+  const own = page.getByRole('group', { name: 'A press goes' });
+  await choose('To Preview');
+  await expect(marks).toHaveText(['→ PVW']);
+  await expect(page.getByTestId('dashboard-verb'), 'no Take is added').toHaveCount(1);
+  await button('Turnout').click();
+  await expect(own.getByRole('button', { pressed: true })).toHaveText('As the page: Preview');
+  await own.getByRole('button', { name: 'Straight to air' }).click();
+  await expect(marks).toHaveText(['→ AIR']);
+  await page.getByTestId('dashboard-undo').click();
+  await expect(marks).toHaveText(['→ PVW']);
+  await page.getByTestId('dashboard-redo').click();
+  await choose('Straight to air');
+  await own.getByRole('button', { name: 'To Preview' }).click();
+  await shot(page, 'preview-4-arrange');
+  await expect(marks).toHaveText(['→ PVW']);
+  await verb('out').click();
+  await expect(own, 'a verb has no choice').toHaveCount(0);
+  await page.getByTestId('arrange-back').click();
+  for (const text of ['Take', 'Update']) await page.getByTestId('arrange-add-verb').filter({ hasText: new RegExp(`^${text}`) }).click();
+  await page.getByTestId('dashboard-arrange').click();
+  await expect(verb('update')).toBeVisible();
+  await button('Turnout').click();
+  await pause();
+  await expect(button('Turnout')).toHaveAttribute('data-look', 'off');
+  await take.click();
+  await expect(button('Turnout')).toHaveAttribute('data-look', 'up');
   expect(errors).toEqual([]);
 });
 
@@ -1999,6 +2072,55 @@ test('what a Preview first page does when something changes just before Take: th
   await expect(seats).toHaveAttribute('data-look', 'off');
   await elsewhere('press');
   await expect(mark).toHaveText('→ PVW');
+  // What was on PREVIEW before is still there: the Take for Seats airs nothing of it, and SPACE after that does.
+  await pause();
+  await take.click();
+  await expect(note).toContainText('did not go to Preview, so this one did nothing');
+  await page.waitForTimeout(900);
+  await expect(pair).toHaveAttribute('data-look', 'off');
+  expect(await logRows.count()).toBe(rows);
+  await take.click();
+  await expect(pair).toHaveAttribute('data-look', 'up');
+  // An Out with a second finger, while the first is still on another button.
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerdown']));
+  await out.click();
+  await expect(pair).toHaveAttribute('data-look', 'off');
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerup']));
+  await pause();
+  rows = await logRows.count();
+  // The same for the TAKE beside the monitors and SPACE.
+  await pair.click();
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerdown']));
+  await elsewhere('press');
+  await expect(mark).toHaveText('→ AIR');
+  await elsewhere('press');
+  await expect(mark).toHaveText('→ PVW');
+  await pause();
+  for (const press of [() => page.getByTestId('verb-take').click(), () => page.keyboard.press('Space')]) {
+    await press();
+    await expect(note).toContainText('did not go to Preview, so this one did nothing');
+  }
+  await pause();
+  expect(await logRows.count()).toBe(rows);
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerup']));
+  // And where SPACE previews first, with the cursor of the rundown on another cue than PREVIEW has.
+  await page.getByTestId('space-mode').check();
+  await pair.click();
+  await page.getByTestId('view-rundown').click();
+  await page.getByTestId('cue-list').locator('.pd-cue').filter({ hasText: 'Turnout' }).first().getByTestId('select-cue').click();
+  await page.getByTestId('view-dashboard').click();
+  await expect(take).toContainText('Pair');
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerdown']));
+  await elsewhere('press');
+  await expect(mark).toHaveText('→ AIR');
+  await elsewhere('press');
+  await expect(mark).toHaveText('→ PVW');
+  await pause();
+  await page.getByTestId('verb-take').click();
+  await expect(note).toContainText('did not go to Preview, so this one did nothing');
+  await expect(take).toContainText('Pair');
+  await evaluateInPage(page, () => (window as unknown as { __tap: (id: string, types: string[]) => void }).__tap('first-Seats', ['pointerup']));
+  await page.getByTestId('space-mode').uncheck();
 
   // ── The open page is deleted, and the one that takes its place goes straight to air ──
   await tapWhenGone('[data-testid="dashboard-page"]', 'first', 'straight-Seats');

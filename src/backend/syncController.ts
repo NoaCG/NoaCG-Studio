@@ -10,8 +10,9 @@ import { createReadLog } from './readLog';
 import { CLOUD_NO_ANSWER, cloudFailureWords } from './supabase';
 import { consumeDeliberateSignOut, getSignedInUserId, subscribeAuth } from './auth';
 import { bindLibraryToAccount, followLibraryChangesInOtherTabs } from './accountLibrary';
-import { canAuthorAccount, changeSyncedElsewhere, changeTeamOnly, changeWrote, closingTaken, commitDurableWrites, libraryInUse, markOwnWritesSynced, ownWrites, setAccountAuthoringEnabled, type TabWrites } from '../model/durableStore';
+import { canAuthorAccount, changeByPress, changeSyncedElsewhere, changeTeamOnly, changeWrote, closingTaken, commitDurableWrites, libraryInUse, markOwnWritesSynced, ownWrites, setAccountAuthoringEnabled, type TabWrites } from '../model/durableStore';
 import { onReserveCopy } from '../model/accountScope';
+import { syncFullWords } from '../model/listLimit';
 import { LIBRARY_NOT_OPEN } from '../model/reserveWords';
 import { LocalStorageProvider } from './storage';
 import { SupabaseProvider } from './supabaseProvider';
@@ -360,11 +361,13 @@ export async function syncNow(): Promise<SyncPassReceipt> {
     if (result.failures.length > 0) {
       // The pass completed and the bookmark advanced, but some records could not be applied —
       // surface them (SyncStatus shows the detail in its panel). They retry next pass.
-      // What the reserve copy has no room for has one cause and one remedy, so it is said once.
-      const listed = result.failures.filter((f) => f.message !== LIBRARY_NOT_OPEN);
+      // What the reserve copy has no room for has one cause and one remedy, so it is said once. So is a
+      // list that is full (model/listLimit.ts).
+      const once = (f: SyncResult['failures'][number]) => (f.message === LIBRARY_NOT_OPEN ? f.message : syncFullWords(f.op, f.message));
+      const listed = result.failures.filter((f) => !once(f));
       const shown = listed.slice(0, 3).map((f) => `${f.kind} "${f.name}": ${f.message}`);
       const extra = listed.length > shown.length ? '; …' : '';
-      const said = listed.length < result.failures.length ? [LIBRARY_NOT_OPEN] : [];
+      const said = [...new Set(result.failures.flatMap((f) => once(f) ?? []))];
       if (listed.length > 0) said.push(`${listed.length} record${listed.length === 1 ? '' : 's'} failed to sync — ${shown.join('; ')}${extra}`);
       setState({
         phase: 'error',
@@ -402,6 +405,7 @@ export async function syncNow(): Promise<SyncPassReceipt> {
     }
   } finally {
     running = false;
+    lastPassEnded = Date.now();
     answer(answered, receipt);
     if (queued) {
       queued = false;
@@ -454,16 +458,50 @@ function scheduleSync(event?: Event): void {
   }
   if (libraryInUse()) setState({ phase: 'pending', firstPass: !checkedThisPage, detail: 'Not saved to cloud. Changes on this device are awaiting confirmation.' });
   if (elsewhere) settleIfConfirmed();
-  else passSoon();
+  else passSoon(!!event && changeByPress(event));
 }
 
-/** One pass, run once the debounce has passed. */
-function passSoon(): void {
+/** THE LONGEST WAIT (#5470). Each change starts the debounce again, so while somebody counts without a
+ *  pause nothing of theirs reached the other computers. A press (`changeByPress`) therefore lets the pass
+ *  start LONGEST_WAIT_MS after the first change that waits for it. Every other edit keeps the whole
+ *  debounce, so no pass starts in the middle of typing. */
+const LONGEST_WAIT_MS = 10_000;
+/** The pass stays out of the way of the send of the first press made as it falls due. */
+const AFTER_PRESS_MS = 1000;
+let waitingSince = 0;
+let lastEdit = 0;
+let lastPassEnded = 0;
+/** When a press lets the pass start, once that is settled: later presses don't move it, any other edit drops it. */
+let settled: number | undefined;
+let pauseOnly = false;
+/** Automatic updates publish what a pass saved once editing pauses (useAutoPublish.ts, #2361), so where
+ *  they may run every pass waits for that pause. */
+export function savesWaitForPause(on: boolean): void {
+  pauseOnly = on;
+}
+
+/** One pass, run once the debounce has passed, or sooner for a press. */
+function passSoon(press = false): void {
+  const now = Date.now();
   if (debounce) clearTimeout(debounce);
+  else {
+    waitingSince = now;
+    settled = undefined;
+  }
+  let due = Infinity;
+  if (!press) {
+    lastEdit = now;
+    settled = undefined;
+  // A running pass is not followed at once by another (#2494), and a silent cloud has its own retries.
+  } else if (!pauseOnly && !running && unansweredPasses === 0) {
+    const over = Math.max(Math.max(waitingSince, lastPassEnded) + LONGEST_WAIT_MS, lastEdit + DEBOUNCE_MS);
+    if (now + AFTER_PRESS_MS >= over) settled ??= now + AFTER_PRESS_MS;
+    due = settled ?? over;
+  }
   debounce = setTimeout(() => {
     debounce = null;
     void syncNow();
-  }, DEBOUNCE_MS);
+  }, Math.max(0, Math.min(DEBOUNCE_MS, due - now)));
 }
 
 /** A tab that goes away with a pass still owed (debounced, running or queued) asks the other tabs

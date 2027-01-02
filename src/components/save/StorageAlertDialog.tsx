@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useStorageAlert } from '../../store/storageAlert';
 import { formatBytes, measureStorage } from '../../model/storageHealth';
 import { storageEstimate } from '../../model/durableStore';
+import { fullList } from '../../model/listLimit';
 import { onReserveCopy } from '../../model/accountScope';
 import { useRouter } from '../../app/router';
 import StorageAlertNotice from './StorageAlertNotice';
@@ -41,7 +42,9 @@ export default function StorageAlertDialog() {
   useModalGate(asked);
   // Measured when the dialog opens, not on every render: the numbers describe the moment the
   // write failed, and re-measuring under the user would make the list move as they read it.
-  const report = useMemo(() => (asked && !alert.refused && !onReserveCopy() ? measureStorage() : null), [asked, alert]);
+  // A list that is full for its size is told what to do by its own words; the browser itself has room.
+  const full = alert ? fullList(alert.error) : undefined;
+  const report = useMemo(() => (asked && !alert.refused && full === undefined && !onReserveCopy() ? measureStorage() : null), [asked, alert, full]);
   const pressedOnBackdrop = useRef(false);
 
   // How much room the BROWSER says there is. There is no synchronous quota API, so this
@@ -80,7 +83,7 @@ export default function StorageAlertDialog() {
   const goHome = (e: MouseEvent) => {
     if (e.detail > 1) return;
     dismiss();
-    useRouter.getState().navigate({ view: 'home', section: 'graphics' });
+    useRouter.getState().navigate({ view: 'home', section: full?.section ?? 'graphics' });
   };
 
   return (
@@ -142,9 +145,9 @@ export default function StorageAlertDialog() {
 
           <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
             <button onClick={close} data-testid="storage-alert-close">Close</button>
-            {!onReserveCopy() && (
+            {!onReserveCopy() && full !== null && (
               <button className="primary" onClick={goHome} data-testid="storage-alert-home">
-                Open my graphics
+                Open my {full?.many ?? 'graphics'}
               </button>
             )}
           </div>

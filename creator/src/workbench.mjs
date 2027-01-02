@@ -19,7 +19,7 @@ import { FOLDER, isOwn } from './material.mjs';
 import { Own } from './own.mjs';
 import { FIELDS, mayName } from './plays.mjs';
 import { Projects } from './projects.mjs';
-import { besides, count as made, cuesOf, doubles, duplicated, follow, labelsOf, makeTheRest, missing, plannedNames, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip, valuesOfCue } from './show.mjs';
+import { arranged, besides, count as made, cuesOf, doubles, duplicated, follow, labelsOf, makeTheRest, missing, plannedNames, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip, valuesOfCue, writeRundown } from './show.mjs';
 import { styleFrom } from './style.mjs';
 import { rundownsOf } from './where.mjs';
 import { inWords } from './trouble.mjs';
@@ -1840,6 +1840,21 @@ export class Workbench {
       return [made];
     });
     return kept ? made : null;
+  }
+
+  /** Gives a graphic another place in the row, with all its versions.
+   *  @param {string | null} before the title of the place that it then stands before, or null for the last
+   *  @returns {Promise<boolean>} whether anything changed */
+  async arrange(graphic, before) {
+    const { kept } = await this.step('Order of the graphics', async ({ project, stage }) => {
+      const rundown = await readRundown(project.folder);
+      const set = this.#versions().get(graphic)?.all ?? [graphic];
+      const titles = set.flatMap((name) => stage.graphics.filter((one) => one.name === name).map(({ title }) => title));
+      const now = arranged(rundown, strip(rundown, stage.graphics).map(({ title }) => title), titles, before);
+      if (now !== rundown) await writeRundown(project.folder, now);
+      return [];
+    });
+    return kept;
   }
 
   /** The name of a graphic from elsewhere is only Creator's. Its files stay as they are. */

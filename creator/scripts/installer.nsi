@@ -300,6 +300,10 @@ Section Uninstall
   noSpeech:
   ; Without the program nobody needs its sign-in to NoaCG Studio.
   RMDir /r "$APPDATA\NoaCG Creator\sign-in"
+  ; Nor the API key for Claude, and Claude's own program, which is large and comes again by a press.
+  Delete "$APPDATA\NoaCG Creator\claude-key*"
+  RMDir /r "$APPDATA\NoaCG Creator\claude\tmp"
+  RMDir /r "$APPDATA\NoaCG Creator\parts"
   RMDir /r "$APPDATA\NoaCG Creator\update"
   RMDir /r "$INSTDIR.new"
   RMDir /r "$INSTDIR.old"

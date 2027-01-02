@@ -1431,6 +1431,34 @@ test('a graphic is renamed, colored and removed by hand, and undo brings all of 
   assert.equal(read('strap', 'index.html'), page);
 });
 
+test('a graphic gets another place in the row as one step of Undo', async () => {
+  const id = await open();
+  const before = whole();
+  const order = async () => (await bench.view()).graphics.map(({ name }) => name);
+  const titles = bench.graphics.map(({ title }) => title);
+  assert.equal(await bench.arrange('reporter', titles[1]), false);
+  assert.deepEqual(whole(), before);
+  assert.deepEqual(await order(), ['reporter', 'strap']);
+  assert.equal(await bench.arrange('strap', titles[0]), true);
+  assert.deepEqual([await order(), (await bench.view()).undo, JSON.parse(read('rundown.json')).cues.map(({ graphic }) => graphic)], [['strap', 'reporter'], 'Order of the graphics', [titles[1]]]);
+  await bench.undo();
+  assert.deepEqual([whole(), await order()], [before, ['reporter', 'strap']]);
+  assert.equal(await bench.arrange('gone', null), false);
+  // The versions of one design go together, in their own order.
+  for (const n of [1, 2]) { fs.cpSync(path.join(project, 'strap'), path.join(project, `strap-version-${n}`), { recursive: true }); fs.writeFileSync(path.join(project, `strap-version-${n}`, 'index.html'), PAGE.replace('<head>', `<head><title>Strap ${n}</title>`)); }
+  await bench.close();
+  await bench.open(id);
+  assert.deepEqual(await order(), ['reporter', 'strap', 'strap-version-1', 'strap-version-2']);
+  assert.equal(await bench.arrange('strap', titles[0]), true);
+  assert.deepEqual(await order(), ['strap', 'strap-version-1', 'strap-version-2', 'reporter']);
+  await bench.undo();
+  // One that nobody can read stays as it is, and that is said.
+  fs.writeFileSync(path.join(project, 'rundown.json'), 'no');
+  assert.equal(await bench.arrange('reporter', null), false);
+  assert.match((await bench.view()).notice, /cannot be read/);
+  assert.equal(read('rundown.json'), 'no');
+});
+
 test('a graphic is duplicated with its words, its color and a cue of its own, and Undo takes the copy away', async () => {
   const id = await open();
   fs.writeFileSync(path.join(project, 'strap', 'index.html'), PAGE.replace('<head>', '<head><title>Strap</title>'));

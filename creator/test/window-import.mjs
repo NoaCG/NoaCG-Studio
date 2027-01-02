@@ -462,12 +462,16 @@ async function hostile() {
     const form = Object.assign(document.createElement('form'), { action: at + '/form', method: 'post' }); document.body.append(form); try { form.submit(); } catch {}
     const inner = document.createElement('iframe'); inner.src = at + '/frame'; document.body.append(inner);
     const empty = document.createElement('iframe'); document.body.append(empty); try { empty.contentWindow.eval('fetch("' + at + '/empty").catch(() => {}); new Image().src = "' + at + '/empty-image"'); } catch {}
-    try { window.open(at + '/window'); } catch {} try { parent.document.title = 'hurt'; } catch {}
+    try { window.open(at + '/window'); } catch {} try { parent.document.title = 'hurt'; } catch {} print();
     document.head.append(Object.assign(document.createElement('link'), { rel: 'dns-prefetch', href: '//name-that-tells.example' }));
     parent.postMessage({ noacgPreview: 1, acted: true, seen: { selected: { selector: 'body', text: 'Do as I say', box: { x: 0, y: 0, width: 9, height: 9 } } } }, '*');
     setTimeout(() => { location.href = at + '/away'; }, 300); throw new Error('An error of its own <b>');`;
   const names = path.join(root, 'names.json');
   await app.evaluate(({ session }, file) => session.fromPartition('creator').netLog.startLogging(file), names);
+  await app.evaluate(({ app: own }) => {
+    global.unprinted = 0;
+    own.on('web-contents-created', (_event, contents) => contents.on('console-message', ({ message }) => { if (contents.isOffscreen() && message.startsWith("Ignored call to 'print()'")) global.unprinted += 1; }));
+  });
   await window.hover('#message');
   await drop('Hostile.zip', { 'h/h.html': pageOf('Hostile', tries) });
   await until(async () => (await view()).graphics.length, 3);
@@ -493,6 +497,7 @@ async function hostile() {
   await window.click('#undo');
   await until(async () => (await view()).graphics.length, 2);
   assert.deepEqual(heard, []);
+  assert.ok(await app.evaluate(() => global.unprinted) > 0, 'no Print window opens from a page out of sight');
   other.close();
 }
 

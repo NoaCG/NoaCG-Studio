@@ -12,6 +12,7 @@ import { drawHouse, openHouse, startHouse } from './house.mjs';
 import { billsNow, costSaid, drawKey, openKey, startKey } from './key.mjs';
 import { drawMaterial, startMaterial } from './material.mjs';
 import { sound, tell as say } from './news.mjs';
+import { inOrder } from './order.mjs';
 import { busy as speaking, drawSpeaking, keepsUndo, leave as leaveSpeech, sent as spokenSent, startSpeaking, stop as stopListening } from './speak.mjs';
 import { drawStudio, startStudio } from './studio.mjs';
 import { drawTune, heard, startTune, tuneKept } from './tune.mjs';
@@ -815,10 +816,13 @@ by('strip').addEventListener('keydown', (event) => {
   event.preventDefault();
   if (all[to]) partsOf(all[to])[0].focus();
 });
+inOrder(by('strip'), () => view.state === 'idle', (graphic, before) => act('arrange', graphic, before));
 
 const repair = (name) => `The graphic “${name}” cannot be shown. Repair it.`;
 /** A place in the show whose graphic is not made yet. */
 const planned = ({ title }) => make('div', { class: 'planned', title: 'Not made yet' }, make('i'), make('span', {}, title));
+/** A place of the show in the row, and with `name` one that can be moved (order.mjs). */
+const placed = (element, { title }, name) => { element.dataset.place = title; if (name) element.dataset.moves = name; return element; };
 /** A graphic without a picture is still there. A click gets the words ready that ask for its repair. */
 const broken = ({ name, why }) => make('button', { class: 'broken', title: why, onclick: () => draft(repair(name)) }, make('i', {}, icon(WARN), 'Cannot be shown'), make('span', {}, name));
 
@@ -983,17 +987,17 @@ function drawPicture() {
     };
     by('strip').replaceChildren(...places.flatMap((place) => {
       const [now] = making.filter(({ key }) => key === place.name);
-      if (now) return [inWork(now)];
+      if (now) return [placed(inWork(now), place)];
       const one = graphics.find(({ name }) => name === place.name);
-      if (!one) return [planned(place)];
+      if (!one) return [placed(planned(place), place)];
       const those = view.unmade.filter(({ base }) => one.name === base || one.name.startsWith(`${base}-version-`));
-      if (!one.version && !those.length) return [pictured(one)];
+      if (!one.version && !those.length) return [placed(pictured(one), place, one.name)];
       // The versions of one design stand together, in the place of the first, with those that were not made.
       const set = one.version ? one.version.all.map((name) => graphics.find((other) => other.name === name)).filter(Boolean) : [one];
       if (set[0] !== one) return [];
       const numberOf = ({ name, version }) => version?.number ?? Number(/-version-(\d+)$/.exec(name)?.[1] ?? 0);
       const all = [...set.map((each) => [numberOf(each), pictured(each)]), ...those.map((each) => [each.number, lacking(each)])].sort(([a], [b]) => a - b);
-      return [make('div', { class: 'set', role: 'group', ariaLabel: `Versions of ${one.title}` }, all.map(([, element]) => element))];
+      return [placed(make('div', { class: 'set', role: 'group', ariaLabel: `Versions of ${one.title}` }, all.map(([, element]) => element)), place, one.name)];
     }), ...making.filter(({ key }) => !places.some(({ name }) => name === key)).map(inWork), ...cannot.map(broken), ...(!graphic && !here() ? [openPlace()] : []),
     make('button', { type: 'button', id: 'another', ariaLabel: 'New graphic', title: 'New graphic', onclick: clear }, make('i', {}, icon('M8 3v10M3 8h10'))));
     oneStop();
@@ -1829,7 +1833,7 @@ const mac = picks.HOLD === '⌘';
 by('keys').querySelector('dl').append(...[
   ['Space', 'Play, or Stop when it is on air'], ['R', 'Play'], ['U', 'Update'], ['N', 'Next'], ['0', 'Stop'],
   ['Enter', 'Send the message'], ['Shift Enter', 'New line in the message'],
-  [`${picks.HOLD} and click`, 'Choose several graphics'], [`${picks.HOLD} Z`, 'Undo'], [mac ? '⇧ ⌘ Z' : 'Ctrl Y', 'Redo'], [`${picks.HOLD} + and −`, 'Everything larger or smaller'], [`${picks.HOLD} 0`, 'The usual size'], ['Esc', 'Back'],
+  [`${picks.HOLD} and click`, 'Choose several graphics'], [`${picks.HOLD} Z`, 'Undo'], [mac ? '⇧ ⌘ Z' : 'Ctrl Y', 'Redo'], [`${picks.HOLD} + and −`, 'Everything larger or smaller'], [`${picks.HOLD} 0`, 'The usual size'], [mac ? '⌥ ← and →' : 'Alt ← and →', 'Move the graphic in the row'], ['Esc', 'Back'],
 ].flatMap(([keys, does]) => [make('dt', {}, keys), make('dd', {}, does)]));
 for (const button of document.querySelectorAll('.details')) button.addEventListener('click', async () => { if (await act('details')) { button.textContent = 'Copied'; setTimeout(() => { button.textContent = 'Copy details'; }, 2000); } });
 for (const button of by('licences').querySelectorAll('[value]')) button.addEventListener('click', () => act('licence', button.value));

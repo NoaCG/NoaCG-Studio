@@ -424,22 +424,15 @@ test('in a production of one account, a change elsewhere to another field of the
   await expect.poll(values).toMatchObject({ f0: 'Typed one', f1: '41' });
   await expect(page.getByTestId('cue-unsent')).toBeEmpty();
 
-  // Another window counts all the while a longer name is typed, so the saves of the two cross. It counts on what the
-  // library holds, as the sync of another computer does.
+  // Another window counts all the while a longer name is typed, so the saves of the two cross. Each count is made on
+  // what that window holds, which can still be the old name (#5479).
   const other = await context.newPage();
   await other.goto(`/app#/production/${ids.show}`);
   await expect(other.getByTestId('production-page')).toBeVisible();
   const countTo = (to: string) => other.evaluate(async ({ ids, to }) => {
-    const m = await __noacgImport('/src/model/shows.ts'), { cueFieldsKey } = await __noacgImport('/src/model/rundownHistory.ts');
-    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
-    const cue = () => m.loadShows().find(s => s.id === ids.show)!.cues!.find(c => c.id === ids.cues[0])!;
-    for (;;) {
-      const was = cue();
-      const refused = m.updateShowCueChecked(ids.show, was.id, { values: { f1: to } }, cueFieldsKey(was)).error ?? await commitDurableWrites();
-      if (!refused && cue().values.f1 === to) return;
-      await new Promise(resolve => setTimeout(resolve, 20));
-    }
-  }, { ids, to });
+    const { error } = (await __noacgImport('/src/model/shows.ts')).updateShowCuesChecked(ids.show, new Map([[ids.cues[0], { f1: to }]]), 'figure');
+    return error ?? (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+  }, { ids, to }).then(refused => expect(refused).toBeNull());
   let count = 41, typing = true;
   const counting = (async () => { while (typing) { await countTo(String(++count)); await other.waitForTimeout(120); } })();
   await first.fill('');
@@ -1514,7 +1507,7 @@ test('a Basics tile, a library graphic and its saved entries are steps of Undo; 
   const states = [await snapshot(page, ids.show)];
   const added = async (act: () => Promise<void>) => { await act(); await expect.poll(() => snapshot(page, ids.show)).not.toBe(states.at(-1)); states.push(await snapshot(page, ids.show)); };
   const fromLibrary = async (label: string) => { await page.getByTestId('add-graphic-pick').selectOption({ label }); await page.getByTestId('add-graphic').click(); };
-  await added(async () => { await page.getByTestId('rundown-add').click(); await page.getByTestId('basics-name').click(); });
+  await added(async () => { await addFrom(page, 'menu-basics'); for (const id of ['title', 'name', 'score']) await page.getByTestId(`basics-${id}`).click(); await page.getByTestId('basics-add').click(); });
   await added(() => fromLibrary('Strap'));
   await expect(page.getByTestId('add-graphic-pick')).toHaveValue('');
   await added(() => addFrom(page, 'menu-add-osc'));

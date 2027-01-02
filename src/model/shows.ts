@@ -40,7 +40,7 @@ import type { JsonValue } from './productionData';
 import { findHeld, heldReader, readHeld, readRecords, replaceHeld, sameStored, storedAsRead, storedCopy, writeHeld, type DurableValue } from './heldRecords.ts';
 import { canAuthorAccount, conditionalDurableWrite, durable, rebasedDurableSet, hasPendingShowsRebase, buildApart, isBuildingApart, isDurableStoreActive, type ConditionalWriteResult } from './durableStore';
 import { sameValue, cueFieldsKey, cueTextKey, rundownSlice, replaceRundown, RUNDOWN_CHANGED, type RundownSlice } from './rundownHistory';
-import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId } from './cueDraftCommit';
+import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommit, type DraftCommitId } from './cueDraftCommit';
 import type { OwedCueEdit } from './owedCueEdit';
 import type { TeamCueDraftText } from './teamShowMerge';
 import type { DashboardPage } from './dashboardPages';
@@ -52,6 +52,7 @@ import { addPoolCopy, alsoInOf, keepAlsoInScenes, pruneAlsoIn, renamePoolGraphic
 import { JOIN_PAGE_LIMITS } from './joinPage';
 import { readQuestions, setQuizRevealed, setWordHidden, type ShowQuestion } from './questions';
 import { dropRows, rewordRow } from './questionRows';
+import { rowsTurned } from './rowChoice.ts';
 import { scrubAudienceCues } from './quizCues';
 import { mappedCueIds, mapResultCue, planResultCue, readResultCues, writeOtherVoteCues, type ResultPlan, type ResultTargetKey } from './resultCues';
 import { JOIN_CUE_LABEL, joinLinkField, joinQuestionField, planJoinCue, relinkJoinCues, type JoinPlan } from './joinCues';
@@ -60,7 +61,7 @@ import { ownReaderHolds } from './ownReaderHolds';
 import { graphicById, loadGraphics, resolveSavedGraphicDoc, type ControlEntry, type GraphicDoc } from './library';
 import { settleGraphics } from './copySettle.ts';
 import { freeName, poolPlacement } from './poolIdentity.ts';
-import { BASICS_VERSION, basicsInPool, basicsLayer, type BasicsTile } from './basics.ts';
+import { BASICS_VERSION, basicsInPool, basicsLayer, basicsWithCue, type BasicsTile } from './basics.ts';
 import { untouchedSeed } from './seedCue.ts';
 import { accentColor, playoutSystem, readOutputSetup, type ProductionOutputSetup, type RundownColors } from './outputSetup';
 import { loadTeamShow, loadTeamShows, teamShowIds, writeTeamShow } from './teamShows';
@@ -829,9 +830,11 @@ function notifyDataChanged(teamOnly = false): void {
   // A production being built is nobody's to see yet (`buildShow`).
   if (isBuildingApart()) return;
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('spx-data-changed', teamOnly ? { detail: { teamOnly } } : undefined));
+    window.dispatchEvent(new CustomEvent('spx-data-changed', { detail: { teamOnly, press: pressing } }));
   }
 }
+/** The change being stored is a press's (durableStore `changeByPress`). */
+let pressing = false;
 
 /**
  * Persist a list the save envelope read and mutated.
@@ -893,14 +896,14 @@ function withPersonal(show: Show): DurableValue {
 }
 
 /** Store the list of personal productions `write` answers, and tell the page. */
-function storePersonal(write: () => DurableValue): string | null {
+function storePersonal(write: () => DurableValue, onto?: (stored: DurableValue) => { value: DurableValue } | { refused: string }): string | null {
   try {
     // A save that left every personal record as stored (an edit to a team production) writes
     // nothing here: library sync would run a full pass for it, and other tabs adopt the write
     // and wait for that pass's confirmation (#2686).
     const value = write();
     const teamOnly = value === durable.getItem(SHOWS_KEY);
-    if (!teamOnly) durable.setItem(SHOWS_KEY, value);
+    if (!teamOnly) durable.setItem(SHOWS_KEY, value, undefined, onto);
     notifyDataChanged(teamOnly);
     return null;
   } catch {
@@ -1290,62 +1293,40 @@ function putBasicsGraphic(show: Show, tile: Pick<BasicsTile, 'id' | 'layer'>, te
   return graphic;
 }
 
-/**
- * The starter show's graphics into a production whose rundown is empty, a cue on each, in one write
- * (docs/work-specs/basics/start-rules.md S2). A graphic of the set that is there already is used as it is.
- * A rundown that got a cue meanwhile is left alone, and the answer says so; from another tab, that is known
- * once the write lands (`kept`, ./keptWrite.ts).
- */
-export function addStarterCues(showId: string, starter: readonly { tile: Pick<BasicsTile, 'id' | 'layer'>; template: SpxTemplate }[]): { shows: Show[]; cueId: string | null; error: string | null } {
-  if (canAuthorAccount() && !readEditable().some((s) => s.id === showId && !s.deleted)) return { shows: loadShows(), cueId: null, error: 'That show no longer exists.' };
-  const ids = starter.map(() => [uuid(), uuid()]);
-  const { shows, error } = patchShowChecked(showId, (show, at) => {
-    if (show.cues?.length) return 'The rundown has cues now, so nothing was added.';
-    for (const [i, { tile, template }] of starter.entries()) {
-      const source = basicsInPool(show.graphics, tile.id) ?? putBasicsGraphic(show, tile, template, ids[i][0], at);
-      const added = putNewCue(show, ids[i][1], source.id, undefined, undefined, undefined);
-      if (added !== true) return added;
-    }
-    return starter.length > 0;
-    // Rebased: "empty" is decided on the record as it is stored, not on this tab's copy.
-  }, true);
-  return { shows, cueId: error ? null : ids[0]?.[1] ?? null, error };
-}
+/** One graphic of the set to add. `missing`: only if no cue shows it yet. `template`: null when the show has it. */
+export interface BasicsPick { tile: Pick<BasicsTile, 'id' | 'layer' | 'name'>; template: SpxTemplate | null; missing?: boolean }
 
 /**
- * One press on a Basics tile (docs/work-specs/basics/add-rules.md A2), in one write: another cue on the
- * tile's graphic when the show has it, else the graphic from `template` and its first cue. A graphic that
- * is there is not written. `single`: the first cue there is, its scene copies' included, is the answer,
- * and nothing is written. `needs`: the show lacks the graphic and `template` did not come along.
+ * Graphics of the set into a production, a cue on each, in one write, all or none of it
+ * (docs/work-specs/basics/picker-rules.md P2). The show's own graphic of a kind is used as it is. `into`: the
+ * folder they go to. `empty`: the starter show, only into a rundown without cues. `cueId`, the first new cue, is
+ * to be read once the write is kept (./keptWrite.ts): only then is it known what another tab had changed.
  */
-export function addBasicsCue(
-  showId: string,
-  tile: Pick<BasicsTile, 'id' | 'layer' | 'single'>,
-  template: SpxTemplate | null,
-  into?: string,
-): { shows: Show[]; cueId: string | null; error: string | null; needs?: true } {
+export function addBasics(showId: string, picks: readonly BasicsPick[], { into, empty = false }: { into?: string; empty?: boolean } = {}): { shows: Show[]; readonly cueId: string | null; error: string | null } {
   if (canAuthorAccount() && !readEditable().some((s) => s.id === showId && !s.deleted)) return { shows: loadShows(), cueId: null, error: 'That show no longer exists.' };
-  const [poolId, newCue] = [uuid(), uuid()];
+  const ids = picks.map(() => [uuid(), uuid()]);
   let cueId: string | null = null;
-  let needs = false;
+  // Rebased: what the show has is decided on the record as it is stored, not on this tab's copy.
   const { shows, error } = patchShowChecked(showId, (show, at) => {
     cueId = null;
-    needs = false;
-    if (tile.single) {
-      const ids = new Set(show.graphics.filter((g) => g.basics?.id === tile.id).map((g) => g.id));
-      const there = show.cues?.find((c) => isGraphicCue(c) && ids.has(c.sourceId));
-      if (there) { cueId = there.id; return false; }
+    if (empty && show.cues?.length) return 'The rundown has cues now, so nothing was added.';
+    const cued = basicsWithCue(show);
+    const wanted = picks.flatMap((pick, i) => (pick.missing && cued.has(pick.tile.id) ? [] : [{ ...pick, ids: ids[i], held: basicsInPool(show.graphics, pick.tile.id) }]));
+    // Everything that can refuse, before anything is changed.
+    if (wanted.some((w) => !w.held && !w.template)) return 'The show changed, so nothing was added. Try again.';
+    const refused = into === undefined || !wanted.length ? null : newCueIntoRefusal(show, { id: uuid(), sourceId: '', label: wanted[0].tile.name, values: {} }, into);
+    if (refused) return refused;
+    const together = show.folders?.some((f) => f.id === into && folderMode(f) === 'together');
+    for (const { tile, template, held, ids: [poolId, newCue] } of wanted) {
+      const source = held ?? putBasicsGraphic(show, tile, template!, poolId, at);
+      // An All together folder takes one cue of a graphic: another stays at the end, in no folder.
+      const beside = together && show.cues?.some((c) => c.folderId === into && c.sourceId === source.id);
+      putNewCue(show, newCue, source.id, undefined, undefined, beside ? undefined : into);
+      cueId ??= newCue;
     }
-    const held = basicsInPool(show.graphics, tile.id);
-    if (!held && !template) { needs = true; return false; }
-    const source = held ?? putBasicsGraphic(show, tile, template!, poolId, at);
-    const added = putNewCue(show, newCue, source.id, undefined, undefined, into);
-    if (added === true) cueId = newCue;
-    // Refused by the folder: the answer shows the show as it is, without the graphic.
-    else if (!held) show.graphics.pop();
-    return added;
-  });
-  return { shows, cueId: error ? null : cueId, error, ...(needs ? { needs: true } : {}) };
+    return wanted.length > 0;
+  }, true);
+  return { shows, get cueId() { return error ? null : cueId; }, error };
 }
 
 /** Several cues of one graphic into the folder held. An All together folder takes one cue of a graphic
@@ -1842,7 +1823,8 @@ export interface EditAnswer { readonly shows: Show[]; readonly error: string | n
 function patchShowChecked(
   showId: string,
   mutate: (show: Show, at: string) => boolean | string,
-  rebased = false,
+  /** 'crossed': an ordinary write, made again only where another window has stored the production since. */
+  rebased: boolean | 'crossed' = false,
   /** The selection writer's allowance (productionData `SelectionWrite`); every other write has none. */
   write?: SelectionWrite,
   /** The typed writer's allowance (`setCueTyped`): cue id to the envelope bytes it writes. */
@@ -1887,17 +1869,17 @@ function patchShowChecked(
     const edited = draft && show.cues?.find(cue => cue.id === draft.cueId);
     return answer(saveOne(show, draft && edited ? { showId, text: { ...draft, after: cueFieldsKey(edited) } } : undefined));
   }
-  const mutateOptimistic = mutate;
+  const mutateOptimistic = mutate, crossed = rebased === 'crossed';
   // Taken before the write below is held, so it still knows the list this edit was made from.
-  const stored = heldReader(SHOWS_KEY), edited = storedCopy(show);
-  rebasedDurableSet(SHOWS_KEY, withPersonal(show), (current, previousCommit) => {
+  const stored = heldReader(SHOWS_KEY), edited = crossed ? null : storedCopy(show);
+  const again = (current: DurableValue | null, previousCommit?: DraftCommit): { value: DurableValue } | { refused: string } => {
     const raw = stored<Show[]>(current ?? '[]');
     if (!Array.isArray(raw)) return { refused: 'The stored productions could not be read safely.' };
     const fresh = shapeOne(raw, (s) => s.id === showId && !s.deleted);
     if (!fresh) return { refused: 'This production was removed in another tab.' };
     // Another tab stored this very edit from this page's closing note (./closingSaves.ts), and the page
     // went on after all: made again, a cue it adds would be there twice (#5032).
-    if (!draft && sameStored(fresh, edited)) return { value: current! };
+    if (edited && !draft && sameStored(fresh, edited)) return { value: current! };
     const confirmed = draftOptions?.expectedPredecessor;
     const expected = confirmed !== undefined
       ? previousCommit?.revision === confirmed ? cueFieldsKey(previousCommit.text) : null
@@ -1909,7 +1891,9 @@ function patchShowChecked(
     const refusal = storedPatch(mutate, write, typedWrite, controlWrite)(fresh, at, from);
     if (refusal) return { refused: refusal };
     return { value: writeHeld(SHOWS_KEY, raw) };
-  }, {
+  };
+  if (crossed) return answer(storePersonal(() => withPersonal(show), again));
+  rebasedDurableSet(SHOWS_KEY, withPersonal(show), again, {
     validateStored: !!draftOptions?.committedPredecessor,
     cueCommit: draft && draftOptions?.commit && draftText ? {
       showId, cueId: draft.cueId, id: draftOptions.commit, submitted: draftText.submitted,
@@ -2709,22 +2693,41 @@ export function updateShowCueChecked(
     undefined, undefined, draft, options, submitted ? { submitted, apply } : undefined);
 }
 
-/** Give several cues values in one write (a row chosen on the dashboard, list-rules.md L2). A cue that is gone is left out. */
-export function updateShowCuesChecked(showId: string, values: ReadonlyMap<string, Record<string, string>>): EditAnswer {
-  const guarded = hasPendingShowsRebase();
-  let bases: Map<string, string> | undefined;
-  return patchShowChecked(showId, (show) => {
+const ROW_CHANGED = 'Another row was chosen in another window.';
+
+/**
+ * What a press puts into cues, in one write: a row chosen from a list (list-rules.md L2), or the figure of
+ * a plus. A press writes only its own values. Where another window of this browser has stored the
+ * production since, they go onto what it stored, and the rest of it stays (#5479). A cue that is gone is
+ * left out. A figure stays out of a field where the other window has chosen another row, as between two
+ * computers (#5372). When nothing is left to write, the press is refused.
+ */
+export function updateShowCuesChecked(showId: string, values: ReadonlyMap<string, Record<string, string>>, press: 'row' | 'figure' = 'row'): EditAnswer {
+  let was: Show | undefined;
+  return byPress(() => patchShowChecked(showId, (show) => {
     const cues = (show.cues ?? []).filter((cue) => values.has(cue.id));
-    if (guarded) {
-      bases ??= new Map(cues.map((cue) => [cue.id, cueFieldsKey(cue)]));
-      if (cues.length !== bases.size || cues.some((cue) => bases!.get(cue.id) !== cueFieldsKey(cue))) return RUNDOWN_CHANGED;
-    }
+    const first = !was, turned = new Map(was && press === 'figure' ? rowsTurned(was, show) : []);
+    // A cue's values are replaced and never changed, so its own copy of the cue is enough to compare with.
+    was ??= { ...show, cues: show.cues?.map((cue) => ({ ...cue })) };
+    let wrote = false;
     for (const cue of cues) {
-      const done = patchCueFields(show, cue, { values: values.get(cue.id)! });
+      const own = Object.entries(values.get(cue.id)!).filter(([field]) => !turned.get(cue.id)?.includes(field));
+      if (!own.length && turned.has(cue.id)) continue;
+      const done = patchCueFields(show, cue, { values: Object.fromEntries(own) });
       if (typeof done === 'string') return done;
+      wrote = true;
     }
-    return cues.length > 0;
-  }, guarded);
+    return wrote || first ? wrote : cues.length ? ROW_CHANGED : 'This cue was removed.';
+  }, hasPendingShowsRebase() || 'crossed'));
+}
+
+function byPress(store: () => EditAnswer): EditAnswer {
+  pressing = true;
+  try {
+    return store();
+  } finally {
+    pressing = false;
+  }
 }
 
 function patchCueFields(show: Show, cue: ShowCue, patch: Parameters<typeof updateShowCueChecked>[2]): boolean | string {
