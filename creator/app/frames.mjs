@@ -475,6 +475,8 @@ export function mayAsk({ url, resourceType, frame }, origins) {
  *  a process of its own: the first asks for one. The second keeps a page and the frames in it to its own address, and
  *  Chromium ends a page that tries a call between browsers (WebRTC). */
 const ANSWERS = { 'Origin-Agent-Cluster': ['?1'], 'Connection-Allowlist': ['(response-origin);webrtc=block'] };
+/** All that a page may do but open a window of the system, such as Print. It stands beside the policy that the answer has. */
+const NO_DIALOGS = 'sandbox allow-downloads allow-forms allow-orientation-lock allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-same-origin allow-scripts allow-top-navigation';
 
 /** Keeps the pages of a session to the graphics that are open: what else they ask for goes to a proxy that does not exist.
  *  Chromium takes all of this computer for an exception until `<-loopback>`, so each graphic is named, before the first
@@ -490,7 +492,11 @@ export function only(own, origins) {
     return set;
   };
   void name('');
-  own.webRequest.onHeadersReceived({ urls: ['http://127.0.0.1/*'] }, ({ responseHeaders }, done) => done({ responseHeaders: { ...responseHeaders, ...ANSWERS } }));
+  own.webRequest.onHeadersReceived({ urls: ['http://127.0.0.1/*'] }, ({ responseHeaders }, done) => {
+    const policy = (name) => name.toLowerCase() === 'content-security-policy';
+    const [policies, others] = [true, false].map((are) => Object.entries(responseHeaders ?? {}).filter(([name]) => policy(name) === are));
+    done({ responseHeaders: { ...Object.fromEntries(others), ...ANSWERS, 'Content-Security-Policy': [...policies.flatMap(([, held]) => held), NO_DIALOGS] } });
+  });
   own.webRequest.onBeforeRequest((details, done) => {
     if (!mayAsk(details, origins)) return void done({ cancel: true });
     if (!/^(http|ws):/.test(details.url)) return void done({ cancel: false });
