@@ -474,12 +474,15 @@ test('a pasted page that gives no layers is kept, and one that changed meanwhile
 });
 
 test('taking a page out, or leaving the project, ends its reading and leaves nothing', async () => {
-  let ended = 0;
-  pageOf = (_at, { signal }) => new Promise((_done, fail) => { signal.addEventListener('abort', () => { ended += 1; fail(new Unread('stopped')); }); });
+  let [begun, ended] = [0, 0];
+  pageOf = (_at, { signal }) => new Promise((_done, fail) => { begun += 1; signal.addEventListener('abort', () => { ended += 1; fail(new Unread('stopped')); }); });
   await bench.own.add([file('One.ai', '%PDF-1.7'), file('Two.ai', '%PDF-1.7')]);
+  await until(async () => begun === 1);
   const [one] = await given();
   bench.own.drop(one.name);
   await until(async () => ended === 1);
+  // The next one has its turn now.
+  await until(async () => begun === 2);
   await until(async () => (await given()).length === 1);
   await bench.create('Other');
   await bench.own.photoshop.settled();
