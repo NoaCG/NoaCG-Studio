@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { noacgUrl } from '@noacg/cli/dist/config.js';
-import { AGENTS, codexProtection, findAgent, untrusted } from '../src/agents.mjs';
+import { AGENTS, codexProtection, findAgent, ofVersion, untrusted } from '../src/agents.mjs';
 import { writeReceipt } from '../src/receipt.mjs';
 import { runTrial } from '../src/trial.mjs';
 import { pretendEnv, pretendGrok, pretendModel, pretendOpenCode } from './pretend-model.mjs';
@@ -45,7 +45,7 @@ async function run(id, name) {
   const extraEnv = id === 'grok' ? pretendGrok(model.address, home) : id === 'opencode' ? pretendOpenCode(model.address, home) : pretendEnv(model.address, home, { ...codexProtection({ CODEX_HOME: home }), ...untrusted(path.join(folder, 'project')) });
   const lines = [];
   const result = await runTrial({
-    agent, file: found.file, folder, extraEnv,
+    agent: ofVersion(agent, found.version), file: found.file, folder, extraEnv,
     signIns: ['api_key', 'gateway'],
     limits: { make: 120_000, change: 60_000, short: 30_000, unanswered: 2000 },
     say: (line) => lines.push(line),

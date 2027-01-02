@@ -13,6 +13,8 @@ const LIMIT = /usage limit|out of credit|credit balance|quota|billing|hit your (
 /** Codex's words when the plan of the account does not hold it. A plan that holds it and is used up says so, as a limit. */
 const PLAN = /use codex with your chatgpt plan|usage.not.included|not (included|available) (in|on|with|for) your[^.]{0,40}\bplan/i;
 const OFFLINE = /ECONN(RE|ABORTED)|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ENETUNREACH|ENETDOWN|EHOSTUNREACH|fetch failed|network (error|is unreachable)|socket hang up|connection (error|dropped|refused|reset|closed)|unable to connect|stream disconnected|error sending request|no internet/i;
+/** A program that does not know what Creator starts it with. Its connection also closes then, which is no fault of the internet. */
+const UNKNOWN = /(unrecogni[sz]ed|unknown|unexpected) (flag|option|argument)\b/i;
 const WORDS = [
   [/ENOSPC|EDQUOT|no space left on|not enough space on the disk|disk (is )?full/i, 'disk'],
   [LIMIT, 'limit'],
@@ -36,6 +38,7 @@ const PLAIN = {
   offline: (name) => `${name} cannot reach its servers. Check the internet connection, then try again.`,
   slow: (name) => `${name} did not answer. Check the internet connection, then try again.`,
   most: (name) => `${name} stopped at your limit for one message. The project is safe. Send a message to go on, or change the limit.`,
+  version: (name) => `Creator does not work with the version of ${name} that is on this computer. Look for a new Creator, or go on with another agent.`,
   gone: (name) => `The program of ${name} ended by itself. Try again, and it starts once more.`,
 };
 
@@ -52,14 +55,14 @@ export function inWords(error) {
   return error.message;
 }
 
-/** @returns {{ kind: 'plan'|'limit'|'most'|'sign-in'|'long'|'busy'|'offline'|'slow'|'gone'|'disk'|null, text: string, details: string }} */
+/** @returns {{ kind: 'plan'|'limit'|'most'|'sign-in'|'long'|'busy'|'offline'|'slow'|'version'|'gone'|'disk'|null, text: string, details: string }} */
 export function plainly(name, error, ownKey = false) {
   if (error.plain) return error.plain;
   const data = error.data ?? {};
   const info = data.codexErrorInfo;
   const said = [error.message, typeof data === 'string' ? data : data.details ?? data.message, error.detail].filter(Boolean).join('\n');
   // A used up plan and a lost connection also come under the name of a short rush. Then only their words tell.
-  const kind = (/maximum budget/i.test(said) ? 'most' : null) ?? (PLAN.test(said) && !LIMIT.test(said) ? 'plan' : null) ?? CODES[error.code] ?? (LIMIT.test(said) ? 'limit' : OFFLINE.test(said) ? 'offline' : null) ?? NAMED[data.errorKind] ?? NAMED[typeof info === 'object' ? Object.keys(info ?? {})[0] : info] ?? WORDS.find(([words]) => words.test(said))?.[1] ?? null;
+  const kind = (/maximum budget/i.test(said) ? 'most' : null) ?? (PLAN.test(said) && !LIMIT.test(said) ? 'plan' : null) ?? (!error.code && UNKNOWN.test(said) ? 'version' : null) ?? CODES[error.code] ?? (LIMIT.test(said) ? 'limit' : OFFLINE.test(said) ? 'offline' : null) ?? NAMED[data.errorKind] ?? NAMED[typeof info === 'object' ? Object.keys(info ?? {})[0] : info] ?? WORDS.find(([words]) => words.test(said))?.[1] ?? null;
   return { kind, text: kind ? ((ownKey && WITH_KEY[kind]) || PLAIN[kind])(name) : inWords(error), details: kind ? said : error.detail ?? '' };
 }
 

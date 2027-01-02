@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, mock, test } from 'node:test';
 import { askShell, askWindows, findPath } from '../src/shell-path.mjs';
-import { AGENTS, agentEnv, codexProtection, findAgent, fits, hasKey, keepSignInIn, launch, noLibrary, readSignedIn, startable } from '../src/agents.mjs';
+import { AGENTS, agentEnv, codexProtection, findAgent, fits, hasKey, keepSignInIn, launch, noLibrary, ofVersion, readSignedIn, startable } from '../src/agents.mjs';
 import { brought, broughtForGit } from '../src/brought.mjs';
 import { hasBrowser, inWords, noacg, wentWrong } from '../src/check.mjs';
 import { onlyLabel } from '../src/files.mjs';
@@ -470,6 +470,20 @@ test('what a folder brings for OpenCode is named up to the top of the disk, what
   assert.equal(insideProject(inner, 'opencode.json'), false);
   assert.equal(insideProject(inner, 'OpenCode.jsonc. '), false);
   assert.equal(insideProject(inner, 'opencode.html'), true);
+});
+
+test('the second version of OpenCode is started in its own way, and asks again what it was once allowed for always', async () => {
+  const agent = AGENTS.opencode;
+  assert.deepEqual(['1.19.6', '1.99.0', null].map((version) => ofVersion(agent, version)), [agent, agent, agent]);
+  const two = ofVersion(agent, '2.7.0');
+  const settings = (one) => JSON.parse(launch(one, '/bin/opencode', root).env.OPENCODE_CONFIG_CONTENT);
+  assert.deepEqual([launch(agent, '/bin/opencode', root).args, launch(two, '/bin/opencode', root).args], [['acp', '--hostname=127.0.0.1', '--port=0', '--no-mdns'], ['acp']]);
+  assert.deepEqual([settings(agent).policies, settings(two).policies], [undefined, [{ action: 'experimental.permission.save', resource: '*', effect: 'deny' }]]);
+  assert.deepEqual([two.id, two.installsParts, typeof agent.installsParts], ['opencode', null, 'function']);
+  assert.equal(ofVersion(AGENTS.codex, '2.7.0'), AGENTS.codex);
+  // The older one is asked in another way whether a provider is connected, and answers in other words.
+  const says = (text, since) => readSignedIn({ signedIn: { ...agent.signedIn, args: ['-e', `console.log(${JSON.stringify(text)})`], before: ['-e', 'console.log("2 credentials")'], since } }, process.execPath);
+  assert.deepEqual(await Promise.all([says('OpenRouter  API key                     stored', '1.0.0'), says('No authenticated integrations', '1.0.0'), says('', '999.0.0')]), [true, null, true]);
 });
 
 test('OpenCode gets an agent that asks, new for each start, and nothing that could change it', () => {

@@ -192,6 +192,9 @@ program again after every change, and the Linux package belongs to the computer'
   name for each start, because the person's settings for the same name would be mixed in. What that agent does not name
   does not exist for it: no commands, no tools of other servers or files. OpenCode finds what to ask about a command by
   the names of commands in it, and a line without one, such as `> file`, ran without a question.
+- Since its version 2, OpenCode keeps the answer "always" for later starts, and a person can have given it in OpenCode's
+  own window. Creator's settings turn that off, so there each question is asked anew. That version also takes other
+  arguments (`later` in `src/agents.mjs`), and some of its commands leave a server running unless they say `--standalone`.
 - OpenCode tells of its modes among its settings, not as modes. It leaves the arguments of a NoaCG tool out of its
   question and tells them a moment later, so Creator waits up to two seconds. Outside the project it asks twice: for the
   folder and then for the change. A no ends the turn.
