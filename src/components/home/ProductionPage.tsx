@@ -5807,7 +5807,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       values: cueDraft.view(cue).values,
       live,
       aired: live ? (air.aired[graphic] ?? null) : null,
-      ...(live ? { newer: verbs.newerOnAir(graphic, cue.id), counted: verbs.countedOnAir(cue.id) } : {}),
+      ...(live ? { newer: verbs.newerOnAir(graphic, cue.id), counted: verbs.countedOnAir(graphic, cue.id) } : {}),
     };
   };
   const listCuesOf = (b: Pick<DashboardButton, 'cues'>) => cuesRef.current.flatMap((c) => (b.cues?.includes(c.id) ? (listCue(c) ?? []) : []));

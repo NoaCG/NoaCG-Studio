@@ -741,6 +741,27 @@ test('two people score for one team at once: the figure pressed last stands, who
   assert.equal(values(mergeTeamShow(base, eight, seven, AT)).home, '7');
 });
 
+test('one name put right by two people keeps the votes counted here under it (#5512)', (t) => {
+  const at = (values, label = 'Score') => show([graphic('anna', 20)], { cues: [{ id: 'c1', sourceId: 'anna', label, values }] });
+  const before = { name: 'Vaino', rival: 'Mia', votes: '67', against: '52' };
+  const base = at(before), theirs = { ...before, name: 'Väinö' }, ours = { ...before, name: 'Vainö', votes: '69' };
+  const merge = (mine, other) => mergeTeamShow(base, at(mine), at(other), AT).doc.cues[0].values;
+  assert.deepEqual(merge(ours, theirs), theirs, 'air says nothing: one of them whole');
+  t.after(answerFromAir('show', (_cue, field, _was, mine) => (field === 'votes' && mine === '69' ? 'ours' : null)));
+  assert.deepEqual(merge(ours, theirs), { ...theirs, votes: '69' });
+  assert.deepEqual(merge({ ...ours, against: '60' }, theirs), { ...theirs, votes: '69' }, 'a typed figure goes with its name');
+  assert.deepEqual(merge({ ...ours, name: 'Vaino', against: '53' }, { ...before, against: '54' }), { ...before, against: '54' }, 'no name apart: as before');
+  const next = { name: 'Aino', rival: 'Tomas', votes: '67', against: '52' };
+  assert.deepEqual(merge(ours, next), next, 'another row');
+  assert.deepEqual(merge({ ...ours, name: 'Vaino', against: '53' }, { ...before, name: 'Aino', against: '38' }), { ...before, name: 'Aino', against: '38' }, 'a name that only they changed');
+  const start = { ...before, votes: '0', against: '0' }, guest = { ...start, name: 'Aino' };
+  assert.deepEqual(mergeTeamShow(at(start), at({ ...start, name: 'Vainö', votes: '69' }), at(guest), AT).doc.cues[0].values, guest, 'from 0 it can be the next guest');
+  const labelled = mergeTeamShow(base, at(ours, 'Mine'), at(theirs, 'Theirs'), AT).doc.cues[0];
+  assert.deepEqual([labelled.label, labelled.values.votes], ['Theirs', '69']);
+  const result = (doc) => ({ ...doc, resultCues: { q1: 'c1' } });
+  assert.deepEqual(mergeTeamShow(result(base), result(at(ours)), result(at(theirs)), AT).doc.cues[0].values, theirs, 'a result cue is written whole');
+});
+
 test('an edit made over a count heard before it stands, but only where such counts are all the other side changed (#5305)', (t) => {
   const at = (values, extra, label = 'Result') => show([graphic('anna', 20)], { cues: [{ id: 'c1', sourceId: 'anna', label, values }], ...extra });
   const base = at({ name: 'Al', home: '2', away: '0' });

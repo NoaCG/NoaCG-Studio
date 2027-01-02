@@ -210,6 +210,7 @@ export type AiredFirst = (cueId: string, field: string, base: string, ours: stri
  *  the same as `base`), theirs where nobody edited the field here. Null when neither is known. */
 export type CountHeard = (cueId: string, field: string, base: string, ours: string, theirs: string) => 'ours' | 'theirs' | null;
 
+const FIGURE = /^-?\d+([.,]\d+)?$/;
 interface FromAir { aired: AiredFirst; counted?: CountHeard }
 const fromAir = new Map<string, FromAir>();
 
@@ -236,6 +237,9 @@ export function answerFromAir(showId: string, aired: AiredFirst, counted?: Count
  *
  * NOR IS A COUNT THAT OUR EDIT WAS MADE OVER (#5305): this page heard it on air, then typed or chose something
  * else, and only then met its save. Our edit is the newer, where every text their side changed is such a count.
+ *
+ * NOR IS A FIGURE PRESSED UP ON AIR THAT THEY LEFT ALONE, where one name was put right on both sides: theirs
+ * stands for the name, and the votes counted here under it are still this row's (#5512). Not from 0, where the other name can be the next guest.
  *
  * EVERYTHING ELSE ON A CUE IS WRITTEN TOGETHER WITH ITS VALUES: a prepared message and its receipt, a
  * live candidate and the name it gave, a typed OGraf value, what the cue drives. Where either side
@@ -279,6 +283,14 @@ function mergeCue(baseItem: Item, ourItem: Item, theirItem: Item, oneText: boole
     if (newer === 'ours') theirText.delete(part);
     return newer !== 'theirs';
   });
+  // Counted away from a figure and back to it: theirs is a figure from between.
+  if (aired && !oneText) for (const part of theirText) {
+    if (!part.startsWith(VALUE) || ourText.includes(part) || !apart.has(part)) continue;
+    const field = part.slice(VALUE.length), own = b.values?.[field] ?? '';
+    if (aired(t.id, field, own, own, t.values?.[field] ?? '') !== 'ours') continue;
+    theirText.delete(part);
+    ours.push(part);
+  }
   const counted = oneText ? undefined : air?.counted;
   if (counted) {
     // Their changes that air has not settled above, and what stands for each.
@@ -293,8 +305,15 @@ function mergeCue(baseItem: Item, ourItem: Item, theirItem: Item, oneText: boole
       if (!ours.includes(part)) ours.push(part);
     });
   }
-  if (ours.some((part) => theirText.has(part)) || (oneText && ours.length > 0 && [...theirText].some((part) => part !== 'note'))) parts.unshift(...ours);
-  else {
+  if (ours.some((part) => theirText.has(part)) || (oneText && ours.length > 0 && [...theirText].some((part) => part !== 'note'))) {
+    const text = (side: ShowCue, part: string) => side.values?.[part.slice(VALUE.length)] ?? '';
+    const names = [...theirText].filter((part) => part.startsWith(VALUE) && !( FIGURE.test(text(t, part).trim())));
+    const kept = oneText || !aired || names.length !== 1 || !ours.includes(names[0]) ? [] : ours.filter((part) =>
+      part.startsWith(VALUE) && parseFloat(text(b, part)) !== 0
+      && aired(t.id, part.slice(VALUE.length), text(b, part), text(o, part), text(t, part)) === 'ours');
+    if (kept.length > 0) merged.values = { ...t.values, ...Object.fromEntries(kept.map((part) => [part.slice(VALUE.length), text(o, part)])) };
+    parts.unshift(...ours.filter((part) => !kept.includes(part)));
+  } else {
     const values = { ...t.values };
     for (const part of ours) {
       if (part === 'label') merged.label = o.label;
