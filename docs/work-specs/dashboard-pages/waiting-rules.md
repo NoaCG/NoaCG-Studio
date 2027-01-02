@@ -15,7 +15,7 @@ A minus or plus gets the choice that a cue's button has: *Straight to air* (the 
 - While a press of the figure that went to air has no answer, the first press does nothing and says "The last press on air is not confirmed. The figure is now 3. Press again to count from it."
 - Off air it counts in the cue, as any minus and plus. Where the graphic comes on air before its turn, it still goes to PREVIEW.
 
-**S3. It is seen.** The button reads "3 → 5" with an amber frame while the cue's figure differs from the one on air, whoever changed it. After an *Update* with no answer it keeps the frame and reads "5 ?". It has *→ PVW* as a cue's button does, and then the cues' buttons have their marks too.
+**S3. It is seen.** The button reads "3 → 5" with an amber frame while the cue's figure differs from the one on air, whoever changed it. After an *Update* with no answer it keeps the frame and reads "5 ?". It has *→ PVW* as a cue's button does (in Small only while nothing waits: [quick-rules.md](quick-rules.md) Q10), and then the cues' buttons have their marks too.
 
 **S4. *Update* is the one there was.** It sends the selected cue's text, whoever typed it. A second *Update* right after the first is no double click where a figure changed in between.
 

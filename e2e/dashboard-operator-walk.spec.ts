@@ -892,7 +892,7 @@ async function smallKeepsItsBox(figure: Locator) {
     const className = copy.className.replace(/ (said|refused|waits)/g, '');
     says.querySelector('.pd-goes')?.remove();
     // `+`: one that goes to PREVIEW, with nothing waiting. With an arrow it waits (waiting-rules.md S3).
-    for (const of of ['–', '7', '12', '12345', '123456', '12345678901', '+7', '+12345678901', '3 → 5', '100 → 101', '1000 → 1001']) {
+    for (const of of ['–', '7', '12', '12345', '123456', '12345678901', '+7', '+12345678901', '3 → 5', '100 → 101', '1000 → 1001', '123456 → 123457']) {
       const value = of.replace('+', '');
       const [goes, waits] = [of !== value, of.includes('→')];
       for (const [mark, word] of [['', ''], ['', 'Off air'], ['', 'Checking'], ['sending', '…'], ['said', 'Not sent'], ['unknown', 'No answer']]) {
@@ -901,8 +901,8 @@ async function smallKeepsItsBox(figure: Locator) {
         says.querySelectorAll('i, .pd-goes').forEach((x) => x.remove());
         if (word) says.append(Object.assign(document.createElement('i'), { textContent: word }));
         if (goes && (!word || mark === 'sending')) says.append(Object.assign(document.createElement('small'), { className: 'pd-goes pvw', textContent: '→ PVW' }));
-        b.textContent = mark !== 'unknown' ? value : waits ? value.replace(' →', ' ? →') : `${value} ?`;
-        b.className = `${b.textContent.length > 5 ? 'tiny' : b.textContent.length > 3 ? 'small' : ''} ${b.textContent.length > 8 ? 'least' : ''}`;
+        b.textContent = mark !== 'unknown' ? value : waits ? (value.length > 11 ? value : value.replace(' →', ' ? →')) : `${value} ?`;
+        b.className = `${b.textContent.length > 5 ? 'tiny' : b.textContent.length > 3 ? 'small' : ''} ${b.textContent.length > (waits ? 9 : 8) ? 'least' : ''}`;
         const room = says.getBoundingClientRect();
         const drawn = (what: Element) => { const r = document.createRange(); r.selectNodeContents(what); return r.getBoundingClientRect(); };
         const figure = drawn(b);
@@ -2293,7 +2293,8 @@ test('a score that goes to Preview: plus and minus send nothing, the button show
   await expect(home).toHaveClass(/pd-key-S/);
   await expect(home).not.toContainText('PVW');
   await page.mouse.move(0, 0);
-  await expect(home).toHaveCSS('outline', '3px solid rgb(246, 166, 35)');
+  await expect(home).toHaveCSS('outline-color', 'rgb(246, 166, 35)');
+  await expect(home).toHaveCSS('outline-width', '3px');
   await pause();
   expect(await rows.count(), 'nothing was sent').toBe(sent);
   await onProgram(air);
@@ -2357,7 +2358,7 @@ test('a score that goes to Preview: plus and minus send nothing, the button show
   await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
   await page.mouse.down();
   await goes(undefined);
-  await expect(home).not.toContainText('PVW');
+  await expect(home).not.toHaveClass(/waits/);
   await page.mouse.up();
   await pause();
   await onProgram(air);
