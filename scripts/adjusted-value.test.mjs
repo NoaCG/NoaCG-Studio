@@ -1,4 +1,4 @@
-// guards: src/control/adjustedValue.ts, src/model/figureWithin.ts, cli/src/adjustedValue.ts, src/control/controlPanelHtml.ts, src/control/productionControllerHtml.ts, src/control/productionDataSession.ts
+// guards: src/control/adjustedValue.ts, src/model/figureWithin.ts, cli/src/adjustedValue.ts, src/control/controlPanelHtml.ts, src/control/productionControllerHtml.ts, src/control/productionDataSession.ts, supabase/migrations/0211_two_decimals_kept.sql
 //
 // THE SUM BEHIND A +1 (#4151). Every surface with a +1, a −1 or a − / + pair moves the figure it
 // shows by exactly that much: the module, its source as the two exported pages carry it, that
