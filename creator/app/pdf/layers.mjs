@@ -107,7 +107,9 @@ function read(OPS, { fnArray, argsArray }, { page, layersOf, objects, view, box:
     if (masking) { maskPaints.push(one.op); return void masking.ops.push(one.op); }
     if (!shown()) return;
     const box = meet(one.box, now.room);
-    if (empty(box) || (one.kind !== 'picture' && one.fillless)) return;
+    // A line that runs out of the page or its cut is one all the same.
+    const on = one.kind === 'text' && !empty(one.box) && out.at(-1)?.chain === one.chain;
+    if ((empty(box) && !on) || (one.kind !== 'picture' && one.fillless)) return;
     const plain = now.blend === 'source-over';
     out.push({ ops: [one.op], nest: [...nest], clips: now.clips, room: now.room, blend: plain ? null : now.blend, mask: now.mask, ...one, seen: box });
     if (out.length > MOST.parts) no('parts');
@@ -395,7 +397,7 @@ function paragraphs(all) {
   for (const one of all) {
     const first = out.at(-1);
     const before = first?.lines?.at(-1) ?? first;
-    if (alike(one, first) && one.block === first.block && !one.turn && !first.turn && (Math.abs(one.spacing - first.spacing) < 0.02 * one.size || Math.min(one.letters.length, first.letters.length) < 6)) {
+    if (alike(one, first) && one.block === first.block && !one.turn && !first.turn && (Math.abs(one.spacing - first.spacing) < 0.02 * one.size || (Math.min(one.letters.length, first.letters.length) < 6 && Math.abs(one.spacing - first.spacing) < 0.15 * one.size))) {
       const down = one.y0 - before.y0;
       const step = first.lines ? first.lines[1].y0 - first.lines[0].y0 : down;
       const same = (a, b) => Math.abs(a - b) < 0.05 * one.size + 0.5;
