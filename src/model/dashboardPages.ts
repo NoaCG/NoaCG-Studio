@@ -35,6 +35,9 @@ export interface DashboardButton {
   option?: string;
   /** How much one press of a figure moves it. Absent: 1. */
   by?: number;
+  /** What the minus and plus of a figure do (waiting-rules.md S1). Absent: they count on air at once. Apart from `press`, which
+   *  may be left from when the button was a cue's. */
+  counts?: 'preview';
   /** The cues that a list fills. */
   cues?: string[];
   /** Absent: the colour the cue has in the rundown. */
@@ -77,6 +80,9 @@ export const previewsFirst = (page: Pick<DashboardPage, 'press'>): boolean => pa
 /** Whether a press of this button goes to PREVIEW and sends nothing. What is no cue and no folder has no choice. */
 export const toPreview = (page: Pick<DashboardPage, 'press'>, b: Pick<DashboardButton, 'kind' | 'press'>): boolean =>
   (b.kind === 'cue' || b.kind === 'folder') && (b.press === undefined ? previewsFirst(page) : b.press !== 'air');
+
+/** What the minus and plus of this button do. One that a newer version chose counts nowhere: it never goes to air by itself. */
+export const countsTo = (b: { counts?: string }): 'air' | 'preview' | 'newer' => (b.counts === undefined ? 'air' : b.counts === 'preview' ? 'preview' : 'newer');
 
 /** The id of a production's first page, whoever makes it: two people who fill an empty dashboard at the
  *  same moment then made one page, and the merge keeps one. Every later page has a random id. */
@@ -126,7 +132,7 @@ const same = (a: unknown, b: unknown): boolean => a === b || text(a) === text(b)
 
 /** What a button points at is one choice, in several members. What its press does is part of it: a choice made for one
  *  cue never lands on another that somebody pointed the button at meanwhile. */
-const TOGETHER: readonly string[] = ['kind', 'target', 'control', 'option', 'by', 'cues', 'press'];
+const TOGETHER: readonly string[] = ['kind', 'target', 'control', 'option', 'by', 'cues', 'press', 'counts'];
 
 /**
  * Merge our pages onto the saved ones, from the version both started from. `lost`: something we changed

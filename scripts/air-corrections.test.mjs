@@ -141,11 +141,11 @@ test('a save that never arrives holds this page\'s text back for a bounded time,
   const r = rig();
   r.hear({ f0: 'Corrected' });
   r.at.now = CORRECTION_KEPT_MS - 1;
-  assert.deepEqual(r.held(), { kept: { f0: 'Corrected' }, lapsed: false });
+  assert.deepEqual(r.held(), { kept: { f0: 'Corrected' }, lapsed: false, keys: ['f0'] });
   r.at.now = CORRECTION_KEPT_MS;
-  assert.deepEqual(r.held(), { kept: {}, lapsed: true });
+  assert.deepEqual(r.held(), { kept: {}, lapsed: true, keys: ['f0'] });
   assert.equal(r.update(), 'Older');
-  assert.deepEqual(r.held(), { kept: {}, lapsed: false });
+  assert.deepEqual(r.held(), { kept: {}, lapsed: false, keys: [] });
 });
 
 test('another cue on the layer keeps nothing', () => {
@@ -680,10 +680,10 @@ test('while the other page counts anything, what it sent before goes on waiting 
   }
   assert.deepEqual(r.kept('Topic'), { name: 'South', votes: '90' });
   r.at.now += CORRECTION_KEPT_MS;
-  assert.deepEqual([r.c.held('Topic', 't'), r.c.held('Score', 's')], [{ kept: {}, lapsed: true }, { kept: {}, lapsed: true }]);
+  assert.deepEqual([r.c.held('Topic', 't'), r.c.held('Score', 's')], [{ kept: {}, lapsed: true, keys: ['name', 'votes'] }, { kept: {}, lapsed: true, keys: ['votes'] }]);
   // Too late to be kept by a count that starts again.
   r.count('Score', 90);
-  assert.deepEqual(r.c.held('Topic', 't'), { kept: {}, lapsed: true });
+  assert.deepEqual(r.c.held('Topic', 't'), { kept: {}, lapsed: true, keys: ['name', 'votes'] });
 });
 
 test('a save that turns out to be a late one gives back what was counted over it (#5468)', () => {
@@ -814,7 +814,7 @@ test('counting keeps what it did not count for five minutes at most (#5463)', ()
   const r = rows();
   r.sends('Topic', { name: 'South', votes: '90' });
   for (; r.at.now < COUNTING_KEEPS_MS + CORRECTION_KEPT_MS; r.at.now += 2_000) r.count('Score', 1_000 + r.at.now / 1_000);
-  assert.deepEqual(r.c.held('Topic', 't'), { kept: {}, lapsed: true });
+  assert.deepEqual(r.c.held('Topic', 't'), { kept: {}, lapsed: true, keys: ['name', 'votes'] });
   assert.equal(r.c.held('Score', 's').lapsed, false);
 });
 
@@ -935,5 +935,5 @@ test('a count that makes the cue\'s old figure by chance is held while its row i
   assert.deepEqual(r.kept(), { votes: '10' });
   r.save({ votes: '10' });
   r.at.now += CORRECTION_KEPT_MS;
-  assert.deepEqual(r.held(), { kept: {}, lapsed: false });
+  assert.deepEqual(r.held(), { kept: {}, lapsed: false, keys: [] });
 });

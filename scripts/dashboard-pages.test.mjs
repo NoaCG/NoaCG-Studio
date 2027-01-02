@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { FIRST_PAGE_ID, buttonKey, mergeDashboardPages } = await import('../src/model/dashboardPages.ts');
+const { FIRST_PAGE_ID, buttonKey, countsTo, mergeDashboardPages } = await import('../src/model/dashboardPages.ts');
 const { mergeTeamShow, putOver } = await import('../src/model/teamShowMerge.ts');
 const { mergeSyncedShow } = await import('../src/model/showSyncMerge.ts');
 const { publishedRecordDigest, recordChangedSincePublish } = await import('../src/model/publishedRecord.ts');
@@ -52,6 +52,8 @@ test('two changes of one button both stand; the same one changed twice keeps the
   assert.equal('color' in find(merge(blue, BASE, change(blue, 'a', { size: 'S' })).merged, 'g1'), false, 'a colour taken away');
   const target = merge(BASE, change(BASE, 'a', { kind: 'folder', target: 'f1' }), change(BASE, 'a', { target: 'cue-z' }));
   assert.deepEqual([find(target.merged, 'a').kind, find(target.merged, 'a').target, target.lost], ['cue', 'cue-z', true], 'what it points at is never half of each');
+  const goes = merge(BASE, change(BASE, 'a', { counts: 'preview' }), change(BASE, 'a', { target: 'cue-z' }));
+  assert.deepEqual(['counts' in find(goes.merged, 'a'), goes.lost], [false, true], 'where its minus and plus go is never chosen for another figure');
 });
 
 test('a button moved by one while the other changes it is there once, in the new place, changed', () => {
@@ -262,4 +264,8 @@ test('ninety-nine full pages merge without a stop', () => {
   }));
   assert.deepEqual([find(merged, 'p1').name, find(merged, 'p2').name, lost], ['Ours', 'Theirs', false]);
   assert.ok(took < 300, `${Math.round(took)} ms`);
+});
+
+test('where a minus and plus go: at once unless chosen, and nowhere for a choice this version does not know', () => {
+  assert.deepEqual([{}, { press: 'preview' }, { counts: 'preview' }, { counts: 'later' }].map(countsTo), ['air', 'air', 'preview', 'newer']);
 });

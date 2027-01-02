@@ -6,14 +6,14 @@
 //
 // Runtime imports carry `.ts`, so scripts/quick-button.test.mjs runs it in Node.
 
-import { pointKey, type ButtonPoint } from '../model/dashboardPages.ts';
+import { countsTo, pointKey, type ButtonPoint, type DashboardButton } from '../model/dashboardPages.ts';
 import { actionButtons } from './actionButtons.ts';
 import { cardWords } from './cardWords.ts';
 import type { ControlButton } from './controlModel';
 import type { PressDone } from './panelActions';
 import type { QuickMark, QuickPart } from './quickPress.ts';
 import { sourceIdOf } from '../model/productionData.ts';
-import { offAirNote, severalNote, SOURCE_FIGURE, unheldNote } from './liveControls.ts';
+import { offAirNote, severalNote, SHARED_CANNOT_WAIT, SOURCE_FIGURE, unheldNote } from './liveControls.ts';
 import { findQuick, stepAction, stepOfButton, type QuickControl } from './quickControls.ts';
 
 /** What the page knows of one graphic now. */
@@ -35,6 +35,10 @@ export interface QuickGraphic {
   cues: number;
   /** What it shows on air, or a Take of its one cue would; null where nobody can say. */
   values: Readonly<Record<string, string>> | null;
+  /** The saved text of the cue on air, which an Update would send; null off air. */
+  waits?: Readonly<Record<string, string>> | null;
+  /** An Update of this figure got no answer. */
+  unsure?: (field: string) => boolean;
   /** Its connected fields, and what the shared data holds for them; null while that is not read. */
   bound: Readonly<Record<string, string>>;
   shared: Readonly<Record<string, string>> | null;
@@ -56,6 +60,9 @@ export interface QuickState {
   /** The graphic's name, where the button's own does not say it. */
   graphic: string;
   figure?: { value: string; declared: string };
+  /** It goes to PREVIEW. `to`: the figure that Update would send, where it is another than the one on air; `unsure`: an
+   *  Update of it got no answer. */
+  waits?: { to: string | null; unsure: boolean };
   word: string;
   /** Why a press would do nothing, or null. */
   refused: string | null;
@@ -65,16 +72,19 @@ export interface QuickState {
 
 export const CONTROL_GONE = 'Gone';
 export const GRAPHIC_GONE = 'This graphic was removed';
+export const NEWER_CHOICE = 'Reload the page to use this button.';
 const READING = 'Checking what is on air.';
 
 /** What a press of one part of a button is, for the page to send. */
 export type QuickRun =
-  | { is: 'count'; field: string; delta: number }
+  | { is: 'count'; field: string; delta: number; to?: 'preview' }
   | { is: 'event'; button: ControlButton }
   | { is: 'next' };
 
+/** What a button is for, with where its minus and plus go. */
+type QuickButton = ButtonPoint & Pick<DashboardButton, 'counts'>;
 /** `undefined`: the graphic is no longer in the show. */
-export function quickState(g: QuickGraphic | undefined, b: ButtonPoint): QuickState {
+export function quickState(g: QuickGraphic | undefined, b: QuickButton): QuickState {
   if (!g) return { kind: 'gone', name: '', graphic: '', word: GRAPHIC_GONE, refused: GRAPHIC_GONE, on: false };
   const c = findQuick(g.list, b);
   if (!c) return { kind: 'gone', name: '', graphic: g.name, word: CONTROL_GONE, refused: `${g.name} no longer has this control.`, on: false };
@@ -82,10 +92,11 @@ export function quickState(g: QuickGraphic | undefined, b: ButtonPoint): QuickSt
   if (c.kind === 'figure') {
     const { key, defaultValue } = c.field;
     const shared = !!g.bound[key];
-    const refused = sourceIdOf(g.bound[key]) || (!shared && g.fixed(key))
+    const to = countsTo(b);
+    const refused = to === 'newer' ? NEWER_CHOICE : sourceIdOf(g.bound[key]) || (!shared && g.fixed(key))
       ? SOURCE_FIGURE
       : shared
-        ? null
+        ? to === 'preview' ? SHARED_CANNOT_WAIT : null
         : !g.known
           ? READING
           : g.typed
@@ -94,7 +105,8 @@ export function quickState(g: QuickGraphic | undefined, b: ButtonPoint): QuickSt
               ? g.held ? null : unheldNote(g.name)
               : g.cues > 1 ? severalNote(g.name) : g.cues === 0 ? `No cue uses ${g.name}.` : null;
     const values = shared ? g.shared && { [key]: g.shared[key] ?? '0' } : g.known ? g.values : null;
-    return { kind: 'figure', name: c.name, graphic: g.name, figure: { value: cardWords.figure(key, values), declared: String(defaultValue) }, word, refused, on: false };
+    const waits = shared || to !== 'preview' ? undefined : { to: g.live && g.waits && values && !g.fixed(key) && g.waits[key] !== values[key] ? cardWords.figure(key, g.waits) : null, unsure: !!g.unsure?.(key) };
+    return { kind: 'figure', name: c.name, graphic: g.name, figure: { value: cardWords.figure(key, values), declared: String(defaultValue) }, ...(waits ? { waits } : {}), word, refused, on: false };
   }
   const own = c.kind === 'action' ? c.button : null;
   const on = !!g.live && g.settled && (c.kind === 'action' && c.sets ? g.values?.[c.sets.field] === c.sets.value : !!own && g.legal(own.event) && g.showing(own.event));
@@ -114,7 +126,7 @@ export function quickState(g: QuickGraphic | undefined, b: ButtonPoint): QuickSt
 
 /** What the button says with the mark of its last press (Q4). A press without an answer keeps the last figure, marked. */
 export function quickWords(s: QuickState, mark: QuickMark['state'] | null): { word: string; value: string } {
-  const value = s.figure ? `${s.figure.value}${mark === 'unknown' ? ' ?' : ''}` : '';
+  const value = s.figure ? `${s.figure.value}${mark === 'unknown' || (s.waits?.unsure && !s.waits.to) ? ' ?' : ''}` : '';
   return { word: mark === 'sending' ? '…' : mark === 'said' ? 'Not sent' : mark === 'unknown' ? 'No answer' : s.word, value };
 }
 
@@ -127,7 +139,7 @@ export function ownAction(g: QuickGraphic | undefined, field: string, delta: num
 }
 
 /** The part of a button that `half` names: minus or plus of a figure, else the whole. Null where it is not there. */
-export function quickPart(g: QuickGraphic | undefined, b: ButtonPoint, half: -1 | 1 | 0, run: (what: QuickRun) => Promise<PressDone>): QuickPart {
+export function quickPart(g: QuickGraphic | undefined, b: QuickButton, half: -1 | 1 | 0, run: (what: QuickRun) => Promise<PressDone>): QuickPart {
   const s = quickState(g, b);
   const c = g && findQuick(g.list, b);
   const key = pointKey(b);
@@ -139,6 +151,8 @@ export function quickPart(g: QuickGraphic | undefined, b: ButtonPoint, half: -1 
   if (c.kind === 'figure') {
     const step = stepOfButton(b.by);
     const field = c.field.key;
+    // With where it goes: a finger that is down while that is changed elsewhere counts nowhere.
+    if (countsTo(b) !== 'air') return { ...common, set: `${step} to Preview`, counts: true, picks: true, run: () => run({ is: 'count', field, delta: half * step, to: 'preview' }) };
     return { ...common, set: step, counts: true, run: () => run({ is: 'count', field, delta: half * step }) };
   }
   if (c.kind === 'next') return { ...common, counts: false, run: () => run({ is: 'next' }) };

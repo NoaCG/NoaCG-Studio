@@ -88,8 +88,9 @@ export interface AirCorrections {
   /** The draft as it stands now. */
   typing: (draft: { cueId: string; values: Values } | null) => void;
   /** Fields changed on this page other than by typing in the draft (place and size, a typed form,
-   *  Undo): this page's own until it sends them. */
-  edited: (cueId: string, keys: readonly string[]) => void;
+   *  Undo): this page's own until it sends them. `waits`: by a count that waits for an Update, which a count on
+   *  air goes past. */
+  edited: (cueId: string, keys: readonly string[], waits?: boolean) => void;
   /** Somebody types these values into a cue on this page, told before its draft has them. What is carried into
    *  the draft, a teammate's save or a press of this page, is not typed. */
   typedIn: (cueId: string, values: Values) => void;
@@ -111,8 +112,9 @@ export interface AirCorrections {
    *  other and after `base`, and the figure still stands there: any other text is somebody's words. */
   newer: (graphic: string, cueId: string, key: string, base: string, ours: string, theirs: string) => 'ours' | 'theirs' | null;
   /** The held fields of `cueId`: those a press sends as they are on air, with what is there, and
-   *  whether a hold lapsed that it therefore replaces. */
-  held: (graphic: string, cueId: string) => { kept: Record<string, string>; lapsed: boolean };
+   *  whether a hold lapsed that it therefore replaces. `keys`: all of them whose text here is still
+   *  the older copy, a lapsed one too. */
+  held: (graphic: string, cueId: string) => { kept: Record<string, string>; lapsed: boolean; keys: string[] };
   /** Figures that a press of this page put on air and that are known to be there. */
   landed: (graphic: string, cueId: string, figures: Values) => void;
   /** The counts a cue has missed and can take now. `staged`: the fields that hold another row than the one on air. */
@@ -121,13 +123,16 @@ export interface AirCorrections {
   missed: (cueId: string, key: string) => boolean;
   /** Whether only counts tell the field on air from what the cue holds. */
   countedOn: (cueId: string, key: string) => boolean;
+  /** Whether what the cue holds was on air before, as far as this page knows: it may be an older copy. */
+  wasOnAir: (cueId: string, key: string) => boolean;
   /** What a cue's field last had on air, as far as this page knows: also while its graphic is off. */
   lastAired: (cueId: string, key: string) => string | undefined;
 }
 
 export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
-  /** Per graphic: the cue, and each held field with when its correction was heard, and its value. */
-  type Held = { at: number; value: string; since: number };
+  /** Per graphic: the cue, and each held field with when its correction was heard, its value, and the text
+   *  that the cue had then. */
+  type Held = { at: number; value: string; over: string; since: number };
   type Hold = { cue: string; fields: Map<string, Held> };
   const holds = new Map<string, Hold>();
   /** Per cue and field, the values it had on air, oldest first. */
@@ -138,6 +143,8 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
    *  whatever the cue shows (`edited`), made at `editedAt`. */
   const typed = new Map<string, string | null>();
   const editedAt = new Map<string, number>();
+  /** Those that nothing but a waiting count edited. */
+  const onlyWaits = new Set<string>();
   /** The cue fields whose last send from here did not land. This page's own record of air holds it
    *  all the same, since a press is applied here first. */
   const notLanded = new Set<string>();
@@ -227,11 +234,11 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
   };
   const lapsed = ({ at: heardAt }: Held) => io.now() - heardAt >= CORRECTION_KEPT_MS;
   /** A count is held with the rest of its graphic, which lasts as long: no half of a row is left. */
-  const holdCount = ({ fields }: Hold, key: string, value: string) => {
+  const holdCount = ({ cue, fields }: Hold, key: string, value: string) => {
     const since = Math.min(io.now(), ...[...fields.values()].map((field) => field.since));
     const until = io.now() - since < COUNTING_KEEPS_MS ? io.now() : Math.min(...[...fields.values()].map((field) => field.at));
     for (const field of fields.values()) field.at = until;
-    fields.set(key, { at: until, value, since });
+    fields.set(key, { at: until, value, over: io.shown(cue, key) ?? '', since });
   };
   /** The texts another page put on air that the cue does not hold. */
   const textsBehind = (graphic: string, hold: Hold | null): Values =>
@@ -330,8 +337,8 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
           notLanded.delete(field);
         }
         if (unsent || figure === shown) hold.fields.delete(key);
-        else hold.fields.set(key, { at: io.now(), value: figure, since: io.now() });
-        if (ahead) setAhead(cue, rowsAhead.get(cue)!.map((row) => (row.keys.includes(key) ? { ...row, aside: new Map(row.aside).set(key, { at: io.now(), value: figure, since: io.now() }) } : row)));
+        else hold.fields.set(key, { at: io.now(), value: figure, over: shown, since: io.now() });
+        if (ahead) setAhead(cue, rowsAhead.get(cue)!.map((row) => (row.keys.includes(key) ? { ...row, aside: new Map(row.aside).set(key, { at: io.now(), value: figure, over: shown, since: io.now() }) } : row)));
       }
       if (hold.fields.size > 0) holds.set(graphic, hold);
       else holds.delete(graphic);
@@ -363,7 +370,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         runOn(field, figure, aired, key in moved);
         meet(field, figure);
         // A chosen row leaves its mark on a figure that was on air already: that one waits for no send.
-        const unsent = mine !== undefined && !list.includes(io.shown(cueId, key) ?? '');
+        const unsent = mine !== undefined && !(mine === null && onlyWaits.has(field)) && !list.includes(io.shown(cueId, key) ?? '');
         if (key in moved && !unsent && !aheadOf(cueId, key) && Object.keys(texts).length > 0) {
           const made: Count = { figure, landed: false, undone: false, texts, run: runs.get(field)! };
           counts.set(field, made);
@@ -422,8 +429,10 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
         for (const hold of holds.values()) if (hold.cue === next.cueId) hold.fields.delete(key);
       }
     },
-    edited: (cueId, keys) => {
+    edited: (cueId, keys, waits = false) => {
       for (const key of keys) {
+        if (!waits) onlyWaits.delete(at(cueId, key));
+        else if (!typed.has(at(cueId, key))) onlyWaits.add(at(cueId, key));
         typed.set(at(cueId, key), null);
         editedAt.set(at(cueId, key), io.now());
         counts.delete(at(cueId, key));
@@ -517,13 +526,13 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
       const hold = standing(graphic);
       const kept: Record<string, string> = {};
       let lapsed = false;
-      if (hold?.cue !== cueId) return { kept, lapsed };
+      if (hold?.cue !== cueId) return { kept, lapsed, keys: [] };
       for (const [key, { at: heardAt }] of hold.fields) {
         const value = heldValue(graphic, hold, key);
         if (io.now() - heardAt >= CORRECTION_KEPT_MS) lapsed = true;
         else if (value !== undefined) kept[key] = value;
       }
-      return { kept, lapsed };
+      return { kept, lapsed, keys: [...hold.fields].flatMap(([key, { over }]) => (io.shown(cueId, key) === over ? [key] : [])) };
     },
     landed: (graphic, cueId, figures) => {
       for (const [key, figure] of Object.entries(figures)) {
@@ -557,6 +566,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
     },
     missed: (cueId, key) => counts.has(at(cueId, key)),
     countedOn: (cueId, key) => !!runs.get(at(cueId, key))?.has(io.shown(cueId, key) ?? ''),
+    wasOnAir: (cueId, key) => !!past.get(at(cueId, key))?.includes(io.shown(cueId, key) ?? ''),
     lastAired: (cueId, key) => past.get(at(cueId, key))?.slice(-1)[0],
   };
 }
