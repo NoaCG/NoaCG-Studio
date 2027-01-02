@@ -1377,6 +1377,50 @@ async function firstShow(kept, site) {
   await until(() => window.getAttribute('#undo', 'title'), 'Duplicate Topic');
   await window.click('#undo');
   await until(async () => (await view()).graphics.length, 8);
+  // A small picture is dragged to another place, and goes back with Esc. The one that is on the picture stays there.
+  const inRow = async () => (await window.locator('#strip [data-place]').evaluateAll((all) => all.map((one) => one.dataset.place))).join();
+  const was = 'Starting soon,Title,Corner,Name,Two names,Topic,List,Thank you';
+  await until(inRow, was);
+  const middle = async (title) => { const { x, y, width } = await window.locator(`#strip [data-place="${title}"]`).boundingBox(); return [x + width / 2, y + 30]; };
+  await window.click('#strip button:has-text("Starting soon")');
+  const drag = async () => {
+    await window.mouse.move(...await middle('Corner'));
+    await window.mouse.down();
+    const [x, y] = await middle('Title');
+    await window.mouse.move(x - 10, y, { steps: 8 });
+    await until(inRow, 'Starting soon,Corner,Title,Name,Two names,Topic,List,Thank you');
+  };
+  // A press that ends outside the row is no drag later.
+  await window.mouse.move(...await middle('Corner'));
+  await window.mouse.down();
+  const [x, y] = await middle('Corner');
+  await window.mouse.move(x, y + 250, { steps: 4 });
+  await window.mouse.up();
+  await window.mouse.move(x, y);
+  await window.mouse.move(...await middle('Name'), { steps: 4 });
+  assert.equal(await inRow(), was);
+  await drag();
+  await see('9a a small picture is dragged');
+  await window.keyboard.press('Escape');
+  await window.mouse.up();
+  assert.equal(await inRow(), was);
+  await drag();
+  await window.mouse.up();
+  const titlesNow = async () => (await view()).graphics.map(({ title }) => title).join();
+  await until(titlesNow, 'Starting soon,Corner,Title,Name,Two names,Topic,List,Thank you');
+  await until(() => window.getAttribute('#undo', 'title'), 'Order of the graphics');
+  assert.equal(await window.locator('#strip [aria-pressed=true]').innerText(), 'Starting soon');
+  // By key one place along, and the keyboard stays with it.
+  await window.locator('#strip [data-place="Corner"] > button').first().focus();
+  await window.keyboard.press('Alt+ArrowLeft');
+  await until(titlesNow, 'Corner,Starting soon,Title,Name,Two names,Topic,List,Thank you');
+  await until(inRow, 'Corner,Starting soon,Title,Name,Two names,Topic,List,Thank you');
+  assert.equal(await at(), `see-${folder.Corner}`);
+  await see('9a another order');
+  await window.click('#undo');
+  await until(titlesNow, 'Starting soon,Corner,Title,Name,Two names,Topic,List,Thank you');
+  await window.click('#undo');
+  await until(inRow, was);
   // After the mouse no small picture has the keyboard, so the space bar plays.
   await window.click('#strip button:has-text("Topic")');
   assert.equal(await window.evaluate(() => document.activeElement === document.body), true);

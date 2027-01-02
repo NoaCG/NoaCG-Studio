@@ -320,6 +320,9 @@ details pre { margin-top: 6px; max-height: 220px; overflow: auto; white-space: p
 #attention .lacks p { color: var(--mid); }
 #attention small { color: var(--dim); }
 #strip .t { position: relative; flex: none; border-radius: 7px; }
+#strip.arranging, #strip.arranging * { cursor: grabbing; }
+#strip .moving { opacity: .55; }
+#strip .moving i { outline: 2px dashed var(--amber); outline-offset: 1px; }
 input.tick, #whichones input { appearance: none; flex: none; width: 20px; height: 20px; margin: 0; padding: 0; border: 1.5px solid #fff; border-radius: 6px; background: #0d0f13b8; cursor: pointer; }
 #whichones input { width: 18px; height: 18px; border-color: var(--field); }
 input.tick:checked, #whichones input:checked { border-color: #3aa0ff; background: #3aa0ff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5 6.5 12 13 4.5' fill='none' stroke='%23001428' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 14px no-repeat; }

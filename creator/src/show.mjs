@@ -590,6 +590,77 @@ export function moved(rundown, rows, at, by) {
   return { ...rundown, cues };
 }
 
+/** The running order after one graphic got another place in the row of the window, where each one stands by its first cue.
+ *  Of its cues those go along that would hold it back, or that stand together with the first. A graphic without a cue gets one
+ *  where its place would not be known otherwise. Folders are as Studio has them: one that goes up with one Take stays whole,
+ *  and out of another one a cue can be taken, or put into it.
+ *  @param {object | null} rundown @param {string[]} order the titles in the row, of `strip`
+ *  @param {string[]} titles of the graphic, or of all its versions @param {string | null} before the title of the next place, or null for the last
+ *  @returns {object | null} `rundown` itself when nothing changes */
+export function arranged(rundown, order, titles, before) {
+  const all = unique(order.map(text).filter(Boolean));
+  const moving = unique(titles.map(text)).filter((title) => all.includes(title));
+  const next = before === null ? null : text(before);
+  if (!moving.length || moving.length === all.length || moving.includes(next) || (next !== null && !all.includes(next))) return rundown;
+  const file = rundown ?? { cues: [] };
+  const named = new Set(file.cues.map(titleOf));
+  const read = readHandover(file);
+  const held = typeof read === 'string' ? read : resolveHandover(rowsOf(file, all), { folders: read.folders ?? [] });
+  const folders = typeof held === 'string' ? [] : held.folders;
+  const whole = new Set(folders.filter(({ mode }) => mode === 'together').map(({ name }) => name));
+  /** As Studio has them: the cues of a folder stand together, where the first of them stands. */
+  const gathered = (those) => folders.reduce((now, { name }) => {
+    const at = now.findIndex(({ folder }) => folder === name);
+    return at < 0 ? now : now.filter(({ folder }) => folder !== name).toSpliced(at, 0, ...now.filter(({ folder }) => folder === name));
+  }, those);
+  let rows = gathered([...file.cues, ...all.filter((title) => !named.has(title)).map((title) => ({ graphic: title, label: title }))]
+    .map((cue, i) => ({ cue, title: titleOf(cue), new: i >= file.cues.length, folder: folders.find((one) => one.rows.includes(i))?.name ?? null })));
+
+  let to = next === null ? rows.findLastIndex(({ title }) => title && !moving.includes(title)) + 1 : rows.findIndex(({ title }) => title === next);
+  const mine = new Set(moving.flatMap((title) => {
+    const first = rows.findIndex((row) => row.title === title);
+    const end = rows.findIndex((row, i) => i > first && (row.title !== title || row.folder !== rows[first].folder));
+    return rows.filter((row, i) => row.title === title && (first < to ? i < to : i < (end < 0 ? rows.length : end)));
+  }));
+  const beside = () => [rows.findLast((row, i) => i < to && !mine.has(row)), rows.find((row, i) => i >= to && !mine.has(row))].map((row) => row?.folder ?? null);
+  // Out of a folder that goes up with one Take nothing is taken: the whole folder goes, unless all that moves stays within it.
+  const around = beside();
+  const [one, ...others] = new Set([...mine].map(({ folder }) => folder));
+  const within = !others.length && around.includes(one);
+  const taken = new Set(within ? [] : [...mine].map(({ folder }) => folder).filter((folder) => whole.has(folder)));
+  for (const row of rows) if (taken.has(row.folder)) mine.add(row);
+  let into = around[0] === around[1] ? around[0] : null;
+  const stayWhole = [...mine].some(({ folder }) => whole.has(folder) && folder !== into);
+  const clear = [...mine].every(({ cue }) => rows.filter((row) => labelOf(row.cue) === labelOf(cue)).length === 1);
+  // Another folder that would be empty by it, and lose its pin, stays beside it.
+  const emptied = [...mine].some(({ folder }) => folder && folder !== into && rows.every((row) => row.folder !== folder || mine.has(row)));
+  if (into && (stayWhole || emptied || !clear || (whole.has(into) && [...mine].some(({ folder }) => folder !== into)))) {
+    // Past it, from where the graphic comes.
+    const first = rows.findIndex(({ folder }) => folder === into);
+    to = rows.findIndex((row) => mine.has(row)) < first ? rows.findLastIndex(({ folder }) => folder === into) + 1 : first;
+    into = null;
+  }
+  const near = beside();
+  const folderNow = ({ folder }) => into ?? (near.includes(folder) || rows.every((row) => row.folder !== folder || mine.has(row)) ? folder : null);
+  // A whole folder keeps its own order. Versions stand in theirs.
+  const along = (taken.size ? rows.filter((row) => mine.has(row)) : [...mine]).map((row) => ({ ...row, folder: folderNow(row) }));
+  // Versions with cues in and out of a folder can come between its cues.
+  rows = gathered([...rows.slice(0, to).filter((row) => !mine.has(row)), ...along, ...rows.slice(to).filter((row) => !mine.has(row))]);
+
+  // The ones at the end that no row named stand there without one too, in their own order.
+  for (let last = Infinity; rows.at(-1)?.new && !rows.at(-1).folder && all.indexOf(rows.at(-1).title) < last;) last = all.indexOf(rows.pop().title);
+  if (isDeepStrictEqual(unique([...rows.map(({ title }) => title).filter(Boolean), ...all]), all)) return rundown;
+  // A name can be longer than a cue's may be.
+  const cues = rows.map(({ cue, folder, new: isNew }) => (isNew && !folder && cue.label.length > LONGEST.label ? { ...cue, label: cue.label.slice(0, LONGEST.label).trim() } : cue));
+  if (!folders.length) return { ...file, cues };
+  const now = file.folders.map((one) => {
+    const has = rows.filter(({ folder }) => folder === text(one.name)).map(({ cue }) => labelOf(cue));
+    const kept = one.cues.filter((label) => has.includes(text(label)));
+    return { ...one, cues: [...kept, ...has.filter((label) => !kept.map(text).includes(label))] };
+  });
+  return { ...file, cues, folders: now };
+}
+
 // ── What changed ───────────────────────────────────────────────────────────────────────────────
 
 const of = (row) => titleOf(row) || kindOf(row);
