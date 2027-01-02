@@ -4,8 +4,8 @@ import { uuid } from '../../model/id';
 import { cueUsed, goesWith, type CueStays, type MadeStep, type NewCue } from '../../model/buttonCue';
 import { asksFirst } from '../../model/askFirst';
 import { onlyPressed } from '../../model/onlyPressed';
-import { buttonKey, pointKey, toPreview, type ButtonPoint, type DashboardButton, type DashboardColor, type DashboardPage } from '../../model/dashboardPages';
-import { addButton, addGroup, addGroupOf, addPage, fillFromRundown, hasButtons, isBoardCue, isBoardFolder, moveButton, moveGroup, nearestPage, pointButton, removePage, renamePage, stepPage, takeBack, type GroupOf, type PagesEdit, type PagesStep } from '../../model/dashboardEdit';
+import { buttonKey, pointKey, previewsFirst, toPreview, type ButtonPoint, type DashboardButton, type DashboardColor, type DashboardPage } from '../../model/dashboardPages';
+import { addButton, addGroup, addGroupOf, addPage, fillFromRundown, hasButtons, isBoardCue, isBoardFolder, moveButton, moveGroup, nearestPage, pointButton, removePage, renamePage, setPress, stepPage, takeBack, type GroupOf, type PagesEdit, type PagesStep } from '../../model/dashboardEdit';
 import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonPressIo, type ButtonState } from '../../control/buttonPress';
 import { folderName } from '../../model/rundownRows';
 import { readDashboardView, writeDashboardView } from '../../model/dashboardView';
@@ -70,6 +70,8 @@ export interface BoardPreview {
   put: (of: OnPreview) => void;
   /** Why a Take of it, pressed at `at`, may be meant for what was there a moment before; or null. */
   turned: (target: string, at: number) => string | null;
+  /** A press that was to put something there did nothing. */
+  missed: () => void;
   facts: Pick<BoardVerbFacts, 'view' | 'folder'>;
   /** Any verb but Take. */
   run: (verb: Exclude<BoardVerb, 'take'>, at: number) => void;
@@ -92,7 +94,7 @@ const DOUBLE_MS = 500;
  * control/buttonPress.ts; every edit is one of model/dashboardEdit.ts, run on the newest saved pages.
  * Nothing here knows what is on air, and nothing here is sent but through `send`.
  */
-export default function Dashboard({ show, state, facts, ask, send, preview, quick, runQuick, lists, quickOffers, note, edit, makeCue, takeBackMade, servers, onRemoveCue, colorOf, readOnly, live, shown, onEditCue, handle }: {
+export default function Dashboard({ show, state, facts, ask, send, preview, quick, runQuick, lists, quickOffers, note, edit, makeCue, takeBackMade, servers, onRemoveCue, colorOf, readOnly, live, olderPage, shown, onEditCue, handle }: {
   show: Show;
   state: DashboardState;
   /** What the page knows of a button now: of its cue, or its folder. `judged`: with why its Take would not go. */
@@ -120,6 +122,8 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
   readOnly: boolean;
   /** Up reaches an output: only then is it red. */
   live: boolean;
+  /** Another open page is too old to put a press on Preview. */
+  olderPage: boolean;
   /** False behind the Data or Interaction page. */
   shown: boolean;
   onEditCue: (cueId: string) => void;
@@ -240,7 +244,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
   /** When each button was drawn that somebody else had changed between air and PREVIEW. */
   const changedAt = useRef(new Map<string, number>());
   const presses = useBoardPresses({ drawn, facts: (target) => facts(targets.byTarget.get(target) ?? { kind: 'cue', target }, true), ask, send, note, cueOf: (button) => targets.byButton.get(button) ?? null, quickOf,
-    heldBack: (button, at) => (at < (changedAt.current.get(button) ?? -Infinity) + TURN_HOLD_MS ? 'What this button does was just changed on another screen, so nothing was sent.' : null) });
+    heldBack: (button, at) => (at < (changedAt.current.get(button) ?? -Infinity) + TURN_HOLD_MS ? 'What this button does was just changed on another screen, so nothing was sent.' : null), missed: preview.missed });
   useImperativeHandle(handle, () => ({ over: presses.over, picking: presses.picking }), [presses.over, presses.picking]);
   // The page turned, whoever turned it, or Arrange opened under a finger.
   const { cancel } = presses;
@@ -560,6 +564,13 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
           <button type="button" className={`pd-strip-arrow${dotted(pages.slice(at + 1))}`} disabled={at < 0 || at === pages.length - 1} onClick={() => turn(1)} aria-label={`Next page${dotted(pages.slice(at + 1)) && ', on air there'}`} title="Next page (Page Down)" data-turns={1} data-testid="dashboard-next">›</button>
           {!readOnly && <button type="button" className="pd-strip-arrow" onClick={plus} aria-label="Add a page" title="Add a page" data-testid="dashboard-add-page">+</button>}
         </div>
+        {page && arranging && !readOnly && (
+          <span className="pd-strip-choice" role="group" aria-label="Buttons on this page go" data-testid="dashboard-press-choice">
+            <span>Buttons:</span>
+            {[false, true].map((to) => <button key={String(to)} type="button" aria-pressed={previewsFirst(page) === to} onClick={() => { if (previewsFirst(page) !== to) change(setPress(page.id, to)); }}>{to ? 'To Preview' : 'Straight to air'}</button>)}
+          </span>
+        )}
+        {page && arranging && !readOnly && olderPage && <span className="pd-strip-older" title="This show is also open in an older NoaCG page, where every press goes straight to air. Reload that page first." data-testid="dashboard-older">Older page open</span>}
         <span className="pd-strip-space" />
         {arranging ? (
           <>
@@ -653,6 +664,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
       {state.side === 'arrange' && page && (
         <DashboardArrange
           show={show}
+          olderPage={olderPage}
           pages={pages}
           page={page}
           chosen={chosen}
