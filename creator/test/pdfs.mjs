@@ -79,6 +79,18 @@ BT /F1 40 Tf 48 TL 1 0 0 1 200 600 Tm (Welcome to) Tj T* [(T) 120 (o)] TJ ET
 BT /F1 40 Tf 1 0 0 1 200 300 Tm (12\\240000 for you) Tj ET`),
   // Each text begins anew at the corner of the page.
   'by steps.ai': () => pdf('0 g BT /F1 40 Tf 100 700 Td (First) Tj ET BT 200 200 Td (Second) Tj ET'),
+  // See-through words, and a word of another colour that stands off the page.
+  'hardly there.ai': () => pdf(`/G1 gs 0 g ${text('WATERMARK', 200, 700)}/G0 gs BT /F1 60 Tf 1 0 0 1 1500 185 Tm (Visible words) Tj 1 0 0 rg ( tail) Tj ET BT /F1 40 Tf 30 Tw 1 0 0 1 200 400 Tm (Set wide apart) Tj ET`, {
+    resources: '/ExtGState << /G1 << /ca 0.2 >> /G0 << /ca 1 >> >>',
+  }),
+  // A typeface that the file draws by itself: one in the colour of the text, one in red.
+  'own letters.ai': () => pdf(`0 0 1 rg ${text('AAA', 200, 700, 60, 'F2')}${text('AAA', 200, 400, 60, 'F3')}`, {
+    resources: '/Font << /F2 20 0 R /F3 21 0 R >>',
+    more: {
+      ...Object.fromEntries([[20, 22], [21, 23]].map(([font, letter]) => [font, `<< /Type /Font /Subtype /Type3 /Name /Drawn /FontDescriptor << /Type /FontDescriptor /FontName /Drawn /Flags 4 >> /FontBBox [0 0 700 700] /FontMatrix [0.001 0 0 0.001 0 0] /FirstChar 65 /LastChar 65 /Widths [800] /Encoding << /Type /Encoding /Differences [65 /A] >> /CharProcs << /A ${letter} 0 R >> /Resources << >> >>`])),
+      22: stream('', '800 0 0 0 700 700 d1 0 0 700 700 re f'), 23: stream('', '800 0 d0 1 0 0 rg 0 0 700 700 re f'),
+    },
+  }),
   'ticker.ai': () => pdf(`${BAR}1 1 1 rg BT /F1 60 Tf 1 0 0 1 190 165 Tm ${Array.from({ length: 12 }, (_, i) => `(Headline ${i + 1} ) Tj`).join(' ')} ET
 BT /F1 40 Tf 48 TL 12 Tc 1 0 0 1 200 600 Tm (HOST) Tj 0 Tc T* (Anna Smith) Tj ET`),
   // Cut in the middle, so its letters are a picture.

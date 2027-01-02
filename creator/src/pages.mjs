@@ -130,6 +130,7 @@ export function checked(got, { label, page }) {
     ...pictures.filter((one) => one.words).map((one) => ({ name: one.words, path: [], state: 'picture', notes: ['these words are a picture, so nobody can type them'] })),
     ...all(said.hidden, 60).map((one) => ({ name: words(one, 80), path: [], state: 'not kept', notes: ['this layer is hidden in the file'] })),
     ...(said.hidden?.length > 60 ? [{ name: `${said.hidden.length - 60} more layers`, path: [], state: 'not kept', notes: ['these layers are hidden in the file'] }] : []),
+    ...all(said.apart, 60).map((one) => ({ name: words(one, 80), path: [], state: 'editable', notes: ['its words stand at another distance in the file'] })),
     ...faces.filter((one) => one.carried && one.weight !== one.wanted).map((one) => ({ name: one.name, path: [], state: 'editable', notes: [`drawn in ${one.family} ${one.weight}, because NoaCG has no ${one.wanted}`] })),
   ];
   return {

@@ -122,6 +122,14 @@ function read(OPS, { fnArray, argsArray }, { page, layersOf, objects, view, box:
     return { kind, stops, p0, p1, r0, r1, m: matrix ? mul(m, matrix) : m };
   };
 
+  // Letters that the file draws in colours of its own, or as photos.
+  const COLOURS = new Set([...PAINTS, OPS.setFillRGBColor, OPS.setStrokeRGBColor, OPS.setFillColorN, OPS.setStrokeColorN].filter((one) => one !== OPS.paintImageMaskXObject && one !== OPS.showText && one !== OPS.paintSolidColorImageMask));
+  const known = new Map();
+  const coloured = (font) => {
+    if (!known.has(font)) known.set(font, [...font.charProcOperatorList?.values() ?? []].some((one) => one.fnArray.some((each) => COLOURS.has(each))));
+    return known.get(font);
+  };
+
   for (let i = 0; i < fnArray.length; i += 1) {
     const [fn, args] = [fnArray[i], argsArray[i]];
     if (fn === OPS.beginText) { block += 1; now.tm = [1, 0, 0, 1, 0, 0]; now.x = now.y = now.lineX = now.lineY = 0; linked = false; }
@@ -256,6 +264,7 @@ function read(OPS, { fnArray, argsArray }, { page, layersOf, objects, view, box:
         if (!linked) chain += 1;
         linked = true;
         const piece = written(now, args[0]);
+        if (now.font.isType3Font && coloured(now.font)) piece.rough = true;
         // Letters as a hole for what comes next cannot be said as text.
         if (now.mode >= 4) no('text as a cut');
         if (piece.advance) now.x += piece.advance;
@@ -327,7 +336,8 @@ function written(now, glyphs) {
   const mirrored = upright[0] * upright[3] - upright[1] * upright[2] > 0;
   const rough = bad || !square || mirrored || Math.abs(long / tall - 1) > 0.02;
   const box = boxed(upright, [0, -0.3 * Math.abs(size), x, Math.abs(size)]);
-  return { text: letters.map((one) => one.text).join(''), letters, rough, advance, x0, y0, x1, y1, turn, size: tall, font, box };
+  const apart = Math.abs(now.words) > 0.08 * Math.abs(size) && letters.some((one) => one.text === ' ');
+  return { apart, text: letters.map((one) => one.text).join(''), letters, rough, advance, x0, y0, x1, y1, turn, size: tall, font, box };
 }
 
 /** What a cut takes away of a text: its letters from their foot to their top, and below it where one of them goes there. */
@@ -358,7 +368,7 @@ function texts(all) {
       if (Math.abs(off) < 0.03 * one.size && along > -0.25 * one.size && along < JOINS * one.size) {
         before.letters.at(-1).gap = along / one.size;
         before.letters.push(...one.letters);
-        Object.assign(before, both(before, one), { x1: one.x1, y1: one.y1, ops: [...before.ops, ...one.ops], box: around([before.box.slice(0, 2), before.box.slice(2), one.box.slice(0, 2), one.box.slice(2)]) });
+        Object.assign(before, both(before, one), { apart: before.apart || one.apart, x1: one.x1, y1: one.y1, ops: [...before.ops, ...one.ops], box: around([before.box.slice(0, 2), before.box.slice(2), one.box.slice(0, 2), one.box.slice(2)]) });
         continue;
       }
     }
@@ -405,7 +415,7 @@ function paragraphs(all) {
       if (how && (!first.lines || first.how === how) && down > 0.7 * one.size && down < LEADING * one.size && Math.abs(down - step) < 0.1 * one.size) {
         first.lines ??= [{ ...first }];
         first.lines.push(one);
-        Object.assign(first, both(first, one), one.letters.length > first.letters.length && { spacing: one.spacing }, { how, anchor: how, ops: [...first.ops, ...one.ops], box: around([first.box.slice(0, 2), first.box.slice(2), one.box.slice(0, 2), one.box.slice(2)]) });
+        Object.assign(first, both(first, one), { apart: first.apart || one.apart }, one.letters.length > first.letters.length && { spacing: one.spacing }, { how, anchor: how, ops: [...first.ops, ...one.ops], box: around([first.box.slice(0, 2), first.box.slice(2), one.box.slice(0, 2), one.box.slice(2)]) });
         continue;
       }
     }
@@ -449,13 +459,13 @@ function apart(one, other, width, height) {
 /** Whether the page has its letters where the texts of the drawing do not stand, or none where one stands. */
 function astray(lines, ink, width, height) {
   const covered = new Uint8Array(width * height);
-  const on = (i) => ink[i * 4 + 3] > 64;
+  const on = (i) => ink[i * 4 + 3] > 8;
   for (const { box, size, clips } of lines) {
     const pad = 0.25 * size;
     const [l, t, r, b] = [Math.max(0, Math.floor(box[0] - pad)), Math.max(0, Math.floor(box[1] - pad)), Math.min(width, Math.ceil(box[2] + pad)), Math.min(height, Math.ceil(box[3] + pad))];
     let any = false;
     for (let y = t; y < b; y += 1) for (let i = y * width + l; i < y * width + r; i += 1) { covered[i] = 1; any ||= on(i); }
-    if (!any && !clips.length) return true;
+    if (!any && !clips.length && !empty(meet(box, [0, 0, width, height]))) return true;
   }
   let [all, outside] = [0, 0];
   for (let i = 0; i < covered.length; i += 1) if (on(i)) { all += 1; if (!covered[i]) outside += 1; }
@@ -650,7 +660,7 @@ export async function layersOf(lib, pdf, number, { paper }) {
   return {
     svg, picture: await blobOf(whole.canvas, 'image/png'),
     report: {
-      width, height, pictureOpaque: opaque, share, hidden: [...hidden],
+      width, height, pictureOpaque: opaque, share, hidden: [...hidden], apart: all.filter((one) => one.kind === 'text' && one.apart).map(({ text }) => text.trim()),
       texts: all.filter(({ kind }) => kind === 'text').map((one) => (one.lines ?? [one]).map(({ text }) => text.trim()).join('\n')),
       pictures: cutOuts.filter(({ said }) => said).map(({ image: photo, text, words = '' }) => ({ photo: Boolean(photo), text: Boolean(text), words: words.trim() })),
       shapes: all.filter(({ kind }) => kind === 'shape').length, faces,
