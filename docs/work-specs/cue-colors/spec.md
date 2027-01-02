@@ -322,6 +322,72 @@ design. If outputs must rewrite more than phase 1 taught them, the number they r
   a box until giving the root an explicit black is proved harmless.
 - **HTML graphics (phase 3):** an icon or border that follows its text's color (`currentColor`) changes with Text.
 
+## Phase notes
+
+### Phase 1: the rules it is built by
+
+Written on 2 January 2027, before any code.
+
+**Drawing (`src/model/paints.ts`, pure).** R1 to R7.
+
+- R1. Only a drawing with `SVG_DESIGN_MARKER` in its script is rewritten, and only if it isn't held back: a
+  `NOACG_BEHAVIOUR` literal that `parseBehaviourData` can't read, a `ring` rule, both a `write` and a `look`
+  rule, or `function stopCreditsRoll`. Everything else composes to the same bytes as on main, script included.
+- R2. `composeDocument` rewrites only a document that can be told a style (`liveControl`) and isn't the
+  editor's (`authoring`, `canvasControl`, `simulate`). Thumbnails, validation and the editor keep main's bytes.
+- R3. The CSS reader knows style rules, and the same inside `@media`, `@supports`, `@layer`, `@container` and
+  `@keyframes`. Any other at-rule is passed over whole. Unbalanced text or a rule nested in a rule leaves the
+  whole graphic as it is, never half of it.
+- R4. A value is rewritten only when every part of it is known, since a browser drops a declaration it can't
+  read and uses the one before, but doesn't do so once the value holds a `var()`. So: one color literal for
+  `color`, `fill`, `stroke`, `stop-color`, `background-color` and the single border and outline colors; one
+  to four for `border-color`; known widths, styles and one literal for the border and outline shorthands; known
+  positions, sizes, repeats, `url()` and linear or radial gradients for `background` and `background-image`.
+  Anything else in the value leaves that declaration alone. `!important` stays where it is.
+- R5. In the markup only the paint attributes of elements inside `<svg>`, `style` attributes and `<style>`.
+  Never comments, scripts or CDATA. Inside `<mask>`, `<clipPath>` and `<filter>` attributes stay, and one rule sets
+  the names back there, so a class shared with a mask can't change what the mask shows.
+- R6. A color is read strictly as CSS reads it. Alpha 0 is left alone. The name holds the color, and its alpha when below 1.
+- R7. Twice gives the same text as once, and the unwrap gives back the exact bytes from before.
+
+**Record and wire.** R8 to R10.
+
+- R8. `paint-` or `ink-` with six or eight letters a to p. In the record: a color or an empty value. On the wire: a color.
+  A value that is neither is dropped by itself, and place and size still apply.
+- R9. One test, `isColourVar`, in `measureStyleKey`, `ownStyle`, `adjustedSays` and `styleWords`.
+- R10. An output's report carries `paints: 1`. Nothing reads it for the user before phase 2.
+
+**An Update with only a color.** R11 to R14.
+
+- R11. The stage marks the Update when the look it puts on differs from the one on in colors alone, and in at
+  least one. The HTML overlay's relay receiver compares its root before and after: transform, type and every
+  variable that isn't a color.
+- R12. Only a marked drawing's document carries the code that acts on it. It keeps every value given to `update()`
+  by anyone and every payload `noacgApplyPayload` took. It calls `update()` as today unless the graphic is up
+  and every value sent equals the one kept. Up: a play or snap since the last stop, and not every machine group at its
+  initial state. One `update()` whose argument it can't read ends this for the life of the document.
+- R13. A skipped Update still sets the colors, answers, is recorded and is reported as before.
+- R14. An Update without a color change, typed data, `settle`, or a Take's own Update while the graphic is down: as today.
+
+**Exports.** R15 to R17.
+
+- R15. `exportTemplateFor` rewrites a graphic only when its default or one of its cues carries a `paint-` or `ink-` name.
+  Every other package keeps its bytes, except that the OGraf module changes for a graphic with style variables (R16).
+- R16. OGraf's offline frame gets the baked variables on its root before `prepare` (#5461).
+- R17. The import door unwraps after the package's `sourceHash` check.
+
+**Must stay as on main:** every picture with no color set; every byte of a graphic that isn't rewritten; the
+four roles; place, size and type; what Take, Out, Next and events do; saved shows; video renders.
+
+**Left out on purpose:** the hosted receiver block (`control/hostedReceiver.ts`). No export has put it in a file
+for a long time, only tests call it, and blocks in old files can't be changed.
+
+**Failure cases, each a test:** a class shared by a shape and a mask; a declaration with an unknown function after
+a plain one; a stylesheet cut off; a fill read by a script; an entity in a `style` attribute; two alphas of one color; a cue
+that masks the graphic's color; a value changed by an event, by a partial Update or by the host before the
+color; a countdown stopped by Out and taken again with a new color; two color Updates in a row; color with
+place, type or value; an old output; a package exported, imported and exported again.
+
 ## Evidence
 
 A trial in a local copy on main 8ce96eec, not for landing. 225 drawings compared at 1920 by 1080: 224
