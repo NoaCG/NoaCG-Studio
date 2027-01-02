@@ -138,7 +138,7 @@ export function RendererRows({
             <span className="pd-pp-state" data-testid="ready-state">
               {line.gone ? (line.tone === 'bad' ? 'Lost' : 'Reconnecting…') : line.state}
             </span>
-            {paths[line.id] && !line.gone && (
+            {paths[line.id] && !line.gone && !line.retired && (
               <span className={`pd-pp-state pd-pp-path pd-pp-path--${paths[line.id].tone}`} data-testid="ready-path" title="Command path, from the last check">
                 {paths[line.id].text}
               </span>

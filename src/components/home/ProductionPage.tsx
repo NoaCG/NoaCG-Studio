@@ -1803,6 +1803,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     hostedSlug && isBackendConfigured() ? (show?.id ?? null) : null,
     livePresence,
     false,
+    publishedScenesAt,
   );
   /** What this page has heard of the OBS scene links since it opened (obs-scenes OS3 M3, M5): when
    *  each scene's link was last present and the OBS scenes it went on program in. */
@@ -2146,6 +2147,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     presence: livePresence,
     expected: expectedOutputs,
     published: publishedVer,
+    scenes: publishedScenesAt,
     unpublishedChanges,
     recheckChanges: checkUnpublished,
     publish: () => preparePublishRef.current(),
@@ -6080,7 +6082,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const serverOnly = selectedFolder ? held.length > 0 && held.every(isServerCue) : !!selectedPlayoutItem;
     return takeTargets({
       published: !!hostedSlug,
-      outputs: readiness.outputs.filter((line) => line.present).length,
+      outputs: readiness.outputs.filter((line) => line.present && !line.retired).length,
       caspar: casparOn ? `${playoutSettings.channel}-${playoutSettings.layer}` : null,
       casparLoaded: outputSlot?.holds === 'ours',
       serverAdapter: selectedFolder
