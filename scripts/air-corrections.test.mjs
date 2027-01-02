@@ -19,8 +19,8 @@ function rig() {
     now: () => at.now,
   });
   /** Another page's Update, Take or press: heard, then applied to air's record. */
-  const hear = (figures, alone) => {
-    corrections.heard('Strap', 'c1', figures, alone ? Object.keys(figures) : []);
+  const hear = (figures, alone, counts) => {
+    corrections.heard('Strap', 'c1', figures, alone ? Object.keys(figures) : [], counts ? Object.keys(figures) : []);
     at.live = 'c1';
     at.aired = { ...at.aired, ...figures };
   };
@@ -301,12 +301,12 @@ test('of two figures presses put on air the later is newer, and nothing else dec
   r.save({ f0: '1' });
   r.at.aired = { f0: '1', f1: 'Host' };
   assert.equal(newer('0', '1', '9'), null, 'no press');
-  r.hear({ f0: '2' }, true);
-  r.hear({ f0: '3' }, true);
+  r.hear({ f0: '2' }, true, true);
+  r.hear({ f0: '3' }, true, true);
   assert.equal(newer('1', '3', '2'), 'ours');
   assert.equal(newer('1', '2', '3'), 'theirs');
   assert.equal(newer('1', '4', '3'), null, 'this page\'s own is not on air');
-  r.hear({ f0: '4' }, true);
+  r.hear({ f0: '4' }, true, true);
   assert.equal(newer('3', '4', '2'), null, 'set back to a figure from before the save both changed');
   assert.equal(newer('1', '2', '3'), 'theirs', 'both behind air: the later one');
   r.type({ f0: '2' });
@@ -318,13 +318,13 @@ test('a press that never reached the output does not decide, once later ones hav
   const newer = (base, ours, theirs) => r.corrections.newer('Strap', 'c1', 'f0', base, ours, theirs);
   r.save({ f0: '0' });
   r.at.aired = { f0: '0', f1: 'Host' };
-  r.hear({ f0: '1' }, true);
-  r.hear({ f0: '2' }, true);
+  r.hear({ f0: '1' }, true, true);
+  r.hear({ f0: '2' }, true, true);
   assert.equal(newer('0', '2', '1'), 'ours');
   const undo = r.corrections.sent('Strap', 'c1', { f0: '1' }, { f0: '1' });
   undo();
-  r.hear({ f0: '3' }, true);
-  assert.equal(newer('0', '2', '1'), null);
+  r.hear({ f0: '3' }, true, true);
+  assert.equal(newer('0', '2', '1'), 'ours', 'the 2 came after the 1 that was on air');
 });
 
 test('text an Update put on air never decides, before or after a press (#4187)', () => {
@@ -334,11 +334,11 @@ test('text an Update put on air never decides, before or after a press (#4187)',
   r.hear({ f0: 'Ann' });
   r.hear({ f0: 'Bob' });
   assert.equal(newer('Guest', 'Bob', 'Ann'), null);
-  r.hear({ f0: '7' }, true);
-  r.hear({ f0: '8' }, true);
+  r.hear({ f0: '7' }, true, true);
+  r.hear({ f0: '8' }, true, true);
   assert.equal(newer('6', '8', '7'), 'ours');
   r.out();
-  assert.equal(newer('6', '8', '7'), null, 'off air');
+  assert.equal(newer('6', '8', '7'), 'ours', 'off air the last one still stands');
   r.at.live = 'c1';
   r.hear({ f0: '9' });
   assert.equal(newer('6', '8', '7'), null, 'an Update ended the run of presses');
@@ -936,4 +936,108 @@ test('a count that makes the cue\'s old figure by chance is held while its row i
   r.save({ votes: '10' });
   r.at.now += CORRECTION_KEPT_MS;
   assert.deepEqual(r.held(), { kept: {}, lapsed: false, keys: [] });
+});
+
+test('a figure that only counts moved on is newer than the cue\'s, until something else changes it (L13)', () => {
+  const made = () => {
+    const r = rig();
+    r.save({ votes: '10' });
+    r.at.aired.votes = '10';
+    r.by = (votes, counted = true) => { r.corrections.heard('Strap', 'c1', { votes }, ['votes'], counted ? ['votes'] : []); r.at.aired.votes = votes; };
+    r.on = () => r.corrections.countedOn('Strap', 'c1', 'votes');
+    r.by('11');
+    r.by('12');
+    return r;
+  };
+  const r = made();
+  r.at.now += 60_000;
+  assert.equal(r.on(), '12');
+  r.at.live = null;
+  assert.equal(r.on(), '12', 'off air');
+  r.take('c1', { votes: '12' });
+  r.at.live = 'c1';
+  assert.equal(r.on(), '12', 'taken again');
+  r.save({ votes: '12' });
+  assert.equal(r.on(), null, 'the cue has it');
+  r.save({ votes: '9' });
+  assert.equal(r.on(), null, 'never on air: somebody put it there');
+  const other = made();
+  other.by('30', false);
+  assert.equal(other.on(), null, 'another figure altogether');
+  const typed = made();
+  typed.type({ votes: '11' });
+  assert.equal(typed.on(), null, 'typed back here');
+  const mine = made();
+  const undo = mine.take('c1', { votes: '13' }, { votes: 1 });
+  mine.at.aired.votes = '13';
+  assert.equal(mine.on(), '13');
+  undo();
+  assert.equal(mine.on(), null, 'a press that did not go');
+  const next = made();
+  next.save({ f0: 'Next', votes: '11' });
+  next.corrections.rowCame('Strap', 'c1', ['f0', 'votes']);
+  assert.equal(next.on(), null, 'the next row, saved and not sent');
+  const over = counted();
+  over.undo();
+  over.save({ f0: 'Newer', votes: '50' });
+  assert.equal(over.corrections.countedOn('Strap', 'c1', 'votes'), null, 'nor one over another page\'s row');
+});
+
+test('the order of the counts on air: a figure met again, refused presses, this page\'s own row heard back (L13)', () => {
+  const made = (...figures) => {
+    const r = rig();
+    r.save({ votes: '1' });
+    r.at.aired.votes = '1';
+    r.by = (votes, counted = ['votes']) => { r.corrections.heard('Strap', 'c1', { votes }, ['votes'], counted); r.at.aired.votes = votes; };
+    r.newer = (base, ours, theirs) => r.corrections.newer('Strap', 'c1', 'votes', base, ours, theirs);
+    r.on = () => r.corrections.countedOn('Strap', 'c1', 'votes');
+    for (const figure of figures) r.by(figure);
+    return r;
+  };
+  const back = made('2', '3', '2');
+  assert.equal(back.newer('1', '2', '3'), 'ours', 'down again to the 2');
+  assert.equal(made('2', '3').newer('1', '3', '1'), 'ours', 'theirs is as it was');
+  assert.equal(made('2', '3').newer('2', '1', '2'), null, 'ours is from before it');
+  const r = made('2');
+  const first = r.take('c1', { votes: '3' }, { votes: 1 });
+  r.at.aired.votes = '3';
+  r.take('c1', { votes: '4' }, { votes: 1 });
+  r.at.aired.votes = '4';
+  first();
+  r.take('c1', { votes: '5' }, { votes: 1 });
+  r.at.aired.votes = '5';
+  assert.equal(r.newer('1', '5', '3'), null, 'the 3 never reached the output');
+  assert.equal(r.newer('1', '5', '4'), 'ours', 'and the 4 did');
+  const words = made('2');
+  for (const votes of ['A', 'B']) {
+    words.take('c1', { votes }, { votes: 1 });
+    words.at.aired.votes = votes;
+  }
+  assert.equal(words.newer('2', 'B', 'A'), null, 'a text that an action puts on air is no count');
+  const apart = made();
+  apart.save({ votes: '50' });
+  apart.by('2');
+  apart.save({ votes: '60' });
+  assert.deepEqual(apart.corrections.held('Strap', 'c1').kept, { votes: '2' }, 'a cue that never held a figure of these');
+  const own = made('2', '3');
+  own.by('2', null);
+  assert.equal(own.on(), '2', 'a count of this page, heard back late, is a count still');
+  const edited = made('2', '3');
+  assert.equal(edited.on(), '3');
+  edited.corrections.edited('c1', ['votes']);
+  assert.equal(edited.on(), null, 'changed here in another way than by typing');
+});
+
+test('what a graphic had last is known after its Out, an older copy too, and a count over a hold that ended (L13)', () => {
+  const r = rig();
+  r.hear({ f0: 'Newer' });
+  r.save({ f0: 'Newer' });
+  r.hear({ f0: 'Older' });
+  assert.equal(r.corrections.lastAired('c1', 'f0'), 'Older');
+  const late = counted({ press: false });
+  late.at.now += CORRECTION_KEPT_MS;
+  late.hear({ votes: '51' });
+  late.count('52');
+  late.out();
+  assert.deepEqual(late.kept(), {}, 'not the figure before the count');
 });

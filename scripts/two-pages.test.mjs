@@ -39,6 +39,7 @@ function world({ list = true, looks = true } = {}) {
     const cue = () => me.show.cues[0];
     const apply = (items) => session.apply((parts) => ({ ...parts, air: items.reduce((was, { graphic, msg }) => {
       if (msg.t === 'update' || (msg.t === 'event' && msg.payload)) return { ...was, aired: { ...was.aired, [graphic]: { ...was.aired[graphic], ...(msg.data ?? msg.payload) } } };
+      if (msg.t === 'stop') return { ...was, liveCue: { ...was.liveCue, [graphic]: null } };
       return msg.t === 'cue' ? { ...was, liveCue: { ...was.liveCue, [graphic]: msg.cue } } : was;
     }, parts.air) }));
     const sender = {
@@ -47,7 +48,7 @@ function world({ list = true, looks = true } = {}) {
       outputUsable: () => true, sending() {}, owed() {}, loggedAt() {}, noOutput() {}, note: (n) => typeof n === 'string' && me.notes.push(n),
     };
     const aired = () => session.air.get().aired.Score;
-    const listCue = () => ({ id: 'c1', label: 'Score', graphic: 'Score', fields: FIELDS, others: {}, figures: new Set(['votes', 'against']), typed: false, values: cue().values, live: true, aired: aired() ?? null, newer: me.verbs.newerOnAir('Score', 'c1'), counted: me.verbs.countedOnAir('c1') });
+    const listCue = () => ({ id: 'c1', label: 'Score', graphic: 'Score', fields: FIELDS, others: {}, figures: new Set(['votes', 'against']), typed: false, values: cue().values, live: true, aired: aired() ?? null, newer: me.verbs.newerOnAir('Score', 'c1'), counted: me.verbs.countedOnAir('Score', 'c1') });
     /** The record changed: what the page does as it is drawn with it. */
     const drawn = (was) => {
       me.verbs.cuesRead(me.show.cues);
@@ -73,6 +74,7 @@ function world({ list = true, looks = true } = {}) {
     const io = {
       sendControlVerbs: async (opts) => {
         if (me.holdAnswer) await me.holdAnswer;
+        if (me.fail) throw new Error('refused');
         if (me.silent) throw Object.assign(new Error('no answer'), { unanswered: true });
         const items = opts.batches.flat();
         me.sends.push(items);
@@ -112,7 +114,11 @@ function world({ list = true, looks = true } = {}) {
         put(values);
         session.apply((parts) => ({ ...parts, draft: null }));
       },
+      /** A plus or minus while the graphic is off air. */
+      prepare: async (key, by) => { await me.verbs.count('Score', key, by); await settled(); },
       update: async () => { const came = await me.verbs.update(view()); await settled(); return came; },
+      take: async () => { const came = await me.verbs.takeGraphic(cue(), 'Take', true); await settled(); return came; },
+      off: async () => { const came = await me.verbs.outGraphic('Score'); await settled(); return came; },
       /** This page's save meets the stored record, and brings what it holds. */
       sync: () => {
         const head = { ...server.show, id };
@@ -511,9 +517,315 @@ test('a name that is never saved is held for five minutes of counting at most, a
   assert.equal(asked, 0);
 });
 
+test('counts whose save never came stay through an Out and a Take, and the Update after it (#5510)', async () => {
+  for (const list of [true, false]) {
+    const d = world({ list });
+    for (let i = 0; i < 4; i++) await d.b.plus('against');
+    d.wait(20_000);
+    await d.a.off();
+    await d.a.take();
+    same(d, more(0, 0, 4));
+    await d.b.plus('votes');
+    d.wait(20_000);
+    d.a.type({ name: 'Put right' });
+    await d.a.update();
+    same(d, { ...more(0, 1, 4), name: 'Put right' });
+  }
+});
+
+/** Two votes counted here and saved everywhere, a minute ago. */
+const settledCounts = async (list) => {
+  const d = world({ list });
+  await d.a.plus('votes');
+  await d.a.plus('votes');
+  await d.rest();
+  d.wait(60_000);
+  return d;
+};
+for (const list of [true, false]) {
+  const where = list ? 'in a list' : 'without a list';
+  test(`a figure that somebody put back on purpose goes out here too, once it is saved (${where})`, async () => {
+    const d = await settledCounts(list);
+    d.b.type({ votes: '68' });
+    await d.rest();
+    d.wait(60_000);
+    await d.a.update();
+    same(d, more(0, 1, 0));
+  });
+  test(`the next match starts at the score that was typed for it, and not at the last one (${where})`, async () => {
+    for (const names of [{}, { name: 'Oona', rival: 'Sulo' }]) {
+      const d = world({ list }), start = { name: 'Eero', votes: '0', rival: 'Pia', against: '0' };
+      d.a.type(start);
+      await d.a.update();
+      await d.rest();
+      for (const key of ['votes', 'votes', 'against']) await d.a.plus(key);
+      await d.rest();
+      await d.a.off();
+      d.wait(3_600_000);
+      d.b.type({ ...names, votes: '0', against: '0' });
+      await d.rest();
+      await d.a.take();
+      same(d, { ...start, ...names });
+    }
+  });
+  test(`a minus pressed while the graphic is off air is in the next Take (${where})`, async () => {
+    const d = await settledCounts(list);
+    await d.a.off();
+    d.wait(60_000);
+    await d.a.prepare('votes', -1);
+    await d.rest();
+    await d.a.take();
+    same(d, more(0, 1, 0));
+  });
+  test(`a refused press leaves the counts before it on air, through an Out and a Take (${where})`, async () => {
+    const d = world({ list });
+    await d.b.plus('votes');
+    await d.b.plus('votes');
+    d.a.fail = true;
+    await d.a.plus('votes');
+    d.a.fail = false;
+    d.wait(20_000);
+    await d.a.off();
+    await d.a.take();
+    same(d, more(0, 2, 0));
+  });
+  test(`counts whose save never came stay when another cue was on the graphic between (${where})`, async () => {
+    const d = world({ list });
+    await d.b.plus('votes');
+    await d.b.plus('votes');
+    d.wait(20_000);
+    for (const page of [d.a, d.b]) page.hear([{ graphic: 'Score', msg: { t: 'update', data: { name: 'Other', votes: '1' } } }, { graphic: 'Score', msg: { t: 'cue', cue: 'c2' } }]);
+    d.wait(20_000);
+    await d.a.take();
+    same(d, more(0, 2, 0));
+  });
+}
+
+test('a count made under a name that waits does not stand over a minus or a next match at 0', async () => {
+  for (const back of [true, false]) for (const named of [true, false]) {
+    const d = world();
+    d.a.type({ name: 'Ours' });
+    await d.a.update();
+    d.b.type({ name: 'Theirs' });
+    await d.b.update();
+    await d.a.plus('votes');
+    await d.a.off();
+    await d.rest();
+    if (back) await d.a.prepare('votes', -1);
+    else d.a.type({ votes: '0' });
+    await d.rest();
+    // With the name that was on air with the count, the count does not come back either.
+    if (named) d.a.type({ name: 'Theirs' });
+    await d.rest();
+    for (const page of [d.a, d.b]) {
+      await page.take();
+      assert.equal(d.a.air().votes, back ? '67' : '0', page.name);
+      await page.off();
+    }
+  }
+});
+
+test('a save of a minus that comes after two more counts takes none of them back (L13)', async () => {
+  for (const off of [false, true]) {
+    const d = world();
+    await d.a.plus('votes');
+    await d.rest();
+    await d.a.plus('votes', -1);
+    // The save of the minus is on its way while both count on.
+    d.a.sync();
+    await d.a.plus('votes');
+    await d.b.plus('votes');
+    if (off) await d.a.off();
+    d.b.sync();
+    await settled();
+    if (off) await d.b.take();
+    else await d.b.update();
+    same(d, more(0, 2, 0));
+    await d.rest();
+    d.wait(20_000);
+    for (const page of [d.a, d.b]) { await page.update(); same(d, more(0, 2, 0), page.name); }
+  }
+});
+
+test('a figure put back soon after a plus and a minus goes out from the other page too, a minute later at most (L13)', async () => {
+  for (const off of [false, true]) {
+    const d = world();
+    await d.a.plus('votes');
+    await d.a.plus('votes', -1);
+    await d.rest();
+    if (off) await d.a.off();
+    d.wait(3000);
+    d.a.type({ votes: '68' });
+    await d.rest();
+    d.wait(60_000);
+    if (off) await d.b.take();
+    else await d.b.update();
+    same(d, more(0, 1, 0));
+  }
+});
+
+test('counts stay where only the first of them were saved, however late the Take or the Update is (#5510)', async () => {
+  for (const off of [false, true]) {
+    const d = world();
+    for (let i = 0; i < 2; i++) await d.b.plus('votes');
+    d.b.sync();
+    await settled();
+    for (let i = 0; i < 2; i++) await d.b.plus('votes');
+    // B saves nothing more, and its first save reaches A only now.
+    d.a.sync();
+    await settled();
+    assert.equal(d.a.cue().votes, more(0, 2, 0).votes);
+    if (off) await d.a.off();
+    d.wait(off ? 20_000 : 70_000);
+    if (off) await d.a.take();
+    else await d.a.update();
+    same(d, more(0, 4, 0));
+  }
+});
+
+test('two saves of a cue that was never on air here meet, each with its own figure', async () => {
+  const d = world();
+  const cue = (votes) => ({ id: 'c2', sourceId: 'score', label: 'Next', kind: 'graphic', graphic: 'Score', values: { ...row(1), votes } });
+  const show = (votes) => ({ ...d.a.show, cues: [d.a.show.cues[0], cue(votes)] });
+  const merged = mergeTeamShow(show('0'), show('1'), show('2'), '').doc;
+  assert.equal(merged.cues.find(({ id }) => id === 'c2').values.votes, '2');
+});
+
+test('a stored value that is no text stops no page', async () => {
+  const d = world();
+  await d.b.plus('votes');
+  assert.doesNotThrow(() => d.a.verbs.cuesRead([{ ...d.a.show.cues[0], values: { ...d.a.cue(), votes: 67, name: null } }]));
+});
+
+test('a cue that was sent with its figure held it: one from between is a correction', async () => {
+  const d = world(), start = { name: 'Team X', votes: '0', rival: 'Team Y', against: '0' };
+  d.a.type(start);
+  await d.rest();
+  await d.b.update();
+  await d.a.plus('votes');
+  await d.a.plus('votes', -1);
+  await d.rest();
+  d.wait(61_000);
+  d.a.type({ votes: '1' });
+  await d.rest();
+  await d.b.update();
+  same(d, { ...start, votes: '1' });
+});
+
+test('a figure from between, whose later counts were all saved here, is a correction and goes out at once', async () => {
+  const d = world();
+  for (const by of [1, -1, 1]) { await d.a.plus('votes', by); await d.rest(); }
+  d.b.type({ votes: '67' });
+  await d.rest();
+  await d.a.update();
+  same(d, row(0));
+});
+
+test('a figure counted away and back on two pages is the one that both cues keep', async () => {
+  const d = world();
+  await d.b.plus('votes', -1);
+  d.b.sync();
+  await d.a.plus('votes');
+  await d.a.plus('against');
+  d.a.sync();
+  await settled();
+  await d.rest();
+  saved(d, more(0, 0, 1));
+});
+
+test('a name and a score put back in one save go out from the other page too', async () => {
+  const d = world();
+  await d.a.plus('votes');
+  await d.a.plus('votes');
+  await d.rest();
+  d.a.type({ name: 'Edited' });
+  await d.a.update();
+  await d.rest();
+  d.wait(60_000);
+  d.a.type({ name: 'Väinö', votes: '68' });
+  await d.rest();
+  await d.b.update();
+  same(d, more(0, 1, 0));
+});
+
+test('the next guests at 0 get no count of the ones before, whose save never came', async () => {
+  const d = world({ list: false });
+  d.a.type({ name: 'Eero', votes: '0', rival: 'Pia', against: '0' });
+  await d.a.update();
+  await d.rest();
+  for (const key of ['votes', 'votes', 'votes', 'against']) await d.a.plus(key);
+  await d.a.off();
+  // No row of the table: nothing but the two new names says it.
+  const next = { name: 'Team X', votes: '0', rival: 'Team Y', against: '0' };
+  d.a.type(next);
+  await d.rest();
+  for (const page of [d.b, d.a]) {
+    await page.take();
+    same(d, next, page.name);
+    await page.off();
+  }
+});
+
+test('a figure that the live tree fills is never kept from air for the cue (L13)', async () => {
+  const d = world();
+  await d.b.plus('votes');
+  d.a.page.boundFields = () => ({ votes: 'feed' });
+  d.a.sends.length = 0;
+  await d.a.update();
+  assert.ok(d.a.sends.flat().every(({ msg }) => msg.data?.votes !== '68'));
+});
+test('the row on air comes into the cue, and the row before it had the same higher figure', async () => {
+  const d = world();
+  d.a.choose(4);
+  await d.a.updateAll();
+  await d.rest();
+  await d.b.plus('votes');
+  await d.rest();
+  d.a.choose(5);
+  await d.a.updateAll();
+  await d.b.plus('against');
+  d.wait(800);
+  d.a.sync();
+  await d.a.plus('votes');
+  d.b.sync();
+  await settled();
+  d.b.sync();
+  await d.b.update();
+  same(d, more(5, 1, 1));
+});
+test('a name put right twice with a count between, where rows share the other texts (#5512)', async () => {
+  const d = world();
+  d.a.choose(4);
+  await d.a.updateAll();
+  await d.rest();
+  d.a.type({ name: 'Name 1' });
+  await d.a.update();
+  d.a.type({ name: 'Name 2' });
+  await d.a.plus('votes');
+  await d.a.update();
+  same(d, { ...more(4, 1, 0), name: 'Name 2' });
+});
+
+test('a figure typed back here goes out, and one of a row chosen here', async () => {
+  const d = world();
+  await d.b.plus('votes');
+  await d.b.plus('votes');
+  d.a.type({ votes: '68' });
+  await d.a.update();
+  assert.equal(d.b.air().votes, '68');
+  const other = world();
+  other.a.choose(4);
+  await other.a.updateAll();
+  await other.b.plus('votes');
+  await other.rest();
+  other.a.choose(6);
+  await other.a.update();
+  await other.a.updateAll();
+  same(other, row(6));
+});
+
 /** Random work on two pages. No figure is typed, so what a field shows is always the last row put on air and every vote
- *  counted on it since. Only air is checked. Left for the next rule: names typed on both pages before either is saved,
- *  where one cue stands whole and the other page's counts go with it. */
+ *  counted on it since. */
 const random = (seed) => () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
 const mixed = async (seed, steps) => {
   const next = random(seed), pick = (items) => items[Math.floor(next() * items.length)];
@@ -636,4 +948,82 @@ test('a press refused because the row is not here yet changes no later answer', 
   assert.equal((await toPreview(later, 'votes')).outcome, 'accepted');
   await later.a.update();
   same(later, more(4, 2, 0));
+});
+
+/** One district for a whole evening: counts, names, Updates, an Out and a Take by either one, and up to a minute in
+ *  which nothing is saved. Whatever the cues hold, no count is ever lost on air. */
+const evening = async (seed, steps, list) => {
+  const next = random(seed), pick = (items) => items[Math.floor(next() * items.length)];
+  const d = world({ list }), want = { votes: 67, against: 52 }, told = [];
+  let names = 0, cut = 0, downAt = -Infinity;
+  /** A figure is changed by hand only where both cues hold what is on air: otherwise it says nothing of which is meant. */
+  const agree = () => [d.a, d.b].every((page) => ['votes', 'against'].every((key) => page.cue()[key] === String(want[key])));
+  for (let i = 0; i < steps; i++) {
+    const page = pick([d.a, d.b]), what = pick(['plus', 'plus', 'plus', 'plus', 'save', 'name', 'update', 'update', 'take', 'cut', 'back', 'match', 'minus']);
+    d.wait(pick([200, 800, 2500, 6000]));
+    // A minus that no save tells of for a minute is taken for a correction by hand (L13).
+    if (what === 'cut' && clock - downAt < 15_000) await d.rest();
+    if (what === 'cut') cut = Math.max(cut, clock + pick([5000, 20_000, 60_000]));
+    if (clock >= cut && [d.a, d.b].some((p) => clock - p.synced > 9_000)) await d.rest();
+    told.push(`${page.name} ${what}`);
+    if (what === 'plus') {
+      const key = pick(['votes', 'against']);
+      await page.plus(key);
+      want[key] += 1;
+    } else if (what === 'minus' && clock >= cut) {
+      const key = pick(['votes', 'against']);
+      await page.plus(key, -1);
+      want[key] -= 1;
+      downAt = clock;
+    } else if (what === 'save' && clock >= cut) page.sync();
+    else if (what === 'name') {
+      // From 0 a second name in one cue can be the next guest (L13), and the counts are not his.
+      const saves = d.server.show.cues[0].values, other = page === d.a ? d.b : d.a;
+      if (other.cue().name === saves.name || (saves.votes !== '0' && saves.against !== '0')) page.type({ name: `Name ${names += 1}` });
+    }
+    else if (what === 'update') await page.update();
+    else if (what === 'take') {
+      await page.off();
+      d.wait(300);
+      // A page with a connection saves within seconds.
+      if (clock >= cut) await d.rest();
+      d.wait(pick([0, 5000, 20_000]));
+      if (clock >= cut && pick([true, false])) {
+        const key = pick(['votes', 'against']), by = pick([1, -1]);
+        await d.rest();
+        // Sooner after a minus on air, a lower figure looks like its late save (L13).
+        d.wait(Math.max(0, downAt + 15_000 - clock));
+        if (agree()) {
+          await page.prepare(key, by);
+          want[key] += by;
+        }
+        await d.rest();
+      }
+      await pick([d.a, d.b]).take();
+    } else if (what === 'back' && clock >= cut) {
+      // Put back by hand and saved: whoever sends next sends it.
+      const key = pick(['votes', 'against']);
+      await d.rest();
+      // A minute after a minus on air, for the same reason.
+      d.wait(Math.max(0, downAt + 60_000 - clock));
+      if (agree()) page.type({ ...pick([{}, { name: `Name ${names += 1}` }]), [key]: String(want[key] -= pick([1, 2])) });
+      await d.rest();
+      d.wait(pick([300, 20_000]));
+      await pick([d.a, d.b]).update();
+    } else if (what === 'match' && clock >= cut) {
+      await page.off();
+      await d.rest();
+      d.wait(Math.max(0, downAt + 15_000 - clock));
+      if (agree()) Object.assign(want, { votes: 0, against: 0 });
+      if (want.votes === 0 && want.against === 0) page.type({ ...pick([{}, { name: `Name ${names += 1}` }]), votes: '0', against: '0' });
+      await d.rest();
+      await pick([d.a, d.b]).take();
+    }
+    await settled();
+    const { votes, against } = d.a.air();
+    assert.deepEqual({ votes, against }, { votes: String(want.votes), against: String(want.against) }, `seed ${seed}: ${told.join(', ')}`);
+  }
+};
+test('random work on one row, with Takes and up to a minute without a save: no count is lost on air', async () => {
+  for (let seed = 1; seed <= 200; seed++) for (const list of [true, false]) await evening(seed, 20, list);
 });
