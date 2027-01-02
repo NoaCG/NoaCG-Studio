@@ -46,8 +46,9 @@ export const nearlyFullWords = (key: string): string => (key === SLOT
 /** The same refusal met by sync, where nobody made a change just now. What was on its way here is in the
  *  account; an edit made here that could not be settled first is not. Null where size was not the reason. */
 export function syncFullWords(op: 'push' | 'pull' | 'conflict-copy', message: string): string | null {
-  const many = fullList(message)?.many;
-  if (!many) return null;
+  const list = fullList(message);
+  if (list === undefined) return null;
+  const many = list?.many ?? 'open graphics';
   return op === 'pull' ? `Some ${many} in your account don't fit in this browser. They are safe in your account.`
     : `Some changes made here are not in your account yet, because this browser can't hold more ${many}.`;
 }
