@@ -1,6 +1,6 @@
 # Every graphic's colors can be changed under a cue's Adjust
 
-Status: draft of 2 January 2027, not approved. Nothing is built.
+Status: agreed by Mirko on 2 January 2027 ("Build it, step by step"). Phase 1 is being built.
 Parent: [playout-adjustments](../playout-adjustments/spec.md), whose rules for scope, precedence,
 Take, Update, "As designed" and undo apply unchanged. This spec replaces its rule that an imported
 SVG always shows "as designed (imported artwork)".
