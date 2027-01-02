@@ -3,7 +3,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 
-const COUNT = Number(process.env.MANY ?? 60), EACH = Number(process.env.EACH ?? 20_000);
+const COUNT = Number(process.env.MANY ?? 238), EACH = Number(process.env.EACH ?? 18_000);
 type One = [id: string, name: string, folder: string, deleted: boolean, digest: string];
 
 const home = async (page: Page) => {
@@ -107,7 +107,7 @@ test('many graphics on their own: rename, duplicate, delete and restore, there, 
     if (made.error) throw new Error(made.error);
     const error = upsertGraphics(made.docs.map((g) => ({ ...g, previous: { template: { ...g.template, css: `${g.template.css}\n/* earlier */` }, baseline: g.baseline, entries: g.entries, activeEntryId: g.activeEntryId, replacedAt: '2026-12-01T00:00:00.000Z' } } as typeof g)));
     if (error) throw new Error(error);
-    return JSON.stringify(made.docs).length;
+    return JSON.stringify((await __noacgImport('/src/model/library.ts')).loadAllGraphics()).length;
   }, [COUNT, EACH]);
   await settleDurableWrites(page);
   const times: Record<string, number> = {};
