@@ -58,6 +58,7 @@ The owner's rule: a choice changes nothing on air. *Update all* changes every on
 ## L4. What waits, and what *Update all* sends
 
 - A cue waits when it is on air and a field that the list fills holds something else than its graphic was last sent. Only those fields count, and only they are sent. A text typed in another field goes on waiting for its own Update.
+- A figure or text that another computer moved on air is newer there, and its save comes later. This page holds it for 15 seconds, and for as long as that computer goes on counting on that graphic, or up to five minutes on another one (`src/control/airCorrections.ts`). While it is held, the field does not wait and is not sent (#5463). Where another row is held, nothing of this cue's row waits. If it becomes so while a press waits for its turn, nothing is sent, and it says "The text changed while this waited. Press again."
 - The press sends one update in one send, for all cues that waited when the finger went down, with the values they had then. No animation of a Take, no change of place, size or style, and no other cue.
 - **Asked first.** Where the page cannot be sure, the first press sends nothing and says what it would do, and a second press within ten seconds of just the same sends. It asks when:
   - **only figures differ**, so the row on air is the same: another computer may have just counted, and its save is late. "On air Votes is 41, in the cue 40. Press again to send 40." It does not ask on the page that chose the row, while
@@ -78,6 +79,8 @@ The owner's rule: a choice changes nothing on air. *Update all* changes every on
   the old figures. It says "Another row is chosen. Use Update all on the dashboard."
 - Nothing waits: the part is dim and a press says "Nothing waits to be sent." Nothing of the list is on air: "None of these is on air." The page does not hear what is on air: a dash, and "Cannot see what is on air."
 - No answer, refused, failed: Q4's marks on that part. A send without an answer is never repeated by itself, and the cues go on waiting.
+
+- **A question names every figure** that would go over one this page cannot account for, up to four, with both values: "Score: Votes is 98 on air and 96 in the cue, Turnout is 61 on air and 60 in the cue." So a question about a name or a table never sends a figure unseen.
 
 ## L5. The list itself
 
@@ -100,6 +103,10 @@ The owner's rule: a choice changes nothing on air. *Update all* changes every on
   - Rows with equal texts are one row.
   - A name put back to the table's, with just the table's figures beside it, looks like a choice.
   - Another computer's choice in one list also takes the first count in a figure-only cue of a second list that shares a cue with it, where the figure was the chosen row's already (0 and 0).
+- **A row that a save brings ends the held counts** of the row before it, in the fields it fills (#5468). One person counts and chooses the next row without sending it. Here the count was held, and the next row's name would have gone on air with it. Now *Update*, *Take* and *Snap* send the row as it was chosen. Counts heard after that are still of the row on air, so they are not held either until the chosen row is on air, or another is sent in its place. If a later save shows that the row was on air already, those counts are held after all. The same goes for *Load row* without a list, and for a page that was reloaded in between.
+  - It is a row when a text of it changed to one that was not on air a moment ago, or, in a graphic that shows no name, when a figure is one that this page never saw on air. A late save of a count is neither.
+  - Limits: a graphic without a name, where the new row's figure is one that was on air before, as 0 and 0, keeps the held count until its 15 seconds end. So does a next row typed by hand that no table has. With a single figure, a count by a step that comes nearer to the next row's figure than to the one on air is taken for that row.
+  - A page that was just reloaded cannot tell an older row from a newer one. The row in its cue counts as chosen, as before: until the other computer's save arrives, *Update* and *Update all* send it.
 - Both press *Update all*: the same values twice. Nothing moves the second time.
 - If one updates while the other chooses, the one that updates sends what its page showed.
 
@@ -163,3 +170,6 @@ A list finds its rows by an index of the table that is made once for each versio
 | 26 | Two cues of a list hold two rows: a Take by a button, SPACE, the cue's own key, a folder, a panel or the phone page asks once and is sent once; a double click is no answer | Node, browser |
 | 27 | Counting over a chosen row, a corrected name, two equal rows, the next district taken graphic by graphic: no question | Node, browser |
 | 28 | A yes, then another computer changes a row, or one row is chosen and the cues part again: asked again | Node |
+| 29 | Another computer counts, its save late: nothing waits, over a run of counts too. It also counts while a press waits for its turn | Node |
+| 30 | Another computer counts and chooses the next row without sending it: *Update* and Take air that row whole, also off air, after an Out, and after a reload | Node |
+| 31 | A question about a name, where figures are newer on air too: it names them | Node |
