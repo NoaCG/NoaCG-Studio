@@ -27,6 +27,31 @@ function basicsInk() {
   root.style.setProperty('--on-accent', basicsContrast(accent, light) >= Math.min(3.4, basicsContrast(accent, dark)) ? 'var(--panel-bg)' : 'var(--text-color)');
 }
 
+// Whether a word of its own stands on two rows. A row may end at a space, a hyphen or a slash, and between
+// any two letters of a script that sets no spaces, such as Chinese or Thai, and between emoji.
+function basicsSplit(line) {
+  var text = line.firstChild;
+  if (!text || text.nodeType !== 3) return false;
+  var words = /[^\s\-\u2010-\u2015\/\u00ad\u200b\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u2600-\u27bf\u3000-\u9fff\uac00-\ud7af\ud800-\udfff\uf900-\ufaff\ufe0f\uff00-\uffef]{2,}/g;
+  var range = document.createRange();
+  var word;
+  while ((word = words.exec(text.data))) {
+    range.setStart(text, word.index);
+    range.setEnd(text, word.index + word[0].length);
+    var boxes = range.getClientRects();
+    for (var i = 1; i < boxes.length; i++) if (Math.abs(boxes[i].top - boxes[0].top) > boxes[0].height / 2) return true;
+  }
+  return false;
+}
+
+// A larger text size in the style makes the words larger where there is room, never the smallest size they may
+// get. So every smallest size is a share of this one.
+function basicsPlain(size) {
+  var style = getComputedStyle(document.documentElement);
+  var larger = (parseFloat(style.getPropertyValue('--scale')) || 1) * (parseFloat(style.getPropertyValue('--type-scale')) || 1);
+  return size / Math.max(1, larger);
+}
+
 // A line of text: data-rows is the most rows it may take, data-floor the smallest share of its size.
 function basicsFit(line) {
   var mask = line.parentNode;
@@ -42,9 +67,9 @@ function basicsFit(line) {
   mask.style.width = '';
   var size = parseFloat(getComputedStyle(line).fontSize);
   var most = Number(line.getAttribute('data-rows'));
-  var floor = size * Number(line.getAttribute('data-floor') || 0.6);
+  var floor = basicsPlain(size) * Number(line.getAttribute('data-floor') || 0.6);
   var rows = function () { return Math.round(line.offsetHeight / parseFloat(getComputedStyle(line).lineHeight)); };
-  while (size > floor && (rows() > most || line.scrollWidth > mask.clientWidth + 1)) {
+  while (size > floor && (rows() > most || line.scrollWidth > mask.clientWidth + 1 || basicsSplit(line))) {
     size = Math.max(floor, size - 2);
     line.style.fontSize = size + 'px';
   }
@@ -63,8 +88,10 @@ function basicsFit(line) {
 }
 
 function basicsDress() {
-  if (!document.querySelector(BASICS_ROOT)) return;
+  var root = document.querySelector(BASICS_ROOT);
+  if (!root) return;
   basicsInk();
+  if (typeof basicsBefore === 'function') basicsBefore(root);
   if (typeof basicsRows === 'function') basicsRows();
   var lines = document.querySelectorAll('[data-rows]');
   for (var i = 0; i < lines.length; i++) basicsFit(lines[i]);

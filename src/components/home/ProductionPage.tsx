@@ -2778,8 +2778,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const history = useRundownHistory(
     show ?? null,
     setShows,
-    (said) => {
-      const dropped = typedDropped.current;
+    (said, lost) => {
+      const gone = lost !== undefined && cueDraft.part.get()?.cueId !== lost;
+      const dropped = typedDropped.current ?? (gone ? cuesRef.current.find((c) => c.id === lost)?.label ?? null : null);
       typedDropped.current = null;
       if (said !== RUNDOWN_CHANGED) setRundownNote(said);
       else if (operate) setRundownNote(dropped === null ? null : 'This text was changed on another page, so what you typed was not kept.');

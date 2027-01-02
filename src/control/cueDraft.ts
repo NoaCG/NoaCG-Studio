@@ -258,7 +258,7 @@ type DraftStream = {
   retired: boolean;
 };
 /** A save out, and the draft it answers for: a teammate's change carried in replaces that one. */
-type Sending = { draft: DraftPart };
+type Sending = { draft: DraftPart; entry?: DraftHandoff };
 type DraftRevision = { id: DraftCommitId; stream: DraftStream };
 
 export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraft {
@@ -415,6 +415,20 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     heldWait = io.setTimeout(() => runHeld(false), FLUSH_DELAY_MS);
   }
 
+  const saveWhenIdle = () => {
+    stopTimer();
+    timer = io.setTimeout(() => {
+      timer = null;
+      if (pressing) hold(held ?? (() => void flush()));
+      else void flush();
+    }, FLUSH_DELAY_MS);
+  };
+  /** Typing that went on over a change made elsewhere, and is owed with no save out or waiting: saved on
+   *  the idle delay, once for each such change (#5476). A team's save is merged by the server instead. */
+  const carriedOn = (commit: DraftRevision | undefined, moved: boolean) => {
+    if (commit && moved && pending && timer === null && !held) saveWhenIdle();
+  };
+
   const flush = (): Promise<boolean> => {
     stopTimers();
     const d = part.get();
@@ -427,6 +441,7 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     // The store may hold this text from here on, before the history confirms it (a team
     // production's local outbox lands before the server answers): typing on may be applied over it.
     const write = handed(d), commit = commits.get(d), finish = track(commit);
+    sending.entry = write;
     // One save per typed text queued behind a slow team save put the record dozens of texts
     // behind; a save a newer one of this typing overtook in the queue may write nothing (#2589).
     const typing = startedFrom?.cueId === d.cueId ? startedFrom : null;
@@ -458,7 +473,10 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
           forgetOwn();
           retire(commit?.stream);
         }
-        else pending = true;
+        else {
+          pending = true;
+          carriedOn(commit, sending.draft !== d);
+        }
       } else if (saved && !confirmedByReceipt) {
         confirmed(write);
       }
@@ -528,14 +546,17 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     stopTimers();
     if (out?.draft === d) out = null;
     if (saved !== true) {
-      const sending: Sending = { draft: d };
+      const sending: Sending = { draft: d, entry: write };
       unanswered.add(sending);
       void saved.then(accepted => {
         unanswered.delete(sending);
         if (accepted) {
           if (!confirmedByReceipt) confirmed(write);
           if (part.get() === sending.draft) forgetOwn();
-        } else if (part.get() === sending.draft && session.alive()) pending = true;
+        } else if (part.get() === sending.draft && session.alive()) {
+          pending = true;
+          carriedOn(commit, sending.draft !== d);
+        }
       }).finally(finish);
     } else finish();
   };
@@ -605,13 +626,8 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
       if (stream) commits.set(next, { stream, id: { stream: stream.id, revision: ++stream.revision } });
       replaceDraft(next);
       pending = true;
-      stopTimer();
       // The idle save does not land on a press that sends first either: it waits for it.
-      timer = io.setTimeout(() => {
-        timer = null;
-        if (pressing) hold(held ?? (() => void flush()));
-        else void flush();
-      }, FLUSH_DELAY_MS);
+      saveWhenIdle();
       if (latest === null && io.savesWhileTyping?.()) latest = io.setTimeout(() => {
         latest = null;
         overdue = true;
@@ -719,6 +735,10 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
       const text = carriedCueText(from, fieldsOf(d), to, oneText, rowFields);
       if (!text) return false;
       const next: DraftPart = { cueId, label: text.label, note: text.note ?? '', values: text.values };
+      // Another text than the one a save may have left a receipt for, so a later revision of the typing.
+      const stream = startedFrom?.cueId === cueId ? commits.get(d)?.stream : undefined;
+      const commit = stream && { stream, id: { stream: stream.id, revision: ++stream.revision } };
+      if (commit) commits.set(next, commit);
       const sent = [...unanswered].filter(sending => sending.draft === d);
       for (const sending of sent) sending.draft = next;
       if (startedFrom?.cueId === cueId) {
@@ -730,16 +750,24 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
         if (!newest || cueFieldsKey(newest.text) !== cueFieldsKey(to)) {
           for (const entry of startedFrom.texts) entry.text = carriedCueText(from, entry.text, to) ?? entry.text;
           startedFrom.original = carriedCueText(from, startedFrom.original, to) ?? to;
+          // What the store holds now, which no receipt of this typing names (`bases`). Before the saves not yet
+          // answered: one that lands over it drops it.
+          const { texts } = startedFrom;
+          if (stream && !texts.some(entry => entry.moved && cueFieldsKey(entry.text) === cueFieldsKey(to))) {
+            const open = [...unanswered].map(sending => (sending.entry ? texts.indexOf(sending.entry) : -1)).filter(at => at >= 0);
+            texts.splice(open.length ? Math.min(...open) : texts.length, 0, { text: to, moved: true });
+          }
         }
         const owed = recorded !== null ? io.owed.read() : null;
         const fields = owed?.cueId === cueId && JSON.stringify(owed) === recorded ? carriedCueText(from, owed.fields, to) : null;
         if (owed && fields) {
-          io.owed.keep({ ...owed, bases: bases(), fields });
+          io.owed.keep({ ...owed, bases: bases(), fields, ...(commit && { commit: commit.id }) });
           recorded = JSON.stringify(io.owed.read());
         }
       }
       // A draft that owes nothing (a hide saved it) gives way to the record, which holds its text.
       replaceDraft(pending || sent.length ? next : null);
+      if (!sent.length) carriedOn(commit, true);
       return true;
     },
     listen: (adapters) => {

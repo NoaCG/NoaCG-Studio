@@ -1,7 +1,7 @@
 // Which programs of this computer wait for connections, and where. For the question whether an agent that Creator started
 // can be reached from another computer.
 import { execFile } from 'node:child_process';
-import { programs } from '../src/programs.mjs';
+import { descendants, programs } from '../src/programs.mjs';
 
 const WINDOWS = process.platform === 'win32';
 const run = (file, args) => new Promise((resolve) => { execFile(file, args, { windowsHide: true, timeout: 30_000, maxBuffer: 16e6 }, (_error, stdout) => resolve(stdout ?? '')); });
@@ -26,10 +26,10 @@ async function places() {
   return all.flatMap(lines).flatMap((line) => { if (line[0] === 'p') pid = Number(line.slice(1)); return line[0] === 'n' ? [{ pid, at: line.slice(1) }] : []; });
 }
 
-/** Every program with the one that started it. */
+/** Every program with the one that started it, and on Windows when it began. */
 async function parents() {
   if (WINDOWS) return await programs() ?? [];
-  return lines(await run('ps', ['-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'comm='])).map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter(Boolean).map(([, pid, parent, name]) => ({ pid: Number(pid), parent: Number(parent), name }));
+  return lines(await run('ps', ['-A', '-o', 'pid=', '-o', 'ppid=', '-o', 'comm='])).map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter(Boolean).map(([, pid, parent, name]) => ({ pid: Number(pid), parent: Number(parent), born: 0, name }));
 }
 
 /** Whether only this computer itself reaches it. */
@@ -47,8 +47,8 @@ export function watchListening(name) {
   let [going, looks, itself] = [true, 0, false];
   const look = async () => {
     const [all, there] = [await parents(), await places()];
-    const mine = new Set([process.pid]);
-    for (let size = 0; size !== mine.size;) { size = mine.size; for (const one of all) if (mine.has(one.parent)) mine.add(one.pid); }
+    // Windows keeps the number of a parent that has ended and gives it out again, so the times count too.
+    const mine = new Set(descendants({ pid: process.pid, since: 0, ended: null }, all).map(({ pid }) => pid));
     looks += 1;
     for (const { pid, at } of there) {
       if (pid === process.pid) { itself = true; continue; }

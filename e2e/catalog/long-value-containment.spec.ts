@@ -401,9 +401,10 @@ test(`a name line that keeps its words breaks at a space or hyphen on the stress
 // lt59, lt60, mr03, sb12 and sb21.
 //
 // The Basics of the production page (packs/basics) are read from the files users get, with the same
-// values and once more with long single words, as Finnish and German make them. There no text may be
-// reported as too long either, and every row typed into the list is shown, though a list far too long
-// for the picture is reported. It failed on end, list and title as they first shipped.
+// values and once more with long single words, as Finnish and German make them, at the size they come
+// with and at half as large again, as the style lets a user set it. There no text may be reported as
+// too long either, and every row typed into the list is shown, though a list far too long for the
+// picture is reported. It failed on end, list and title as they first shipped.
 
 /** Real long values by what the field is for: a person gets a long name, a side a long club name, a
  *  kicker a long kicker. A value nobody would type there is not a fault. */
@@ -444,7 +445,8 @@ test(`no design cuts, overlaps or breaks a believable long value${SCOPE_NOTE}`, 
 
     const basics = only || cats ? [] : await Promise.all((BASICS as { id: string }[]).map(async ({ id }) => {
       const template = await fetchBasics(id);
-      return [{ id: `basics ${id}`, basics: true as const, create: () => template }, { id: `basics ${id}, long words`, basics: true as const, values: words, create: () => template }];
+      const larger = { ...template, css: template.css.replace('--type-scale: 1;', '--type-scale: 1.5;') };
+      return [{ id: `basics ${id}`, basics: true as const, create: () => template }, { id: `basics ${id}, long words`, basics: true as const, values: words, create: () => template }, { id: `basics ${id}, long words in larger letters`, basics: true as const, values: words, create: () => larger }];
     }));
     const queue: Variant[] = Object.entries(CATALOG as Record<string, Variant[]>)
       .filter(([category]) => category !== 'imported-design' && (!cats || cats.includes(category)))

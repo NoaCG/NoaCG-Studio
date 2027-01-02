@@ -104,9 +104,9 @@ function basicsAfter(root) {
     word.style.whiteSpace = '';
     word.style.fontSize = letters;
     size = parseFloat(getComputedStyle(word).fontSize);
-    while (mask.offsetHeight > most && size > 0.37 * full) word.style.fontSize = --size + 'px';
+    while (mask.offsetHeight > most && size > 0.37 * basicsPlain(full)) word.style.fontSize = --size + 'px';
     basicsClose(word);
   }
-  if (size < Math.min(0.6 * full, 23) && basicsOver.indexOf('f0') < 0) basicsOver.push('f0');
+  if (size < Math.min(0.6 * basicsPlain(full), 23) && basicsOver.indexOf('f0') < 0) basicsOver.push('f0');
   tickerFill();
 }
