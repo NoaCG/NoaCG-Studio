@@ -32,6 +32,8 @@ export interface ListCue {
   live: boolean;
   /** What its graphic was last sent, while it shows this cue; null where nobody knows. */
   aired: Values | null;
+  /** The fields that another computer moved on air last, whose save is not here yet: nothing of them waits (#5463). */
+  newer?: ReadonlySet<string>;
 }
 
 /** What this page last chose with one list: what each cue held, what it got, and what was on air then. */
@@ -63,7 +65,7 @@ export interface ListWait {
   cueId: string;
   label: string;
   texts: Values;
-  /** The list's other fields: on air as the cue holds them. */
+  /** The list's other fields that are on air as the cue holds them. */
   same: readonly string[];
 }
 
@@ -161,6 +163,14 @@ const choseIt = (choice: Choice | undefined, { cue, fill }: Fill): boolean => {
 
 const differing = ({ cue, fill }: Fill): string[] => Object.keys(fill).filter((key) => cell(cue.values, key) !== cell(cue.aired ?? {}, key));
 
+/** Those of them that wait to be sent. */
+const waitingIn = (r: Read, f: Fill): string[] => {
+  const differ = differing(f);
+  const waits = differ.filter((key) => !f.cue.newer?.has(key));
+  // Another row that is newer on air, with one field of this cue's row edited here: half a row never goes by itself.
+  return waits.length < differ.length && twoRows(r, f) ? [] : waits;
+};
+
 /** This page's choice for the cue is not on air yet, whatever was typed over it since. `settled`: no send of this page
  *  to its graphic is out, so what air holds is no send that can still fail. */
 function pending(choice: Choice | undefined, { cue, fill }: Fill, settled: boolean): boolean {
@@ -214,31 +224,49 @@ const twoRows = (r: Read, f: Fill): boolean => {
   return holds !== null && airs !== null && holds !== airs && rowsWith(r.table, r.names!, holds).length > 0 && rowsWith(r.table, r.names!, airs).length > 0;
 };
 
-/** What makes a press unsure (L4), in the words of the question; null where it goes at once. */
+/** How many figures a question names. */
+const FIGURES_NAMED = 4;
+/** The figures that a press would put on air over ones this page cannot account for: what it says of them, and what
+ *  it would send. */
+function figuresOver(r: Read, waiting: readonly Fill[], choice: Choice | undefined): { says: string; sends: string } | null {
+  const all = waiting.flatMap((f) => {
+    const { cue } = f;
+    if (!cue.aired || twoRows(r, f)) return [];
+    const mine = choseIt(choice, f);
+    return waitingIn(r, f).filter((key) => cue.figures.has(key) && !(mine && cell(choice!.aired.get(cue.id) ?? {}, key) === cell(cue.aired!, key))).map((key) => ({
+      cue, label: cue.fields.find((d) => d.key === key)?.label ?? key, airs: cell(cue.aired!, key) || 'empty', holds: cell(cue.values, key) || 'empty',
+    }));
+  });
+  if (all.length === 0) return null;
+  const named = all.slice(0, FIGURES_NAMED);
+  const more = all.length - named.length;
+  const says = named.map(({ cue, label, airs, holds }, i) => `${cue === named[i - 1]?.cue ? '' : `${cue.label}: `}${label} is ${airs} on air and ${holds} in the cue`).join(', ');
+  const sends = [...new Set(named.map(({ holds }) => holds))];
+  return { says: `${says}${more ? `, and ${more} more` : ''}.`, sends: more ? 'what the cues hold' : sends.length > 1 ? `${sends.slice(0, -1).join(', ')} and ${sends[sends.length - 1]}` : sends[0] };
+}
+
+/** What makes a press unsure (L4), in the words of the question; null where it goes at once. Whatever it asks about,
+ *  it names every figure that would go over one this page cannot account for. */
 function doubt(r: Read, waiting: readonly Fill[], live: readonly Fill[], different: boolean, row: ShowDataset['rows'], choice: Choice | undefined): string | null {
-  if (different) return 'These hold different rows. Press again to send them as they are.';
+  const over = figuresOver(r, waiting, choice);
+  const also = over ? ` ${over.says}` : '';
+  if (different) return `These hold different rows.${also} Press again to send them as they are.`;
   // A graphic without the name can be showing another row's figures, and nobody would see it.
   const name = r.fills.map((f) => nameIn(r, f, f.cue.values)).find((n) => n !== null);
   const odd = waiting.length > 0 && name !== undefined
     ? live.find((f) => nameIn(r, f, f.cue.values) === null && !choseIt(choice, f) && !rowsOf(r, f, f.cue.values).whole.some((x) => row.includes(x)))
     : undefined;
-  if (odd) return `${odd.cue.label} does not hold what the table has for ${name || 'this row'}. Press again to send it as it is.`;
+  if (odd) return `${odd.cue.label} does not hold what the table has for ${name || 'this row'}.${also} Press again to send it as it is.`;
   const unseen = waiting.find(({ cue }) => !cue.aired);
-  if (unseen) return `This page has not seen what ${unseen.cue.label} shows. Press again to send it.`;
+  if (unseen) return `This page has not seen what ${unseen.cue.label} shows.${also} Press again to send it.`;
   for (const f of waiting) {
     const { cue } = f;
-    const differ = differing(f);
     const [holding, airing] = [nameIn(r, f, cue.values), nameIn(r, f, cue.aired!)];
     if (holding !== airing && !choseIt(choice, f) && rowsWith(r.table, r.names!, holding!).length === 0) {
-      return `${cue.label}: ${holding || 'an empty name'} is not in the table. Press again to send it instead of ${airing || 'an empty one'}.`;
+      return `${cue.label}: ${holding || 'an empty name'} is not in the table.${over ? `${also} Press again to send them.` : ` Press again to send it instead of ${airing || 'an empty one'}.`}`;
     }
-    const figure = differ.find((key) => cue.figures.has(key) && !(choseIt(choice, f) && cell(choice!.aired.get(cue.id) ?? {}, key) === cell(cue.aired!, key)));
-    if (figure === undefined || twoRows(r, f)) continue;
-    const label = cue.fields.find((d) => d.key === figure)?.label ?? figure;
-    const [airs, holds] = [cell(cue.aired!, figure) || 'empty', cell(cue.values, figure) || 'empty'];
-    return `${cue.label}: ${label} is ${airs} on air and ${holds} in the cue. Press again to send ${holds}.`;
   }
-  return null;
+  return over && `${over.says} Press again to send ${over.sends}.`;
 }
 
 /** What these graphics show in place of the row's present values; empty where they agree. */
@@ -272,10 +300,10 @@ export function listState(table: ShowDataset | undefined, cues: readonly ListCue
   const up = new Set((says.length ? says : live).flatMap((f) => (f.cue.aired ? rowsOf(r, f, f.cue.aired)[says.length ? 'named' : 'whole'] : [])));
   // A graphic without the name can be of another row, so only those that say their row are compared with it.
   const air = new Map([...up].map((row) => [row.id, airsInstead(says.filter((f) => rowsOf(r, f, f.cue.aired!).named.includes(row)), row)]));
-  const waiting = live.filter((f) => !f.cue.aired || differing(f).length > 0);
+  const waiting = live.filter((f) => !f.cue.aired || waitingIn(r, f).length > 0);
   const sends = (f: Fill): ListWait => {
-    const keys = f.cue.aired ? differing(f) : Object.keys(f.fill);
-    return { graphic: f.cue.graphic, cueId: f.cue.id, label: f.cue.label, texts: Object.fromEntries(keys.map((key) => [key, cell(f.cue.values, key)])), same: Object.keys(f.fill).filter((key) => !keys.includes(key)) };
+    const keys = f.cue.aired ? waitingIn(r, f) : Object.keys(f.fill);
+    return { graphic: f.cue.graphic, cueId: f.cue.id, label: f.cue.label, texts: Object.fromEntries(keys.map((key) => [key, cell(f.cue.values, key)])), same: Object.keys(f.fill).filter((key) => !keys.includes(key) && !f.cue.newer?.has(key)) };
   };
   const waits = waiting.map(sends);
   return {

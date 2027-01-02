@@ -290,3 +290,23 @@ export function rowsChosen(was: Show, now: Show): RowSeen[] {
   // A list first: it says more than the single cues in it.
   return seen.sort((a, b) => Number(b.list) - Number(a.list));
 }
+
+const FIGURE = /^-?\d*([.,]\d*)?$/;
+/** The fields, by cue, that came to hold another row between two reads. Nearly every read is a count, which turns no
+ *  row, so the tables are read only where a text changed. */
+export function rowsTurned(was: Show, now: Show): (readonly [cueId: string, fields: string[]])[] {
+  if (was.cues === now.cues) return [];
+  const before = new Map(was.cues?.map((cue) => [cue.id, cue.values]));
+  const text = now.cues?.some(({ id, values }) => {
+    const then = before.get(id);
+    return !!then && then !== values && Object.entries(values ?? {}).some(([field, value]) => value !== then[field] && !(FIGURE.test(value.trim()) && FIGURE.test((then[field] ?? '').trim())));
+  });
+  // One row can be found in several tables, each of which fills other fields of the cue.
+  const turned = new Map<string, Set<string>>();
+  if (text) for (const { cueId, field } of rowsChosen(was, now).flatMap(({ fields }) => fields)) turned.set(cueId, (turned.get(cueId) ?? new Set()).add(field));
+  return [...turned].map(([cueId, fields]) => [cueId, [...fields]] as const);
+}
+
+/** A show as its graphics on air say it, by cue: what a page that only now reads what is on air compares its cues with. */
+export const asAired = (show: Show, aired: ReadonlyMap<string, Readonly<Record<string, string>>>): Show =>
+  ({ ...show, cues: show.cues?.map((cue) => (aired.has(cue.id) ? { ...cue, values: { ...cue.values, ...aired.get(cue.id) } } : cue)) });

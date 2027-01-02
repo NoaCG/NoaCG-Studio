@@ -45,13 +45,13 @@ function basicsRows() {
     // Short lines gain nothing from a wider panel.
     if (split || box.offsetHeight < narrow) size = full; else panel.classList.remove('is-wide');
     box.style.fontSize = size + 'px';
-    smaller(0.69, crowded);
-    if (high()) { panel.classList.add('is-tight'); smaller(0.37, high); }
+    smaller(0.69 * basicsPlain(1), crowded);
+    if (high()) { panel.classList.add('is-tight'); smaller(0.37 * basicsPlain(1), high); }
   }
   // Nothing leaves without a word: the control page is told of letters that got too small, of a word that is
   // broken still, and of lines without room.
   while (high()) box.removeChild(box.lastChild);
-  if (size < 0.52 * full || box.childNodes.length < typed || broken()) basicsOver.push('f1');
+  if (size < 0.52 * basicsPlain(full) || box.childNodes.length < typed || broken()) basicsOver.push('f1');
 }
 // The rows have 690 and the heading what is left above them.
 function basicsAfter(root) { basicsStay(root.querySelector('.list-top'), 180); }
