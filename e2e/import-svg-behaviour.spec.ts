@@ -426,8 +426,9 @@ test('imported score board: NEW GAME zeroes the scores on the EXPORTED controlle
   await expect(air.locator('#f6')).toHaveText('1', { timeout: 10_000 });
 
   await events.getByRole('button', { name: '⚡ New game' }).click();
-  const reset = programEvents()[programEvents().length - 1];
-  expect(reset.event).toBe('newGame');
+  // The press reaches the relay after the click has returned.
+  await expect.poll(() => programEvents().at(-1)?.event).toBe('newGame');
+  const reset = programEvents().at(-1)!;
   // EVERY score rides, not only the two that moved: the wire says what the board should read, so
   // a renderer that missed an earlier press still lands on the same game.
   expect(reset.payload).toEqual({ f2: '0', f4: '0', f6: '0', f8: '0' });
