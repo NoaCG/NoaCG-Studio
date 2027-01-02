@@ -365,6 +365,9 @@ test('a scene link left over after OBS scenes were switched off is listed and hi
   for (const peers of [[link('a')], [main, link('a')]]) {
     assert.deepEqual(view({ peers, scenes: { ...none, draft: new Set(['desk']) } }).outputs.at(-1).state, 'Publish to load');
   }
+  // Published since, and the link still holds the version before it: behind, with nothing left to publish.
+  const late = link('a', { ready: { n: 0, of: 0, v: V12, is: [{ k: 'scene', g: 'Scene link', d: 'desk' }] } });
+  assert.match(view({ peers: [late], scenes: { v: V13, list: [{ id: 'desk', graphics: ['Strap'] }], draft: new Set(['desk']) } }).outputs[0].state, /^(Behind|Updating)/);
   // The same page sent on to the whole production's link is the main output from then on, and missed when it goes.
   const moved = rememberOutputs([{ id: 'out1', name: 'OBS', seen: 1, scene: 'desk' }], [main], 2, new Set(['out1']), none);
   assert.deepEqual(rememberOutputs(moved, [], 3, new Set(['out1']), none).map((e) => e.id), ['out1']);

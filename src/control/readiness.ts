@@ -649,6 +649,14 @@ export function sceneScopeBehind(entry: Pick<LiveEntry, 'ready' | 'scene'>, publ
   return entry.scene.k !== sceneScopeDigest(scene ? scene.graphics : []);
 }
 
+/** Is the link's scene published, in a version the link has not taken yet? Then it is behind, and there
+ *  is nothing left to publish. */
+export function missedItsScene(entry: Pick<LiveEntry, 'ready' | 'scene'>, published: HeldVersion | null, scenes: PublishedScenes | null | undefined): boolean {
+  if (sceneScopeBehind(entry, published, scenes)) return true;
+  const v = entry.ready?.v;
+  return !!v && v.h !== published?.h && !!scenesOfNewest(scenes, published)?.list.some((s) => s.id === entry.scene?.id);
+}
+
 /** The stamp with the scenes it checked, when the page knows the scenes of the version it checked. */
 export function stampWithScenes(stamp: ReadyStamp, scenes: PublishedScenes | null | undefined): ReadyStamp {
   return scenes && scenes.v.n === stamp.v.n && scenes.v.h === stamp.v.h ? { ...stamp, s: scenesDigest(scenes.list) } : stamp;
@@ -688,7 +696,9 @@ export function presentLine(entry: LiveEntry, name: string, published: HeldVersi
       detail: [`Reload it to see whether it is ready. ${engine}.`],
     };
   }
-  if (namesNoScene(entry) && entry.scene && scenes?.draft?.has(entry.scene.id) && !sceneScopeBehind(entry, published, scenes)) return { ...base, ...PUBLISH_TO_LOAD };
+  // Published since and not fetched yet, the link is behind, which the lines below say.
+  const sceneOut = namesNoScene(entry) && missedItsScene(entry, published, scenes);
+  if (namesNoScene(entry) && !sceneOut && entry.scene && scenes?.draft?.has(entry.scene.id)) return { ...base, ...PUBLISH_TO_LOAD };
   if (oldSceneLink(entry, published, scenes)) {
     return {
       ...base,
@@ -712,7 +722,7 @@ export function presentLine(entry: LiveEntry, name: string, published: HeldVersi
   // the others follow it in the panel ("Also: ..."), each with what to do.
   const problems: { line: string; advice: string[]; short?: string }[] = [];
   // A graphic that cannot play: named, amber, never green.
-  const broken = ready.is.filter((i) => isBroken(i));
+  const broken = ready.is.filter((i) => isBroken(i) && !(sceneOut && i.k === 'scene'));
   let brokenShort: string | undefined;
   if (broken.length > 0) {
     const first = broken[0];
