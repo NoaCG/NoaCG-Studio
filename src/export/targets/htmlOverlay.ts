@@ -23,6 +23,7 @@ import { obsEventReceiverJs } from '../../control/obsEventReceiver';
 import { GRAPHIC_LAUNCHERS, LAUNCHERS } from '../launcherNames.ts';
 import { addLocalControlBundle, productionSource } from '../localControl';
 import { onAirGuideMd } from '../onAirGuide';
+import { hasNamedPaints } from '../../blocks/paints';
 import { fieldReferenceMd } from '../fieldReference';
 import type { ExportContext, ExportTarget } from '../registry';
 
@@ -383,7 +384,7 @@ async function overlayHtml(template: SpxTemplate, ctx?: ExportContext, alone = f
     // First, so whatever calls or wraps the graphic's functions goes through it.
     { id: HIDDEN_PAGE_ID, js: HIDDEN_PAGE_JS },
     ...bakeAppearance(ctx?.appearance),
-    { id: 'noacg-local-receiver', js: localReceiverJs(template.name, { appearance: !!ctx?.appearance }) },
+    { id: 'noacg-local-receiver', js: localReceiverJs(template.name, { appearance: !!ctx?.appearance, colours: hasNamedPaints(template) }) },
     { id: 'noacg-overlay-autoplay', js: ctx?.settled ? settledAutoplayScript(baked, ctx.settled === 'off') : autoplayScript(baked, outMs) },
     ...(template.assets.some((a) => isAudioAsset(a.path)) ? [{ id: 'noacg-sound-press', js: SOUND_PRESS_JS }] : []),
     // After the autoplay, so a command held through start-up lands on its baked values.

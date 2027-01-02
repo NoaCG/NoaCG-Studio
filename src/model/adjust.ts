@@ -11,7 +11,9 @@
 // build (`v` above this one's) is kept as it is and refused for editing, the way a later
 // `ShowProfile` is; members this build does not know are ignored on read and kept on write.
 //
-// Pure, no imports: Node tests load it as it is.
+// Pure: Node tests load it as it is.
+
+import { isPaintVar, plainColour } from './paintNames.ts';
 
 /** A nine-point zone of the frame: top, middle or bottom, then left, centre or right. */
 export type Zone9 = 'tl' | 'tc' | 'tr' | 'ml' | 'mc' | 'mr' | 'bl' | 'bc' | 'br';
@@ -35,7 +37,8 @@ export interface AdjustRecord {
   anchor?: Zone9;
   /** `:root` variables by name without dashes ({@link STYLE_VARS}), phase 2. An empty value is
    *  "as designed" at this scope: it masks what a wider scope sets, so a cue can keep the design's
-   *  accent while its graphic's other cues take another. */
+   *  accent while its graphic's other cues take another. A color of an imported drawing is one too,
+   *  by its `paint-` or `ink-` name (./paintNames.ts), and holds a color or nothing else. */
   vars?: Record<string, string>;
   /** The face `--font-heading` names, by identity only: a bundled id, or an imported face by family
    *  and the asset path a pool graphic of the production ships it at. Never bytes. 'designed' is
@@ -123,11 +126,19 @@ export function styleValue(v: unknown): v is string {
   return typeof v === 'string' && v.length <= 200 && !/[;{}<>\\]|url\(|image-set\(|image\(|src\(|@import|\/\*/i.test(v);
 }
 
+/** A style variable's value as a record keeps it, or null where this build applies no such name or value.
+ *  A drawn color is kept as hex or comma `rgba()`, which every engine reads. */
+function varOf(name: string, v: unknown): string | null {
+  if (isPaintVar(name)) return typeof v !== 'string' ? null : v.trim() === '' ? '' : plainColour(v);
+  return STYLE_VARS.includes(name) && styleValue(v) ? v.trim() : null;
+}
+
 function readVars(raw: unknown): Record<string, string> | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (STYLE_VARS.includes(k) && styleValue(v)) out[k] = v.trim();
+    const value = varOf(k, v);
+    if (value !== null) out[k] = value;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -173,8 +184,9 @@ export function patchAdjust(raw: unknown, patch: AdjustPatch): Record<string, un
     else if (key === 'vars' && typeof value === 'object') {
       const vars: Record<string, unknown> = { ...((base.vars && typeof base.vars === 'object' ? base.vars : {}) as Record<string, unknown>) };
       for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        const value = varOf(k, v);
         if (v === null) delete vars[k];
-        else if (STYLE_VARS.includes(k) && styleValue(v)) vars[k] = v.trim();
+        else if (value !== null) vars[k] = value;
       }
       if (Object.keys(vars).length > 0) base.vars = vars;
       else delete base.vars;

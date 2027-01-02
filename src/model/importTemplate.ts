@@ -7,6 +7,7 @@
 // import is just the normal Export tab.
 
 import JSZip from 'jszip';
+import { unnamePaints } from './paintNames';
 import { namedPicturesIn } from '../assets/namedPictures';
 import { titleText } from './htmlText';
 import { scriptKind } from './scriptKind';
@@ -242,8 +243,9 @@ export function importHtmlTemplate(
       type: extra?.type ?? 'blank',
       resolution: detection.resolution ?? fallback,
       fps: detection.fps ?? DEFAULT_GRAPHICS_FORMAT.fps,
-      html,
-      css: byPath([extra?.css, ...styles].filter(Boolean).join('\n\n')),
+      // A production's export named the drawing's colors (blocks/paints.ts); here they are written again.
+      html: unnamePaints(html),
+      css: unnamePaints(byPath([extra?.css, ...styles].filter(Boolean).join('\n\n'))),
       js: byPath([extra?.js, ...scripts].filter(Boolean).join('\n\n')),
       fields: parsed?.fields ?? [],
       settings: parsed?.settings ?? { ...DEFAULT_SETTINGS, description: name },

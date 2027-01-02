@@ -433,6 +433,9 @@ export interface LiveEntry {
    *  (docs/work-specs/dashboard-pages/preview-rules.md R): 1, and a higher number once it follows
    *  more. Absent from an older page, where every press goes straight to air. */
   dash?: number;
+  /** An output that can change the colors an imported drawing is painted with (blocks/paints.ts): 1, and a
+   *  higher number once it can in more graphics. Absent from an older output, which shows them as drawn. */
+  paints?: number;
 }
 
 /** What a scene link says about itself: its scene id, whether the payload it holds knows that
@@ -544,7 +547,7 @@ export function liveEntry(
   surface: string,
   roads: { log: boolean | null; cmd: boolean | null },
   stats?: LiveEntry['stats'],
-  extra?: Partial<Pick<LiveEntry, 'proto'>> & Pick<LiveEntry, 'destinationId' | 'name' | 'ready' | 'pub' | 'exp' | 'stamp' | 'prep' | 'ack' | 'typed' | 'scene' | 'au' | 'fol' | 'pos' | 'dash'>,
+  extra?: Partial<Pick<LiveEntry, 'proto'>> & Pick<LiveEntry, 'destinationId' | 'name' | 'ready' | 'pub' | 'exp' | 'stamp' | 'prep' | 'ack' | 'typed' | 'scene' | 'au' | 'fol' | 'pos' | 'dash' | 'paints'>,
 ): LiveEntry {
   return {
     kind,
@@ -611,6 +614,7 @@ export function readLiveEntry(meta: unknown): LiveEntry | null {
     ...(m.fol === 1 ? { fol: 1 } : {}),
     ...(m.pos === 1 ? { pos: 1 } : {}),
     ...(typeof m.dash === 'number' && Number.isInteger(m.dash) && m.dash > 0 ? { dash: m.dash } : {}),
+    ...(typeof m.paints === 'number' && Number.isInteger(m.paints) && m.paints > 0 ? { paints: m.paints } : {}),
   };
 }
 

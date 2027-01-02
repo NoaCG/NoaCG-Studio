@@ -34,7 +34,7 @@ import {
 } from '../preview/previewProtocol';
 import type { ControlEventRow, OutputGraphicSpec, OutputPayload } from '../control/hostedControl';
 import type { ControlMessage } from '../control/controlModel';
-import { frameCss, isIdentity, MEASURE_QUALIFY, placedAppearance, readAppearance, samePlace, standInLogo, styleKey, type AppliedAppearance, type Measurement, type PlaceHint } from '../control/cueAdjust';
+import { frameCss, isIdentity, MEASURE_QUALIFY, onlyColours, placedAppearance, readAppearance, samePlace, standInLogo, styleKey, type AppliedAppearance, type Measurement, type PlaceHint } from '../control/cueAdjust';
 import { documentStyle, hasStyle } from '../control/cueStyle';
 import { readTypedWire, typedValuesOf } from '../model/ografTyped';
 import { fittedTransform, mountForeignOgraf, type ForeignFit, type ForeignOgrafLayer, type ForeignOgrafOptions, type ForeignOgrafSpec, type OgrafReturn } from './foreignOgraf';
@@ -1148,6 +1148,7 @@ export function createOutputStage(
         const again = placedAgain.get(graphic);
         const asked = alone && again && samePlace(sent, again.was) ? { ...sent!, frame: again.now.frame, from: again.now.from } : sent;
         const look = asked && withStandIn(graphic, asked);
+        let paint = false;
         if (look) {
           const before = sentLooks.get(graphic);
           const applied = appearances.get(graphic);
@@ -1162,13 +1163,15 @@ export function createOutputStage(
           if (!samePlace(look, before)) options.onPlaced?.(graphic, look);
           holdLook(graphic, placed);
           paintAppearance(frames.get(graphic)!.iframe, graphic);
+          // A logo whose picture has not come yet is told again with its style (`restyle`), and that moves text.
+          paint = !typedData && !msg.settle && !frame.lacksLogo && onlyColours(appearances.get(graphic), applied);
           paintStyle(frames.get(graphic)!, alone);
         }
         if (dataless) {
           if (!look) return 'skipped';
           break;
         }
-        post(graphic, { cmd: 'update', data: JSON.stringify(typedData ?? msg.data ?? {}), ...(msg.settle ? { settle: true } : {}) });
+        post(graphic, { cmd: 'update', data: JSON.stringify(typedData ?? msg.data ?? {}), ...(msg.settle ? { settle: true } : {}), ...(paint ? { paint: true } : {}) });
         handed.set(graphic, typedData ?? msg.data ?? {});
         break;
       }

@@ -41,6 +41,8 @@ import { COUNT_RECOVERY_JS } from '../model/countRecovery';
 import { HIDDEN_TIME_JS } from '../assets/hiddenTime';
 import { SETTLE_MOTION_JS } from '../assets/settleMotion';
 import { SETTLE_PRESS_JS } from '../assets/settlePress';
+import { COLOUR_UPDATE_JS } from '../assets/colourUpdate';
+import { hasNamedPaints, namePaints } from '../blocks/paints';
 import { matchesOf } from '../model/regexMatches';
 import type { SpxTemplate } from '../model/types';
 import { expandInset, expandInsetInMarkup } from '../assets/cssCompat';
@@ -239,6 +241,11 @@ function serializeHelper(fn: { name: string; toString(): string }, alias: string
 /** Inject inline <style>, GSAP, and the template JS into the document <head>/<body>. */
 export function composeDocument(template: SpxTemplate, options: ComposeOptions = {}): string {
   template = { ...template, js: preparePlacedTextOutput(prepareOutRuntime(upgradeSoundRuntime(template.js))), css: upgradeFontCss(template.css) };
+  // A document that can be told a style names its drawn colors, so an imported drawing takes one (blocks/paints.ts).
+  const recoloured = !!options.liveControl && !options.authoring && !options.canvasControl && !options.simulate;
+  if (recoloured) template = namePaints(template);
+  // PREVIEW's redrawn document (`redrawn`) settles for every change and is never on air.
+  const colourUpdates = recoloured && !options.redrawn && hasNamedPaints(template);
   // Inline uploaded assets (assets/foo.png -> data URL) so the preview renders media
   // without a server. The exported package keeps the relative paths + real files.
   // `inset` rewritten into longhands for CasparCG 2.3's Chromium 71, which drops it (assets/cssCompat.ts).
@@ -350,7 +357,7 @@ window.addEventListener('unhandledrejection', function (ev) {
   ${COUNT_RECOVERY_JS}
   ${SETTLE_MOTION_JS}
   ${HIDDEN_TIME_JS}${options.redrawn ? REDRAWN_JS : ''}
-  ${WALK_TO_REST_JS}
+  ${WALK_TO_REST_JS}${colourUpdates ? `\n  ${COLOUR_UPDATE_JS}` : ''}
   /* The wait the queue stands on now, or null: is it over, and what ends it. A hidden page's timers run
      rarely, so a page that comes back ends a wait that is over itself (below), or an old command would
      play after its return. A wait that is not over yet goes on as on any page. */
@@ -903,7 +910,7 @@ window.addEventListener('unhandledrejection', function (ev) {
     /* A refit a newer style overtook is still owed: its face may be the one now loading. */
     var refit = styleOwed || metric !== styleMetric;
     styleMetric = metric;
-    styleOwed = refit;
+    styleOwed = refit;${colourUpdates ? '\n    if (refit) colourUpdate.owe();' : ''}
     var root = document.documentElement;
     for (var i = 0; i < styleSet.length; i++) root.style.removeProperty('--' + styleSet[i]);
     styleSet = [];
@@ -1006,7 +1013,7 @@ window.addEventListener('unhandledrejection', function (ev) {
       /* An update with no values (an appearance-only one, phase 3) merges nothing, so it leaves
          the values a refit gives the graphic as they were. */
       if (msg.data != null) keepData(msg.data);${options.redrawn ? '\n      try { holdClocks(msg.data); } catch (e) {}' : ''}
-      try { window.update && window.update(dress(msg.data)); } catch (e) {}
+      ${colourUpdates ? 'if (msg.paint && colourUpdate.nothingNew(dress(msg.data))) return;\n      ' : ''}try { window.update && window.update(dress(msg.data)); } catch (e) {}
     } else if (msg.cmd === 'play') {
       stepsUntil = 0;
       afterFonts(function () {

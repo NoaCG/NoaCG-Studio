@@ -65,6 +65,8 @@ import { controllerPins, controllerReplaces } from './controllerPins';
 import { renderProductionControllerHtml, type EmittedCue } from '../control/productionControllerHtml';
 import type { ExportAppearances } from '../control/exportAppearance';
 import { withAppearanceFaces } from '../control/cueStyle';
+import { namePaints } from '../blocks/paints';
+import { isPaintVar } from '../model/paintNames';
 import { withLookAssets } from '../control/productionLook';
 import { withLookLogoBaked } from './lookLogo';
 import { stripHostedReceiver } from '../control/hostedReceiver';
@@ -167,9 +169,11 @@ async function exportTemplateFor(
   // Every face this graphic's appearances name ships with it (phase 2): its default's and each of
   // its cues', so the exported controller's relay can set any of them (control/cueStyle.ts).
   if (faces?.appearances) {
-    const named = [faces.appearances.graphics[graphic.id], ...(faces.show.cues ?? []).filter((c) => c.sourceId === graphic.id).map((c) => faces.appearances!.cues[c.id])]
-      .flatMap((a) => a?.fonts ?? []);
+    const looks = [faces.appearances.graphics[graphic.id], ...(faces.show.cues ?? []).filter((c) => c.sourceId === graphic.id).map((c) => faces.appearances!.cues[c.id])];
+    const named = looks.flatMap((a) => a?.fonts ?? []);
     if (named.length > 0) template = withAppearanceFaces(template, named, faces.pool());
+    // A drawing one of them recolors ships with its colors named, as it airs (blocks/paints.ts).
+    if (looks.some((a) => Object.keys(a?.vars ?? {}).some(isPaintVar))) template = namePaints(template);
   }
   let name = graphic.name;
   let n = 2;

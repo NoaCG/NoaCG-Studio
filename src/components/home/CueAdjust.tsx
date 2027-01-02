@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { ZONES, type AdjustPatch, type AdjustRow, type FontRef, type Zone9 } from '../../model/adjust';
 import { formatCssColor, parseCssColor, pickerHex } from '../../model/cssVars';
+import { isColourVar } from '../../model/paintNames';
 import { styleTerm } from '../../model/styleVocabulary';
 import { reachesAny, weightsFor, type ImportedFace, type StyleReach } from '../../control/cueStyle';
 import { pickableFaces } from '../../control/productionLook';
@@ -371,6 +372,8 @@ function styleWords(
   if (weight) parts.push(WEIGHT_WORD[weight] ?? weight);
   const colours = (['accent', 'text-color', 'text-dim', 'panel-bg'] as const).filter((k) => vars?.[k]);
   if (colours.length) parts.push(colours.map((k) => styleTerm(k).label.toLowerCase()).join(' and '));
+  // A color of an imported drawing has no name of its own yet.
+  else if (Object.entries(vars ?? {}).some(([k, v]) => v && isColourVar(k))) parts.push('colour');
   return parts.join(' ');
 }
 

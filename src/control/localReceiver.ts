@@ -7,7 +7,9 @@
 // Inert everywhere the relay is not: over file://, or when the files are served by a plain
 // static server (/relay/ping missing), the block probes once and goes quiet.
 
+import { COLOUR_UPDATE_JS } from '../assets/colourUpdate.ts';
 import { SETTLE_PRESS_JS } from '../assets/settlePress.ts';
+import { COLOUR_VAR } from '../model/paintNames.ts';
 import { APPEARANCE_REFIT_JS, APPEARANCE_RUNTIME_JS } from './appearanceRuntime.ts';
 
 const OPEN = '/* == LOCAL RELAY (NoaCG) — edit or delete this whole block == */';
@@ -40,8 +42,9 @@ export function scriptLiteral(value: string): string {
 /** The relay's command path, as text: `function apply(m)` taking one message of the shared
  *  update/play/stop/next/event/snap vocabulary. The relay block and the OBS event block
  *  (control/obsEventReceiver.ts) apply a message the same way. With `looks`, an update's appearance
- *  is applied too, through helpers the relay block defines around it. */
-export function applyMessageJs(looks: boolean): string {
+ *  is applied too, through helpers the relay block defines around it, and with `colours` as well an
+ *  update that changes nothing but a color leaves the graphic's update() alone. */
+export function applyMessageJs(looks: boolean, colours = false): string {
   return `  ${SETTLE_PRESS_JS}
   function apply(m) {
     if (!m) return;
@@ -55,10 +58,10 @@ export function applyMessageJs(looks: boolean): string {
     }
     else if (m.t === 'next' && typeof next === 'function') next();
     else if (m.t === 'update' && typeof update === 'function') ${looks ? `{
-      var typeBefore = typeHere();
+      var typeBefore = typeHere();${colours ? '\n      var lookBefore = lookHere();' : ''}
       noacgApplyAppearance(m.appearance);
       given(m.data);
-      update(JSON.stringify(m.data || {}));
+      ${colours ? 'if (m.settle || !onlyColours(lookBefore, lookHere()) || !colourUpdate.nothingNew(m.data || {})) ' : ''}update(JSON.stringify(m.data || {}));
       if (typeHere() !== typeBefore) refit();
     }` : 'update(JSON.stringify(m.data || {}));'}
     else if (m.t === 'event' && typeof noacgDispatch === 'function') ${looks ? '{ keepPayloads(); noacgDispatch(m.event, m.payload); }' : 'noacgDispatch(m.event, m.payload);'}
@@ -70,9 +73,10 @@ export function applyMessageJs(looks: boolean): string {
  *  `appearance`: the production holds place and size, so the block applies the appearance a
  *  relay row carries and restores it (docs/work-specs/playout-adjustments/spec.md, phase 1b).
  *  Off, the block carries none of that code and an appearance on a row is ignored (the rollback
- *  rule). */
-export function localReceiverJs(graphicName: string, opts: { appearance?: boolean } = {}): string {
+ *  rule). `colours`: the package's drawn colors are named (blocks/paints.ts). */
+export function localReceiverJs(graphicName: string, opts: { appearance?: boolean; colours?: boolean } = {}): string {
   const looks = opts.appearance === true;
+  const colours = looks && opts.colours === true;
   return `${OPEN}
 // Drive this graphic through the package's LOCAL RELAY (start it with the bundled launcher;
 // see GETTING-ON-AIR.md). The relay keeps an ordered command log; this block polls it and
@@ -139,12 +143,24 @@ ${looks ? `
   // one applied, kept with the baseline so a reload puts it back before anything paints.
   ${APPEARANCE_RUNTIME_JS}
   var look = null;
-  ${APPEARANCE_REFIT_JS}
+  ${APPEARANCE_REFIT_JS}${colours ? `
+  // COLORS ALONE: the root's look in two halves, what can move or measure something and what only paints.
+  ${COLOUR_UPDATE_JS}
+  function lookHere() {
+    var root = document.documentElement;
+    var other = [root.style.transform, root.style.transformOrigin, typeHere()];
+    var paint = [];
+    (root.__noacgVars || []).slice().sort().forEach(function (name) {
+      (${COLOUR_VAR}.test(name) ? paint : other).push(name + ':' + root.style.getPropertyValue('--' + name));
+    });
+    return { other: other.join('|'), paint: paint.join('|') };
+  }
+  function onlyColours(before, now) { return before.other === now.other && before.paint !== now.paint; }` : ''}
   function lookOf(m) {
     return m && m.t === 'update' && noacgApplyAppearance.readable(m.appearance) ? m.appearance : undefined;
   }
 ` : ''}
-${applyMessageJs(looks)}
+${applyMessageJs(looks, colours)}
 
   var cursor = null;
   var polling = false;

@@ -565,6 +565,8 @@ async function boot(): Promise<void> {
       proto: identity.protocol,
       // E1.2a: this output reads typed envelopes, so a page may send it one.
       typed: TYPED_READER,
+      // This output can change the colors of an imported drawing (blocks/paints.ts).
+      paints: 1,
       // Live-publishing G3 section 6: this output checks the published version itself.
       ...(OLD_BUILD_FOR_SPECS ? {} : { au: 1 }),
       ...(scene !== null ? { scene: sceneReport(scene) } : {}),

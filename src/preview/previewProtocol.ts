@@ -98,7 +98,9 @@ export type PreviewCmd =
   // many milliseconds for all the steps since the Take, or an entrance still running would finish over the step it was left for.
   | { cmd: 'next'; after?: number; settled?: true }
   // `settle`: what the presses before it started runs first (assets/settlePress.ts).
-  | { cmd: 'update'; data: string; settle?: true }
+  // `paint`: the style sent just before it differs from the one on in colors alone, so update() is left alone
+  // where the values are the ones it has (assets/colourUpdate.ts).
+  | { cmd: 'update'; data: string; settle?: true; paint?: true }
   // `id` (playout adjustments): an identified settle or measure answers with the whole measurement
   // under that id (preview/settleGraphic.ts `measureGraphic`); without it, the plain box as before.
   // `still` (#3159): park there with the document's clock stopped, until a play, stop, next or

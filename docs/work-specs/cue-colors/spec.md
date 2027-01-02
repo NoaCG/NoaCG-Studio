@@ -41,7 +41,7 @@ page. Nobody prepares the graphic for it, and graphics people already have work 
 the colors when the graphic is drawn is simpler: no saved graphic changes, nothing has to be
 imported or published again only for this, and a graphic made last month works like one made today.
 
-1. One pure module, `src/model/paints.ts`, rewrites each color literal in a stylesheet, a `style`
+1. One pure module, `src/blocks/paints.ts`, rewrites each color literal in a stylesheet, a `style`
    attribute, an inline `<style>` and the SVG paint attributes as `var(--paint-<color>, <as written>)`.
    With nothing set, the fallback is the color as written, so the picture is the same.
 2. **The name is the color itself**, so nothing is numbered, stored or migrated. Equal colors share a
@@ -328,13 +328,15 @@ design. If outputs must rewrite more than phase 1 taught them, the number they r
 
 Written on 2 January 2027, before any code.
 
-**Drawing (`src/model/paints.ts`, pure).** R1 to R7.
+**Drawing (`src/blocks/paints.ts`, pure, its names in `src/model/paintNames.ts`).** R1 to R7.
 
 - R1. Only a drawing with `SVG_DESIGN_MARKER` in its script is rewritten, and only if it isn't held back: a
   `NOACG_BEHAVIOUR` literal that `parseBehaviourData` can't read, a `ring` rule, both a `write` and a `look`
   rule, or `function stopCreditsRoll`. Left alone too: one whose selector tests the value of `fill`, `stroke`, `style`,
   `color` or `stop-color`, or whose script reads or animates one of them as text outside NoaCG's own runtime lines, which are
-  known by their exact text. Everything else composes to the same bytes as on main, script included.
+  known by their exact text, those of earlier builds whose drawings are still in use included. Reading a computed style
+  isn't reading a color as text. A test runs drawings saved by earlier builds, and AC-1 names each one left alone because of an
+  unknown line. Everything else composes to the same bytes as on main, script included.
 - R2. `composeDocument` rewrites only a document that can be told a style (`liveControl`) and isn't the
   editor's (`authoring`, `canvasControl`, `simulate`). Thumbnails, validation and the editor keep main's bytes.
 - R3. The CSS reader knows style rules, and the same inside `@media`, `@supports`, `@layer`, `@container` and
@@ -386,7 +388,8 @@ Written on 2 January 2027, before any code.
 - R16. OGraf's offline frame gets the baked variables on its root before `prepare` (#5461).
 - R17. The import door unwraps after the package's `sourceHash` check.
 
-**Reviewed before code** on 2 January 2027: AGREE WITH CORRECTIONS, nine findings, all in the rules above.
+**Reviewed before code** on 2 January 2027: AGREE WITH CORRECTIONS, nine findings, all in the rules above. The same
+reviewer then read them: AGREE, with the lines of earlier builds added to R1.
 
 **Must stay as on main:** every picture with no color set; every byte of a graphic that isn't rewritten; the
 four roles; place, size and type; what Take, Out, Next and events do; saved shows; video renders.

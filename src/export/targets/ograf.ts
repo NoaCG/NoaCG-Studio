@@ -2413,7 +2413,9 @@ class Graphic extends HTMLElement {
     var win = frame.contentWindow;
     var doc = frame.contentDocument;
     if (!win || !doc || !win.__noacgRender) throw new Error('OGraf non-real-time runtime did not initialize.');
-    await win.__noacgRender.prepare({ epochMs: 0, fps: ${template.fps}, data: this._initialData });
+${baked?.vars ? `    // The type and the colors baked in, as the real-time path puts them on its canvas (#5461).
+    appearanceRuntime()({ v: APPEARANCE.v, vars: APPEARANCE.vars }, doc.documentElement);
+` : ''}    await win.__noacgRender.prepare({ epochMs: 0, fps: ${template.fps}, data: this._initialData });
     win.__noacgRender.setSchedule(this._schedule.map(function (entry) {
       return { atMs: Math.max(0, Number(entry.timestamp) || 0), action: 'scheduled', payload: entry };
     }));
