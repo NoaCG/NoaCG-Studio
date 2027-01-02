@@ -4287,17 +4287,22 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   if (sub === null) ownsPlayout.current = true;
   const keepPlayout = ownsPlayout.current;
 
+  /** The operator picked a row, which is then on PREVIEW too unless SPACE previews first. */
+  const pickedRow = useCallback(() => {
+    turned.picked();
+    if (spaceMode === 'take') onBoard.put();
+  }, [turned, onBoard, spaceMode]);
   const selectCue = useCallback(
     (cueId: string, keepTyped?: 'keep typed') => {
       void flushDraft(); void historyRef.current?.closeGroup();
       if (!keepTyped) cancelDraft();
-      turned.picked();
+      pickedRow();
       setSelectedCueId(cueId);
       setSelectedFolderRow(null);
       setRangeIds([]);
       setEditTarget('preview');
     },
-    [flushDraft, cancelDraft, setRangeIds, turned],
+    [flushDraft, cancelDraft, setRangeIds, pickedRow],
   );
   /** Hold a folder's header: its panel opens, and SPACE, TAKE and Out act on the folder. Its first cue
    *  becomes the selected cue behind it, so if the folder goes the cursor stays where it stood. */
@@ -4305,14 +4310,14 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     (folderId: string, rowId: string) => {
       void flushDraft(); void historyRef.current?.closeGroup();
       cancelDraft();
-      turned.picked();
+      pickedRow();
       const first = rundown.members.get(folderId)?.[0];
       if (first) setSelectedCueId(first.id);
       setSelectedFolderRow({ folderId, rowId });
       setRangeIds([]);
       setEditTarget('preview');
     },
-    [flushDraft, rundown, cancelDraft, setRangeIds, turned],
+    [flushDraft, rundown, cancelDraft, setRangeIds, pickedRow],
   );
   /** A row clicked in the rundown. With shift, the range runs from the cursor to it and nothing else
    *  moves: not the cursor, not PREVIEW, not what SPACE takes. */
@@ -6704,7 +6709,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       ownership: serverPlayout.ownership.get,
       timing: serverPlayout.timing.get,
       justTook: bounce.justTook,
-      turned: (target, at) => turned.held(target, at) ?? (onBoard.held(target, at, takeDrawn.current?.meaning === 'on') ? 'pressed' : null),
+      turned: (target, at) => turned.held(target, at) ?? (onBoard.held(target, at, takeDrawn.current?.meaning === 'on') ? 'pressed' : onBoard.afterMiss(at) ? 'missed' : null),
       taking: serverTakes.has,
     });
     const target = decision.do === 'take' ? cueTarget(decision.cue, key === 'retake' ? 'retake' : 'take')
@@ -6784,16 +6789,20 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         return;
       case 'out-and-stage':
         void outLive();
+        onBoard.put();
         setStaged({ kind: 'cue', id: decision.cueId });
         return;
       case 'stage':
+        onBoard.put();
         setStaged({ kind: 'cue', id: decision.cueId });
         return;
       case 'folder-out-and-stage':
         void outFolder(rundown.folders.get(decision.folderId)!);
+        onBoard.put();
         setStaged({ kind: 'folder', id: decision.folderId });
         return;
       case 'stage-folder':
+        onBoard.put();
         setStaged({ kind: 'folder', id: decision.folderId });
         return;
       case 'update':
@@ -7723,9 +7732,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       if (row) revealCue(rowTestId(row));
     },
     turned: (target, at) => {
-      const now = (spaceMode === 'take' ? turned : previewTurned).held(target, at);
+      const now = (spaceMode === 'take' ? turned : previewTurned).held(target, at) ?? (onBoard.afterMiss(at) ? 'missed' : null);
       return now && turnedNote(previewFolder ? folderName(previewFolder) : (previewCue?.label ?? ''), now);
     },
+    missed: onBoard.missed,
     facts: { view, folder: selectedFolder ? { id: selectedFolder.id, label: folderName(selectedFolder) } : null },
     run: (verb, at) => void (verb === 'all-out' ? pressAllOut() : onVerb(verb, { repeat: false, pointer: true, at })),
   };
@@ -7752,6 +7762,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         colorOf={boardColor}
         readOnly={!authoringAllowed}
         live={started && practised === null}
+        olderPage={livePresence.olderBoard}
         shown={!sub}
         onEditCue={(cueId) => { selectCue(cueId); dashboard.setSide('arrange-cue'); }}
         handle={boardHandle}
