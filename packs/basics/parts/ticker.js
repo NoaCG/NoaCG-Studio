@@ -107,6 +107,6 @@ function basicsAfter(root) {
     while (mask.offsetHeight > most && size > 0.37 * full) word.style.fontSize = --size + 'px';
     basicsClose(word);
   }
-  if (size < 0.6 * full && basicsOver.indexOf('f0') < 0) basicsOver.push('f0');
+  if (size < Math.min(0.6 * full, 23) && basicsOver.indexOf('f0') < 0) basicsOver.push('f0');
   tickerFill();
 }
