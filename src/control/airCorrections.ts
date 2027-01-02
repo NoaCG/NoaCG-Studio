@@ -123,6 +123,8 @@ export interface AirCorrections {
   missed: (cueId: string, key: string) => boolean;
   /** Whether only counts tell the field on air from what the cue holds. */
   countedOn: (cueId: string, key: string) => boolean;
+  /** Whether what the cue holds was on air before, as far as this page knows: it may be an older copy. */
+  wasOnAir: (cueId: string, key: string) => boolean;
   /** What a cue's field last had on air, as far as this page knows: also while its graphic is off. */
   lastAired: (cueId: string, key: string) => string | undefined;
 }
@@ -564,6 +566,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
     },
     missed: (cueId, key) => counts.has(at(cueId, key)),
     countedOn: (cueId, key) => !!runs.get(at(cueId, key))?.has(io.shown(cueId, key) ?? ''),
+    wasOnAir: (cueId, key) => !!past.get(at(cueId, key))?.includes(io.shown(cueId, key) ?? ''),
     lastAired: (cueId, key) => past.get(at(cueId, key))?.slice(-1)[0],
   };
 }

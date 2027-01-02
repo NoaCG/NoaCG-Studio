@@ -2208,6 +2208,26 @@ test('a score that goes to Preview: plus and minus send nothing, the button show
   await expect(cue).toHaveAttribute('data-look', 'up');
   expect(await rows.count()).toBe(sent);
 
+  // ── The same for a figure that another computer counted ──
+  await minus.click();
+  await minus.click();
+  await expect(figure(home)).toHaveText(String(air));
+  await evaluateInPage(page, async (to) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const show = m.loadShows()[0];
+    const field = show.dashboardPages!.flatMap((p) => p.groups).flatMap((g) => g.buttons).find((b) => b.control?.startsWith('step:'))!.control!.slice('step:'.length);
+    const cue = show.cues.find((c) => c.label === 'Team score')!;
+    m.updateShowCue(show.id, cue.id, { values: { [field]: to } });
+    await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+  }, String(air + 3));
+  await expect(figure(home)).toHaveText(`${air} → ${air + 3}`);
+  await verb('take').click();
+  await expect(note).toContainText(`Press Update to send ${air + 3}, or Out to take it off.`);
+  await pause();
+  await expect(cue).toHaveAttribute('data-look', 'up');
+  await minus.click();
+  await expect(figure(home)).toHaveText(`${air} → ${air + 2}`);
+
   // ── The other figure goes straight to air and leaves this one waiting ──
   const other = Number(await figure(away).textContent());
   await away.getByTestId('dashboard-plus').click();

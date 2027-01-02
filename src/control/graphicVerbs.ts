@@ -566,7 +566,11 @@ export interface GraphicVerbs {
    *  figure and sends nothing. Update sends it. */
   countToPreview: (graphic: string, fieldKey: string, delta: number, how?: Pick<CountHow, 'cue'>) => Promise<PressDone>;
   /** The figures that wait for an Update, for the buttons and for TAKE: none that is on air by now. */
-  waiting: Pick<WaitingFigures, 'part' | 'inCue'>;
+  waiting: Pick<WaitingFigures, 'part' | 'inCue'> & {
+    /** The figures of the cue on air that an Update would send, also those that another page counted or that waited
+     *  before a reload, where a button counts them To Preview (waiting-rules.md S7). */
+    figures: (cueId: string) => string[];
+  };
   next: (sel: VerbSelection) => Promise<PressDone>;
   /** One step of an imported OGraf package on air: Back, a Goto, or a step without its animation
    *  (control/ografSteps.ts, #1775). The output judges it and says what it came to. */
@@ -3438,5 +3442,24 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     else corrections.typedIn(cueId, values);
   };
 
-  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, onLayer, judgeOut, pressed, takenAfter, outOver, answered, inOrder: sendsOrdered, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, sendOut: (graphic) => (flying.get(graphic) ?? 0) > 0, take, press, update, updateText, updateTexts, rowMeant, rowAsks, cueChosen, cueTyped, followFigures, bump, count, countToPreview: (graphic, fieldKey, delta, how) => countToPreview(graphic, fieldKey, delta, how), waiting: { part: waiting.part, inCue: (cueId) => waiting.inCue(cueId).filter((w) => !w.stale && (w.unsure !== undefined || airsNow(w) !== w.figure)) }, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, heardUp: markers.heardUp, mayBeUp: markers.mayBeUp, takesUnanswered, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, rowCame, newerOnAir, countedOnAir, airedFirst, countHeard, cuesEdited, looksEdited };
+  const waits = (cueId: string) => waiting.inCue(cueId).filter((w) => !w.stale && (w.unsure !== undefined || airsNow(w) !== w.figure));
+  const figuresThatWait = (cueId: string): string[] => {
+    const here = waits(cueId).map((w) => w.figure);
+    const p = page();
+    const cue = p.cueById?.(cueId);
+    const graphic = cue && p.graphicOf(cue);
+    if (!cue || !graphic || holding(graphic) !== cueId || typedSendRefusal(cue)) return here;
+    const values = p.cueView(cue).values;
+    const { kept, keys } = corrections.held(graphic, cueId);
+    // Not what this page remembers itself, nor what is another thing: shared, a source's, the next row's, or an older copy.
+    const aside = new Set([...Object.keys(p.boundFields(graphic)), ...p.candidateFields(cue), ...stagedOf(p, graphic, cueId), ...Object.keys(kept), ...keys]);
+    const others = [...new Set(p.waitsFor?.(graphic) ?? [])].filter((key) => {
+      const airs = baseOf(graphic, key, undefined);
+      return !aside.has(key) && !waiting.of(cueId, key) && values[key] !== undefined && airs !== undefined && airs !== values[key]
+        && openPresses(graphic, cueId, key).length === 0 && !corrections.wasOnAir(cueId, key);
+    });
+    return [...here, ...others.map((key) => values[key])];
+  };
+
+  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, onLayer, judgeOut, pressed, takenAfter, outOver, answered, inOrder: sendsOrdered, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, sendOut: (graphic) => (flying.get(graphic) ?? 0) > 0, take, press, update, updateText, updateTexts, rowMeant, rowAsks, cueChosen, cueTyped, followFigures, bump, count, countToPreview: (graphic, fieldKey, delta, how) => countToPreview(graphic, fieldKey, delta, how), waiting: { part: waiting.part, inCue: waits, figures: figuresThatWait }, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, heardUp: markers.heardUp, mayBeUp: markers.mayBeUp, takesUnanswered, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, rowCame, newerOnAir, countedOnAir, airedFirst, countHeard, cuesEdited, looksEdited };
 }

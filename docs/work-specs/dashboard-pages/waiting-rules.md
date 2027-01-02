@@ -28,7 +28,7 @@ A minus or plus gets the choice that a cue's button has: *Straight to air* (the 
 
 **S6. What else sends it.** *Update*, *Re-take* and a new Take of the cue. A Take cannot ask, so a figure that S5 would leave out stays behind, and it says so. Back, Reset to the first step, *Next* and other actions send the figure that is on air, also where another computer counted the one that waits.
 
-**S7. TAKE does not take the score off by habit.** While a figure waits in the selected cue and that cue is on air, TAKE, SPACE and a page's own *Take* do nothing and say "Press Update to send 5, or Out to take it off." *Out* works as always, and so does a press of the cue's own button.
+**S7. TAKE does not take the score off by habit.** While a figure waits in the selected cue and that cue is on air, TAKE, SPACE and a page's own *Take* do nothing and say "Press Update to send 5, or Out to take it off." *Out* works as always, and so does a press of the cue's own button. It is the same for a figure that another computer counted, and for one from before a reload. Limits: a figure from another computer that was on air before, as after a minus there, can be an older copy, so TAKE is not held for it, nor for one whose *Update* here did not go. Right after a reload, a cue whose last save is still on its way looks as if its figure waits.
 
 **S8. No animation.** *Update* changes the figure without the graphic's goal animation. *Goal* or a straight plus plays it.
 

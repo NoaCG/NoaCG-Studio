@@ -6688,7 +6688,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
 
   /** What to press where a figure of this cue waits for an Update (waiting-rules.md S7), or null. */
   const waitsForUpdate = (cue: ShowCue | null | undefined): string | null => {
-    const figures = cue && cueOnAirNow(cue) ? verbs.waiting.inCue(cue.id).map((w) => w.figure || 'empty') : [];
+    const figures = cue && cueOnAirNow(cue) ? verbs.waiting.figures(cue.id).map((figure) => figure || 'empty') : [];
     return figures.length ? `Press Update to send ${nameList(figures)}, or Out to take it off.` : null;
   };
   /**
