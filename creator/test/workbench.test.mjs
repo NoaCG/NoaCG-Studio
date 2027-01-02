@@ -1139,6 +1139,11 @@ test('a text that replaces a typed one gives it back with undo, also when the fi
   const texts = async () => [now().fields.f0?.value, (await bench.valuesOf('strap')).f0];
   await edit('Anna');
   bench.keepTyped(id, 'strap', typed);
+  // The small picture shows it, without what the files say anew since then.
+  assert.deepEqual(await bench.valuesSeen('strap'), { ...await bench.valuesOf('strap'), f0: 'Bo' });
+  bench.keepTyped(id, 'strap', { f0: { value: 'Bo', was: 'Older' } });
+  assert.equal(await bench.valuesSeen('strap'), null);
+  bench.keepTyped(id, 'strap', typed);
   // The panel said nothing, as while it loads again. What is typed is known all the same.
   await edit('Bob');
   assert.deepEqual([await texts(), now().put, now().fields.f1], [[undefined, 'Bob'], { f0: 1 }, typed.f1]);

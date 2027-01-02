@@ -1330,6 +1330,8 @@ export class Workbench {
     const typed = { ...others, ...(Object.keys(fields).length && { [graphic]: fields }) };
     this.#typed.set(id, typed);
     this.#later(id, { [REMEMBERED.typed]: typed });
+    // The small picture shows it too.
+    this.onChange();
   }
   /** The words of versions go with the choice between them, and back with its undo. `at` is that step. */
   #swapWords(open, at) {
@@ -2070,6 +2072,14 @@ export class Workbench {
 
   /** The values that the fields of a graphic start with in its files. */
   valuesOf(graphic) { return valuesOf(this.#ownFolder(graphic), this.#entry(graphic)); }
+
+  /** The same with what the person typed below it, or null when nothing there counts: a field that changed in the files since
+   *  then shows the files. */
+  async valuesSeen(graphic) {
+    const files = await this.valuesOf(graphic);
+    const typed = Object.entries(this.typedIn(graphic).fields).filter(([field, { was }]) => field in files && String(was ?? '') === String(files[field] ?? ''));
+    return typed.length ? { ...files, ...Object.fromEntries(typed.map(([field, { value }]) => [field, value])) } : null;
+  }
 
   /** What a cue of a graphic puts on its picture, or null when the person saw another one there.
    *  @param {number} at its place among the cues of the graphic @param {{ label: string, says: string }} saw */

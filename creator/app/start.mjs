@@ -190,7 +190,12 @@ export async function start(options = {}) {
     }, 80);
   };
   const hidden = outOfSight(origins);
-  const thumbnails = new Thumbnails(tell, hidden, (page, graphic) => templates.playOnce(page, graphic));
+  const thumbnails = new Thumbnails(tell, hidden, {
+    play: (page, graphic) => templates.playOnce(page, graphic),
+    typed: ({ name }) => bench.typedIn(name).fields,
+    // A project that was left in the meantime has no pictures to show any more.
+    words: ({ name }) => bench.valuesSeen(name).catch(() => null),
+  });
   // What an earlier start left there is of no use.
   const pictures = path.join(data, 'pictures');
   await fs.rm(pictures, { recursive: true, force: true }).catch(() => {});

@@ -122,7 +122,14 @@ async function zips() {
   const was = fs.readFileSync(page, 'utf8');
   await window.keyboard.press('Escape');
   await window.click(tile('Strap'));
+  const small = async () => (await view()).graphics.find(({ title }) => title === 'Strap')?.thumbnail;
+  await until(async () => Boolean(await small()), true, 60);
+  const before = await small();
   await window.frameLocator('#fields iframe').locator('.field[data-key="f0"] input').fill('Mira Vale');
+  // The small picture of it says the same.
+  await until(async () => await small() !== before, true, 60);
+  await see('7a typed words on the small picture');
+  if (pictures) for (const [name, picture] of [['before', before], ['typed', await small()]]) fs.writeFileSync(path.join(pictures, `export 7a ${name}.png`), Buffer.from(picture.split(',')[1], 'base64'));
   await exportTo('ograf');
   await window.click('#ograf');
   await window.waitForSelector('#saved:has-text("Saved as ograf.zip")', { timeout: 90_000 });
