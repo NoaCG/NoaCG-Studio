@@ -31,6 +31,10 @@ import type { PayloadVersion } from './payloadVersion';
 import type { LiveEntry } from './livePath';
 import type { ExpectedOutput } from './readiness';
 
+/** Whether a press leaves the save its whole wait (backend/syncController.ts `savesWaitForPause`): on the
+ *  page of a published production, unless the switch has been read and is off. */
+export const pressesWait = (published: boolean, switchRead: boolean, switchOn: boolean): boolean => published && (switchOn || !switchRead);
+
 /** What a publish attempt came to. */
 export type PublishOutcome =
   /** `ver` and `scenes` only for a full publish: a revision-only update changes neither. */

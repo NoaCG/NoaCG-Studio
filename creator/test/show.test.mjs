@@ -294,6 +294,7 @@ test('a graphic gets another place in the row, and Studio has the same order', (
   // A name that is too long for a cue, and a folder that holds the order already.
   const long = 'A'.repeat(130);
   assert.equal(fault(arranged(null, ['B', long], [long], 'B'), ['B', long]), null);
+  assert.equal(fault(arranged({ cues: [], pins: [{ cue: long }] }, ['B', long], [long], 'B'), ['B', long]), null);
   const held = { cues: [], folders: [{ name: 'F', cues: ['B', 'C'], mode: 'together' }] };
   assert.equal(arranged(held, ['A', 'B', 'C', 'D'], ['A'], 'B'), held);
   // Only as many cues are made as the order needs, and none for an order that is there already.
