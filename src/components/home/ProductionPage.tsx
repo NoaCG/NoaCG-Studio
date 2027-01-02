@@ -439,7 +439,7 @@ import { quickControls } from '../../control/quickControls';
 import { waitingAt } from '../../control/waitingFigures';
 import { GRAPHIC_GONE, ownAction, type QuickGraphic, type QuickRun } from '../../control/quickButton';
 import { cueHeldOnAir } from '../../control/madeCueAir';
-import { choiceBack, createListAsk, listOffers, listRows, listState, rowPress, rowValues, stagedFields, TABLE_GONE, type Choice, type ListCue, type ListFacts, type SameRow } from '../../control/listButton';
+import { choiceAired, choiceBack, chosenAgain, chosenRow, createListAsk, listOffers, listRows, listState, rowPress, rowValues, stagedFields, TABLE_GONE, type Choice, type ListCue, type ListFacts, type SameRow } from '../../control/listButton';
 import { eventMoves, liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
 import LiveDock, { type DockSwitchHost, type DockSwitcher } from './LiveDock';
@@ -5956,6 +5956,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     },
     savedValues: (cueId) => cuesRef.current.find((c) => c.id === cueId)?.values,
     stagedFields: listStaged,
+    cueAired: (cueId, values) => listChoices.forEach((choice) => choiceAired(choice, cueId, values, listCuesOf({ cues: [cueId] })[0]?.values ?? {})),
     showCues: () => cuesRef.current,
     airKnown: () => airKnown.current,
     saveTyped: async (cueId) => {
@@ -7610,15 +7611,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     const [table, own, side] = listNow.current(b);
     const values = rowValues(table, own, side, rowId);
     if (!values) return setNote(table ? 'This row was removed.' : TABLE_GONE);
-    const chosen: Choice = {
-      was: new Map(own.map((c) => [c.id, c.values])),
-      wrote: values,
-      aired: new Map(own.map((c) => [c.id, c.aired])),
-    };
+    const chosen = chosenRow(own, values, (cueId) => cuesRef.current.every((c) => c.id !== cueId || !verbs.sendOut(cueGraphicName(c) ?? '')));
     const before = listChoices.get(b.id);
-    // The row that was chosen already, pressed twice: Undo goes on taking back what the first press did.
-    const again = !!before && own.every((c) => !values.has(c.id) || (JSON.stringify(before.wrote.get(c.id)) === JSON.stringify(values.get(c.id)) && Object.entries(values.get(c.id)!).every(([key, value]) => (c.values[key] ?? '') === value)));
-    listChoices.set(b.id, again ? before : chosen);
+    listChoices.set(b.id, before && chosenAgain(before, own, values) ? before : chosen);
     if (fillCues(values)) return;
     if (before) listChoices.set(b.id, before);
     else listChoices.delete(b.id);

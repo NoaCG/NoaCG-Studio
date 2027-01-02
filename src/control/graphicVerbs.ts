@@ -286,6 +286,8 @@ export interface GraphicPage {
   /** The fields of a cue that a list of the dashboard filled from another row than its graphic shows (./listButton.ts
    *  `stagedFields`). `aired`: what the graphic was last sent; undefined where nobody knows. */
   stagedFields?: (cue: ShowCue, aired: Readonly<Record<string, string>> | undefined) => readonly string[];
+  /** A send of this page put these values of a cue on air (./listButton.ts `choiceAired`). */
+  cueAired?: (cueId: string, values: Readonly<Record<string, string>>) => void;
   /** What a press makes of the row that each list of the dashboard filled in this cue (./listButton.ts `rowPress`). */
   rowPress?: (cue: ShowCue, own: Readonly<Record<string, string>>, sends: Readonly<Record<string, string>>, airs: Readonly<Record<string, string>>) => readonly (RowPress & { list: string })[];
   /** Save what is typed in this cue, if anything is: false when it was not saved (`count`). */
@@ -1414,6 +1416,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         if (!reached(graphic, batch)) unsent();
         // Air has these figures from this send, whatever an older press with no answer came to.
         else if (cueId) {
+          page().cueAired?.(cueId, parts);
           const row = stagedOf(page(), graphic, cueId);
           for (const w of waiting.inCue(cueId)) {
             // A press for the row on air is of no figure of the next one.

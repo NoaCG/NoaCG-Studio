@@ -45,6 +45,8 @@ export interface Choice {
   aired: ReadonlyMap<string, Values | null>;
   /** The cues whose choice is over: seen on air, or put back. What is counted there after that is the cue's own. */
   sent?: Set<string>;
+  /** The cues whose graphic had a send of this page out at the choice: `aired` can be a picture that it takes back. */
+  unsure?: ReadonlySet<string>;
 }
 
 /** Names put right by hand (L2), by cue: what was on air and what the cue then held. Such a cue goes on being of the
@@ -172,6 +174,42 @@ const waitingIn = (r: Read, f: Fill): string[] => {
   // Another row that is newer on air, with one field of this cue's row edited here: half a row never goes by itself.
   return waits.length < differ.length && twoRows(r, f) ? [] : waits;
 };
+
+/** A row chosen on this page into `wrote`. `settled`: no send of this page to the cue's graphic is out. A row that is on
+ *  air already, with its figures, never waits. */
+export function chosenRow(cues: readonly ListCue[], wrote: Choice['wrote'], settled: (cueId: string) => boolean): Choice {
+  return {
+    was: new Map(cues.map((c) => [c.id, c.values])),
+    wrote,
+    aired: new Map(cues.map((c) => [c.id, c.aired])),
+    sent: new Set(cues.filter(({ id, aired }) => aired && wrote.has(id) && settled(id) && holdsAll(aired, wrote.get(id)!)).map((c) => c.id)),
+    unsure: new Set(cues.filter(({ id }) => !settled(id)).map((c) => c.id)),
+  };
+}
+
+/** A send of this page put these values of a cue on air: a choice that is all there with them is over, whatever is
+ *  counted there before the page looks again. A list sends only what waits. `holds`: the cue's values now, where a
+ *  figure can have been corrected before the send. */
+export function choiceAired(choice: Choice | undefined, cueId: string, values: Values, holds: Values): void {
+  const wrote = choice?.wrote.get(cueId);
+  if (!wrote) return;
+  const airs: Values = { ...(choice!.unsure?.has(cueId) ? {} : choice!.aired.get(cueId)), ...values };
+  const all = Object.keys(wrote).every((key) => key in airs);
+  if (holdsAll(airs, wrote) || (all && Object.keys(wrote).every((key) => cell(airs, key) === cell(holds, key)))) (choice!.sent ??= new Set()).add(cueId);
+}
+
+/** The row that this choice put in every cue is chosen once more, so *Undo* goes on taking back what the first press
+ *  did. Not where that choice is over and air shows something else than the row and what was counted on it: this one
+ *  waits. */
+export const chosenAgain = (before: Choice, cues: readonly ListCue[], wrote: Choice['wrote']): boolean =>
+  cues.every(({ id, values, aired, figures, counted }) => {
+    const [row, first] = [wrote.get(id), before.wrote.get(id)];
+    if (!row) return true;
+    const airs = !aired || Object.keys(row).every((key) => cell(aired, key) === row[key] || (figures.has(key) && counted?.has(key)));
+    return !!first && JSON.stringify(first) === JSON.stringify(row) && holdsAll(values, row) && (airs || !before.sent?.has(id));
+  });
+
+const holdsAll = (values: Values, row: Values) => Object.keys(row).every((key) => cell(values, key) === row[key]);
 
 /** This page's choice for the cue is not on air yet, whatever was typed over it since. `settled`: no send of this page
  *  to its graphic is out, so what air holds is no send that can still fail. */
