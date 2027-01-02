@@ -38,7 +38,7 @@
 /** How long a correction heard on air stands over the older text on this page. The save it waits
  *  for normally follows within a few seconds. */
 export const CORRECTION_KEPT_MS = 15_000;
-/** How long, at most, another page's counting keeps what it did not count itself. */
+/** How long, at most, another page's counting keeps what is held for the other graphics. */
 export const COUNTING_KEEPS_MS = 5 * 60_000;
 
 /** How long a heard count proves that it is older than an edit made here after it: this page may have
@@ -171,23 +171,31 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
     }
   };
 
-  /** Per cue, each row that is newer than what is on air: its fields, and what was heard for them since. */
-  type Ahead = { keys: readonly string[]; aside: ReadonlyMap<string, Held> };
+  /** Per cue, each row that is newer than what is on air: its fields, the texts that told it from the row on air,
+   *  and what was heard for its fields since. */
+  type Ahead = { keys: readonly string[]; texts: readonly string[]; aside: ReadonlyMap<string, Held> };
   const rowsAhead = new Map<string, readonly Ahead[]>();
   const aheadOf = (cueId: string, key: string) => !!rowsAhead.get(cueId)?.some(({ keys }) => keys.includes(key));
   const setAhead = (cueId: string, rows: readonly Ahead[]) => void (rows.length > 0 ? rowsAhead.set(cueId, rows) : rowsAhead.delete(cueId));
+  const number = (text = '') => NUMBER.test(text.trim());
+  /** The texts in which a cue and its graphic differ. */
+  const textsApart = (graphic: string, cueId: string, keys: readonly string[]) => keys.filter((key) => {
+    const [shown, aired] = [io.shown(cueId, key) ?? '', onAir(graphic, cueId, key)];
+    return shown !== aired && !number(shown) && !number(aired);
+  });
   /** With these figures on air a row is no longer ahead: it is there, or another one is. */
-  const rowIsOver = (graphic: string, cueId: string, { keys }: Ahead, figures: Values, counted: readonly string[]): boolean => {
+  const rowIsOver = (graphic: string, cueId: string, { keys, texts }: Ahead, figures: Values, counted: readonly string[]): boolean => {
     const shown = (key: string) => io.shown(cueId, key) ?? '';
     const aired = (key: string) => onAir(graphic, cueId, key);
-    if (keys.every((key) => shown(key) === aired(key))) return true;
-    const number = (text = '') => NUMBER.test(text.trim());
+    // Also where this page never heard it go, as without a connection.
+    if ((texts.length > 0 ? texts : keys).every((key) => shown(key) === aired(key))) return true;
     const changed = keys.filter((key) => key in figures && String(figures[key]) !== aired(key));
-    const names = keys.filter((key) => shown(key) !== aired(key) && !number(shown(key)) && !number(aired(key)));
+    const names = textsApart(graphic, cueId, keys);
     if (names.length > 0) return names.some((key) => changed.includes(key));
-    // No text says it. One figure sent by itself looks like a count, which starts from what is on air.
+    // No text says it. The last figure of the row, sent by itself, looks like a count, which starts from what is on air.
+    const last = (key: string) => keys.every((other) => other === key || shown(other) === aired(other));
     const far = (key: string, from = '') => Math.abs(parseFloat(String(figures[key]).replace(',', '.')) - parseFloat(from.replace(',', '.')));
-    return changed.some((key) => !counted.includes(key) || far(key, shown(key)) < far(key, aired(key)));
+    return changed.some((key) => !counted.includes(key) || (last(key) && far(key, shown(key)) < far(key, aired(key))));
   };
   const rowsOver = (graphic: string, cueId: string, figures: Values, counted: readonly string[]) =>
     setAhead(cueId, (rowsAhead.get(cueId) ?? []).filter((row) => !rowIsOver(graphic, cueId, row, figures, counted)));
@@ -238,8 +246,10 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
       const stands = standing(graphic);
       const hold: Hold = stands?.cue === cue ? stands : { cue, fields: new Map() };
       // That page saves once its counting pauses, and everything held here can be waiting for that one save.
-      if (counted?.length) for (const { fields } of holds.values()) for (const field of fields.values()) {
-        if (io.now() - field.at < CORRECTION_KEPT_MS && io.now() - field.since < COUNTING_KEEPS_MS) field.at = io.now();
+      if (counted?.length) for (const [name, { fields }] of holds) {
+        // All of one graphic together, so that no half of a row is left.
+        const since = Math.min(...[...fields.values()].map((field) => field.since));
+        if (name === graphic || io.now() - since < COUNTING_KEEPS_MS) for (const field of fields.values()) if (io.now() - field.at < CORRECTION_KEPT_MS) field.at = io.now();
       }
       rowsOver(graphic, cue, figures, counted ?? []);
       for (const [key, raw] of Object.entries(figures)) {
@@ -388,7 +398,7 @@ export function createAirCorrections(io: AirCorrectionsIo): AirCorrections {
       };
       const others = rows.filter((row) => !before.includes(row));
       if (!keys.every(late)) {
-        setAhead(cueId, [...others, { keys, aside }]);
+        setAhead(cueId, [...others, { keys, texts: textsApart(graphic, cueId, keys), aside }]);
         if (hold?.cue === cueId) for (const key of keys) hold.fields.delete(key);
         return;
       }

@@ -776,6 +776,40 @@ test('the row on air sent once more is no new row (#5468)', () => {
   assert.deepEqual(r.kept('Topic'), {}, 'nor sent from here');
 });
 
+test('two figures and no name: a count that comes near the next row\'s figure is still of the row on air (#5468)', () => {
+  const r = rows();
+  r.at.aired.Score = { votes: '41', other: '50' };
+  r.at.saved.s = { votes: '40', other: '50' };
+  r.save({ s: { votes: '43', other: '10' } }, ['Score']);
+  r.count('Score', 44);
+  assert.deepEqual(r.kept('Score'), {});
+});
+
+test('the row went on air while this page had no connection: counts are kept again (#5468)', () => {
+  const r = rows();
+  r.save({ t: SOUTH.t }, ['Topic']);
+  r.at.aired.Topic = { name: 'South', votes: '92' };
+  r.count('Topic', 93);
+  assert.deepEqual(r.kept('Topic'), { votes: '93' });
+});
+
+test('counting on one graphic keeps its whole row (#5463)', () => {
+  const r = rows();
+  r.sends('Topic', { name: 'South', votes: '90' });
+  for (let i = 0; i < 400; i += 1, r.at.now += 2_000) r.count('Topic', 91 + i);
+  assert.deepEqual(r.kept('Topic'), { name: 'South', votes: '490' });
+  // And on another one it lapses whole.
+  const other = rows();
+  other.sends('Topic', { name: 'South', votes: '90' });
+  other.at.now += 10_000;
+  other.count('Topic', 91);
+  for (; other.at.now < COUNTING_KEEPS_MS + CORRECTION_KEPT_MS; other.at.now += 2_000) {
+    other.count('Score', 1_000 + other.at.now / 1_000);
+    assert.notEqual(Object.keys(other.kept('Topic')).length, 1);
+  }
+  assert.deepEqual(other.kept('Topic'), {});
+});
+
 test('counting keeps what it did not count for five minutes at most (#5463)', () => {
   const r = rows();
   r.sends('Topic', { name: 'South', votes: '90' });

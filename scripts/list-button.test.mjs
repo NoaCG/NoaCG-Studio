@@ -110,6 +110,9 @@ test('what another computer moved on air last does not wait here (#5463)', () =>
   // A whole row that it just sent.
   assert.equal(state([up('x', north, south, newer('f0', 'f1'))]).count, 0);
   // A name put right here goes alone.
+  // A figure typed here under a row that another computer sent, and a name that is no longer held: half a row never goes.
+  assert.equal(state([up('x', { ...north, f1: '45' }, south, newer('f0'))]).count, 0);
+  assert.equal(state([up('x', north, south, newer('f1'))]).count, 0);
   const named = state([up('x', { f0: 'Norht', f1: '40' }, { ...north, f1: '41' }, newer('f1'))]);
   assert.deepEqual(named.waits.map((w) => [w.texts, w.same]), [[{ f0: 'Norht' }, []]]);
   assert.equal(named.question, 'X: Norht is not in the table. Press again to send it instead of North.');

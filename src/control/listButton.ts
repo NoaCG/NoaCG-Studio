@@ -164,7 +164,12 @@ const choseIt = (choice: Choice | undefined, { cue, fill }: Fill): boolean => {
 const differing = ({ cue, fill }: Fill): string[] => Object.keys(fill).filter((key) => cell(cue.values, key) !== cell(cue.aired ?? {}, key));
 
 /** Those of them that wait to be sent. */
-const waitingIn = (f: Fill): string[] => differing(f).filter((key) => !f.cue.newer?.has(key));
+const waitingIn = (r: Read, f: Fill): string[] => {
+  const differ = differing(f);
+  const waits = differ.filter((key) => !f.cue.newer?.has(key));
+  // Another row that is newer on air, with one field of this cue's row edited here: half a row never goes by itself.
+  return waits.length < differ.length && twoRows(r, f) ? [] : waits;
+};
 
 /** This page's choice for the cue is not on air yet, whatever was typed over it since. `settled`: no send of this page
  *  to its graphic is out, so what air holds is no send that can still fail. */
@@ -228,7 +233,7 @@ function figuresOver(r: Read, waiting: readonly Fill[], choice: Choice | undefin
     const { cue } = f;
     if (!cue.aired || twoRows(r, f)) return [];
     const mine = choseIt(choice, f);
-    return waitingIn(f).filter((key) => cue.figures.has(key) && !(mine && cell(choice!.aired.get(cue.id) ?? {}, key) === cell(cue.aired!, key))).map((key) => ({
+    return waitingIn(r, f).filter((key) => cue.figures.has(key) && !(mine && cell(choice!.aired.get(cue.id) ?? {}, key) === cell(cue.aired!, key))).map((key) => ({
       cue, label: cue.fields.find((d) => d.key === key)?.label ?? key, airs: cell(cue.aired!, key) || 'empty', holds: cell(cue.values, key) || 'empty',
     }));
   });
@@ -295,9 +300,9 @@ export function listState(table: ShowDataset | undefined, cues: readonly ListCue
   const up = new Set((says.length ? says : live).flatMap((f) => (f.cue.aired ? rowsOf(r, f, f.cue.aired)[says.length ? 'named' : 'whole'] : [])));
   // A graphic without the name can be of another row, so only those that say their row are compared with it.
   const air = new Map([...up].map((row) => [row.id, airsInstead(says.filter((f) => rowsOf(r, f, f.cue.aired!).named.includes(row)), row)]));
-  const waiting = live.filter((f) => !f.cue.aired || waitingIn(f).length > 0);
+  const waiting = live.filter((f) => !f.cue.aired || waitingIn(r, f).length > 0);
   const sends = (f: Fill): ListWait => {
-    const keys = f.cue.aired ? waitingIn(f) : Object.keys(f.fill);
+    const keys = f.cue.aired ? waitingIn(r, f) : Object.keys(f.fill);
     return { graphic: f.cue.graphic, cueId: f.cue.id, label: f.cue.label, texts: Object.fromEntries(keys.map((key) => [key, cell(f.cue.values, key)])), same: Object.keys(f.fill).filter((key) => !keys.includes(key) && !f.cue.newer?.has(key)) };
   };
   const waits = waiting.map(sends);
