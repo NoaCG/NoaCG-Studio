@@ -76,6 +76,10 @@ fs.rmSync(scratch, { recursive: true, force: true });
 fs.rmSync(path.join(app, 'node_modules', '.bin'), { recursive: true, force: true });
 // npm brings it along with the adapter.
 fs.rmSync(path.join(app, 'node_modules', '@anthropic-ai'), { recursive: true, force: true });
+// Of the reader for PDF files Creator uses two scripts (app/pages.mjs). The rest is three times as large, and has licences of its own.
+const reader = path.join(app, 'node_modules', 'pdfjs-dist');
+for (const name of fs.readdirSync(reader)) if (!['LICENSE', 'package.json', 'build'].includes(name)) fs.rmSync(path.join(reader, name), { recursive: true });
+for (const name of fs.readdirSync(path.join(reader, 'build'))) if (!['pdf.min.mjs', 'pdf.worker.min.mjs'].includes(name)) fs.rmSync(path.join(reader, 'build', name));
 refuseNotOurs(path.join(app, 'node_modules'));
 fs.writeFileSync(path.join(target, 'Licences.txt'), licences(path.join(app, 'node_modules')));
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(target, 'LICENSE.txt'));

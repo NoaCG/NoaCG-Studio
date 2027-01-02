@@ -21,3 +21,5 @@ export { readDeliveredData } from '../../src/model/deliveredData';
 export { resolveBindings } from '../../src/model/productionData';
 export { deliveredProduction } from '../../src/model/productionDelivery';
 export { handoverRows, readHandover, resolveHandover } from '../../src/model/productionHandover';
+// The typefaces that NoaCG has, for the texts of an Illustrator or PDF file (src/pages.mjs).
+export { FONTS } from '../../src/model/fonts';
