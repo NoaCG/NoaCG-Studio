@@ -715,6 +715,12 @@ Three versions and upright video worked. The repairs after it:
   what the running order says of the original it says of the copy, where a template set lets the original take turns the
   copy has the same number in the set, and otherwise the next free one on its side. A spreadsheet stays with the original.
   A graphic that was made elsewhere, and one that is a whole project, have no such button.
+- **Order.** A small picture is dragged to another place in the row, or goes one place along with Alt and an arrow key. The
+  other pictures make room while it moves, and Esc puts it back. It is one step of Undo, without an agent, and not while one
+  works. Versions of one design move together. The order is that of the cues in `rundown.json`, which is made when there is
+  none, so exports and "Add to Playout" follow it. Of several cues of the graphic the ones go along that would hold it back.
+  A folder that goes up with one Take stays whole and moves as one. Out of another folder a cue can be taken, and one that is
+  put between two cues of it joins it. A rundown that is in Playout already keeps its own order.
 - **What the agent does.** The line above the message names the graphic that a step is about, when the step tells it:
   "changing “Strap”", "checking “Strap”", and "checking how “Strap” looks" for a picture that the agent made of it. A
   picture that the person brought is "your picture “Logo.png”". When nobody can tell which of its graphics it is, it says
