@@ -899,7 +899,6 @@ async function smallButtonKeepsItsBox(button: Locator) {
   const seen = await button.evaluate((el) => {
     const copy = el.cloneNode(true) as HTMLElement;
     el.parentElement!.append(copy);
-    copy.style.transition = 'none';
     const says = copy.querySelector('.pd-quick-says')!;
     const look = (state: string, word = '', mark = '') => {
       copy.className = `pd-key pd-quick pd-key-S ${state}`;
@@ -908,6 +907,8 @@ async function smallButtonKeepsItsBox(button: Locator) {
       if (word) says.append(Object.assign(document.createElement('i'), { textContent: word }));
       const box = copy.getBoundingClientRect();
       const css = getComputedStyle(copy);
+      // The frame's color fades: read where it ends.
+      copy.getAnimations({ subtree: true }).forEach((a) => a.finish());
       const whole = [...says.children].every((x) => x.getBoundingClientRect().bottom <= box.bottom && x.getBoundingClientRect().top >= box.top);
       return { box: [Math.round(box.width), Math.round(box.height)], whole, frame: css.borderTopColor, name: getComputedStyle(says.firstElementChild!).color, word: word && getComputedStyle(says.lastElementChild!).color };
     };
