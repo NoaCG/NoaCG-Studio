@@ -5314,7 +5314,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     phoneWrote.current = phone;
     choiceNotice.wrote(cueId, values);
     history.cuePress([{ cueId, values }], () => {
-      const { shows } = updateShowCueChecked(id, cueId, { values });
+      const { shows } = updateShowCuesChecked(id, new Map([[cueId, values]]), 'figure');
       setShows(shows);
       // Read at once by an Update that waited for this write (graphicVerbs.ts `update`), before the page is drawn.
       const wrote = shows.find((s) => s.id === id)?.cues?.find((c) => c.id === cueId);
@@ -5961,7 +5961,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         flushSync(() => {
           phoneWrote.current = phone;
           history.cuePress([{ cueId, values }], () => {
-            const written = keptWrite(() => updateShowCueChecked(id, cueId, { values }));
+            const written = keptWrite(() => updateShowCuesChecked(id, new Map([[cueId, values]]), 'figure'));
             ({ kept, error } = written);
             if (!error) setShows(written.shows);
           });

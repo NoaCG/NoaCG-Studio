@@ -956,8 +956,9 @@ export const durable = {
   getItem,
 
   /** With `rebase`, the write re-applies its change to what the database holds when it lands, as
-   *  `rebasedDurableSet` does: for a record every tab writes a part of (the team outbox, #3198). */
-  setItem(key: string, given: DurableValue, rebase?: (current: string | null) => { value: string } | { refused: string }): void {
+   *  `rebasedDurableSet` does: for a record every tab writes a part of (the team outbox, #3198).
+   *  With `onto`, an ordinary write whose record another tab has stored since (see `Onto`). */
+  setItem(key: string, given: DurableValue, rebase?: (current: string | null) => { value: string } | { refused: string }, onto?: Onto): void {
     if (durableKeySet.has(key) && key !== 'spx-gfx-team-outbox') assertAccountAuthoring();
     if (apart?.key === key) {
       apart.value = fitted(key, given, apart.value);
@@ -985,7 +986,7 @@ export const durable = {
       return;
     }
     mirror.set(key, value);
-    queueWrite(key, value, previous);
+    queueWrite(key, value, previous, onto);
   },
 
   removeItem(key: string): void {
@@ -1013,6 +1014,21 @@ export const durable = {
 };
 
 /**
+ * How an ordinary write makes its change again on a list that another tab has stored since, in the
+ * same transaction. Without it the record goes back whole as this tab has it, and what the other tab
+ * changed in that record is lost (#5479). Asked only then, so a write that crosses nothing is stored as
+ * it is given, and a page that closes puts it at once as ever. A refusal stores nothing.
+ */
+type Onto = (stored: DurableValue) => { value: DurableValue } | { refused: string };
+class Refused extends Error {}
+function madeOnto(onto: Onto, stored: DurableValue): DurableValue {
+  const made = onto(stored);
+  if ('refused' in made) throw new Refused(made.refused);
+  return made.value;
+}
+const messageOf = (e: unknown): string => (e instanceof Refused ? e.message : isQuotaError(e) ? FULL_MESSAGE : FAILED_MESSAGE);
+
+/**
  * Persist one change behind the mirror. `previous` is what the mirror held before the caller
  * overwrote it: a write that is REFUSED must not leave the mirror holding data no reload will
  * ever produce, or the app would spend the rest of the session showing an edit that does not
@@ -1020,27 +1036,30 @@ export const durable = {
  * refresh. The rollback is skipped when a NEWER write for the same key has been queued since,
  * because that one owns the mirror now.
  */
-function queueWrite(key: string, value: DurableValue | null, previous: DurableValue | null): void {
+function queueWrite(key: string, value: DurableValue | null, previous: DurableValue | null, given?: Onto): void {
   const target = db;
   if (!target) return;
   writeSeq += 1;
   const seq = writeSeq;
   const account = namespace, storedKey = accountKey(key, account);
   latestWrite.set(key, seq);
+  // What is made so is in no tab yet, so the sync has to bring it from here.
+  let mixed = false;
+  const onto: Onto | undefined = given && ((stored) => { mixed = true; return given(stored); });
   const landed = isRecordKey(key) ? unlandedWrite(key, previous, value, account) : () => {};
   if (isRecordKey(key) && value instanceof HeldList) {
     const base = asList(previous);
-    const settled = writeRecords(target, key, storedKey, base, value, account)
-      .then((moved) => { if (moved) adoptLater(key, true, true); return null; }, (e: unknown) => (e instanceof StoredAsText
-        ? redoAsText(target, key, seq, account, base, value)
-        : rollBackRecords(target, key, seq, account, base, value, isQuotaError(e) ? FULL_MESSAGE : FAILED_MESSAGE)));
+    const settled = writeRecords(target, key, storedKey, base, value, account, onto)
+      .then((moved) => { if (moved) adoptLater(key, !mixed, !mixed); return null; }, (e: unknown) => (e instanceof StoredAsText
+        ? redoAsText(target, key, seq, account, base, value, onto)
+        : rollBackRecords(target, key, seq, account, base, value, messageOf(e))));
     void settled.then(landed);
     trackWrite({ sequence: seq, key, value, account, settled });
     return;
   }
   const text = value as string | null, textBefore = previous as string | null;
   // Opened NOW - see `pending` above for why the transaction must not wait for a microtask.
-  const written = isRecordKey(key) ? writeText(target, key, storedKey, textBefore, text, () => namespace === account && latestWrite.get(key) === seq) : idbWrite(target, [[storedKey, text]]);
+  const written = isRecordKey(key) ? writeText(target, key, storedKey, textBefore, text, () => namespace === account && latestWrite.get(key) === seq, onto) : idbWrite(target, [[storedKey, text]]);
   const settled = written.then((loaded) => {
     // Another tab has converted the list or stored to it: this tab follows once its newest write to it
     // has landed.
@@ -1049,11 +1068,11 @@ function queueWrite(key: string, value: DurableValue | null, previous: DurableVa
       if (joined) holdAsText(key as RecordKey, loaded);
       else followRecords(key as RecordKey, loaded);
       // What was joined is the other tab's own save, which that tab brings to the account.
-      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-data-changed', { detail: { syncedElsewhere: joined } }));
-    }
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-data-changed', { detail: { syncedElsewhere: joined && !mixed } }));
+    } else if (loaded && mixed) adoptLater(key, false, false);
     return null;
   }, async (e: unknown) => {
-    const message = isQuotaError(e) ? FULL_MESSAGE : FAILED_MESSAGE;
+    const message = messageOf(e);
     // The previous mirror value can itself belong to an earlier refused put. Read the last
     // accepted database value; never latch that earlier optimistic edit as the rollback.
     let accepted = textBefore;
@@ -1101,8 +1120,13 @@ class StoredAsText extends Error {}
  * A stored text the browser cannot read back fails the whole transaction, the put too. While `isNewest`,
  * the list is then put without asking, which replaces the text that is lost.
  */
-function writeText(target: IDBDatabase, key: RecordKey, storedKey: string, before: string | null, text: string | null, isNewest?: () => boolean): Promise<byRecord.LoadedRecords | string | null> {
+function writeText(target: IDBDatabase, key: RecordKey, storedKey: string, before: string | null, text: string | null, isNewest?: () => boolean, onto?: Onto): Promise<byRecord.LoadedRecords | string | null> {
   let lost = false;
+  const join = (found: string, text: string) => {
+    if (!onto) return joinTexts(found, before, text);
+    const value = madeOnto(onto, found);
+    return typeof value === 'string' ? value : JSON.stringify(value.records);
+  };
   const written = inTransaction(target, 'readwrite', async (store) => {
     let found: unknown;
     if (text !== null && !pageClosing && isNewest) {
@@ -1121,7 +1145,7 @@ function writeText(target: IDBDatabase, key: RecordKey, storedKey: string, befor
       index.onerror = () => reject(index.error as Error);
     });
     if (!converted) {
-      const joined = text !== null && typeof found === 'string' && found !== before ? joinTexts(found, before, text) : null;
+      const joined = text !== null && typeof found === 'string' && found !== before ? join(found, text) : null;
       if (joined === null || joined === text) return null;
       store.put(joined, storedKey);
       return joined;
@@ -1132,16 +1156,17 @@ function writeText(target: IDBDatabase, key: RecordKey, storedKey: string, befor
     // of records again by a tab that closed. It then stays unnoted, whole, for `mergeOlderBuild`.
     const was = typeof found === 'string' ? found : before;
     const waits = text !== null && was !== null && !await byRecord.tookIn(store, storedKey, was);
-    if (waits && was !== before) store.put(joinTexts(was, before, text) ?? text, storedKey);
+    if (waits && was !== before) store.put(join(was, text) ?? text, storedKey);
     const [base, next] = [before, text].map((t) => JSON.parse(t ?? '[]') as unknown[]);
-    const from = shareList(base, [loaded.list]), to = shareList(next, [from]);
+    const from = onto ? loaded.list : shareList(base, [loaded.list]);
+    const to = shareList(onto ? heldRecordsOf(key, madeOnto(onto, loaded.list)) ?? [] : next, [from]);
     const after = byRecord.putChanges(store, key, storedKey, from, to, loaded.index, loaded.unreadable);
     if (text !== null && !waits) byRecord.noteText(store, storedKey, text, next);
     const list = await byRecord.refreshRecords(store, key, storedKey, loaded.list, byRecord.changedIds(from, to), after);
     return { ...loaded, index: after, list };
   });
   return written.catch((e: unknown) => {
-    if (lost && isNewest?.()) return writeText(target, key, storedKey, before, text);
+    if (lost && isNewest?.()) return writeText(target, key, storedKey, before, text, undefined, onto);
     throw e;
   });
 }
@@ -1162,9 +1187,14 @@ function joinTexts(found: string, before: string | null, text: string): string |
  * the edit, on the index as this tab knows it, so an edit made just before a reload lands. The index
  * is read in the same transaction: where another tab moved it, the same change is put again onto the
  * index as it is. Answers whether that happened, so that the tab reads what the other one stored.
+ *
+ * With `onto`, what the put replaces is asked for just before it. Where that is not what this tab's edit
+ * was made on, it is put back and the edit is made on it. Where this tab knows already that it is behind,
+ * nothing is put first: the designs of this tab's copy could replace newer ones.
  */
-function writeRecords(target: IDBDatabase, key: RecordKey, storedKey: string, base: HeldList, next: HeldList, account: string | null): Promise<boolean> {
+function writeRecords(target: IDBDatabase, key: RecordKey, storedKey: string, base: HeldList, next: HeldList, account: string | null, onto?: Onto): Promise<boolean> {
   const known = indexes.get(key)!, lost = unreadable.get(key);
+  const ids = onto && !pageClosing ? byRecord.changedIds(base, next) : [], wait = byRecord.behind(key, base, known, ids);
   let after = known, moved = false;
   return new Promise((resolve, reject) => {
     const tx = target.transaction(STORE, 'readwrite');
@@ -1174,16 +1204,22 @@ function writeRecords(target: IDBDatabase, key: RecordKey, storedKey: string, ba
     tx.onabort = () => reject((error ?? tx.error ?? new Error('IndexedDB write was aborted')) as Error);
     try {
       const store = tx.objectStore(STORE);
-      const adopt = (index: RecordIndex) => {
+      const adopt = (index: RecordIndex, from = base, to = next) => {
         const was = after;
-        after = byRecord.putChanges(store, key, storedKey, base, next, index, lost);
+        after = byRecord.putChanges(store, key, storedKey, from, to, index, lost);
         if (namespace === account && indexes.get(key) === was) indexes.set(key, after);
       };
-      byRecord.readIndexUnless(store, storedKey, known).then((stored) => {
+      Promise.all([byRecord.readIndexUnless(store, storedKey, known), ids.length ? byRecord.storedSince(store, storedKey, base, ids) : null]).then(async ([stored, putBack]) => {
         if (stored === undefined) throw new StoredAsText();
-        if (stored) { moved = true; adopt(stored); }
+        if (putBack) {
+          putBack();
+          const now = await byRecord.refreshRecords(store, key, storedKey, base, ids, stored ?? known);
+          moved = true;
+          adopt(stored ?? known, now, shareList(heldRecordsOf(key, madeOnto(onto!, now)) ?? [], [now]));
+        } else if (stored) { moved = true; adopt(stored); }
+        else if (wait) adopt(known);
       }).catch(stop);
-      adopt(known);
+      if (!wait) adopt(known);
       if (pageClosing) tx.commit?.();
     } catch (e) { stop(e); }
   });
@@ -1277,13 +1313,18 @@ function withChanges(now: HeldList, base: HeldList, next: HeldList): HeldList {
 const recordsById = (list: HeldList) => new Map(list.records.map((record) => [(record as { id: string }).id, record]));
 
 /** An edit made on records that another tab has written back as one text. */
-async function redoAsText(target: IDBDatabase, key: RecordKey, seq: number, account: string | null, base: HeldList, next: HeldList): Promise<string | null> {
+async function redoAsText(target: IDBDatabase, key: RecordKey, seq: number, account: string | null, base: HeldList, next: HeldList, onto?: Onto): Promise<string | null> {
   const storedKey = accountKey(key, account);
   let message: string | null = null;
   try {
     await inTransaction(target, 'readwrite', (store) => new Promise<void>((resolve, reject) => {
       readList(store, key, storedKey, null, (read) => {
         try {
+          if (onto) {
+            putList(store, key, storedKey, read, madeOnto(onto, read.value ?? '[]'));
+            resolve();
+            return;
+          }
           const stored = recordsById(new HeldList(typeof read.value === 'string' ? JSON.parse(read.value) as unknown[] : read.value?.records ?? []));
           const edited = recordsById(next);
           for (const id of byRecord.changedIds(base, next)) {
@@ -1296,9 +1337,9 @@ async function redoAsText(target: IDBDatabase, key: RecordKey, seq: number, acco
       }, () => reject(new Error(UNREADABLE_MESSAGE)));
     }));
   } catch (e) {
-    message = isQuotaError(e) ? FULL_MESSAGE : FAILED_MESSAGE;
+    message = messageOf(e);
   }
-  if (namespace === account && latestWrite.get(key) === seq) await adoptWrite(key, true);
+  if (namespace === account && latestWrite.get(key) === seq) await adoptWrite(key, !onto);
   if (message && namespace === account) reportError(key, message, seq);
   return message;
 }
@@ -1686,6 +1727,11 @@ export function changeWrote(event: Event): TabWrites | undefined {
  *  personal pass. */
 export function changeTeamOnly(event: Event): boolean {
   return (event as CustomEvent<{ teamOnly?: boolean } | null>).detail?.teamOnly === true;
+}
+
+/** A change made by a press that counts or chooses a row (`updateShowCuesChecked`), not by typing. */
+export function changeByPress(event: Event): boolean {
+  return (event as CustomEvent<{ press?: boolean } | null>).detail?.press === true;
 }
 
 function startCrossTabInvalidation(): void {
