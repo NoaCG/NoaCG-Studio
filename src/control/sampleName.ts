@@ -34,8 +34,9 @@ export const sampleAired = (name: string) => `On air with our sample name, “${
 
 /** What a Take would put on air: a cue, a folder's cues together, or the next cue of One by one. */
 export interface SampleTarget {
-  /** `play`: by a shortcut, a pin or a card, which leaves the selection alone. */
-  kind: 'take' | 'play' | 'folder' | 'step';
+  /** `play`: by a shortcut, a pin or a card, which leaves the selection alone. `retake` and `update`: of a cue that is
+   *  up, which only ./mixedRows.ts asks about. */
+  kind: 'take' | 'play' | 'folder' | 'step' | 'retake' | 'update';
   /** The cue, or the folder. */
   id: string;
   /** Every cue the press would take. */
@@ -69,6 +70,15 @@ export const outEndsAsk = (ask: { id: string; named: readonly { cueId: string }[
   (!!of.folderId && ask.id === of.folderId) || ask.named.some((n) => n.cueId === of.cueId || (!!of.graphic && graphicOf(n.cueId) === of.graphic));
 
 const answerKey = (cueId: string, name: string) => JSON.stringify([cueId, plain(name)]);
+/** What was said yes to. */
+interface Answers {
+  has: (cueId: string, name: string) => boolean;
+  add: (cueId: string, name: string) => void;
+}
+function everyAnswer(): Answers {
+  const yes = new Set<string>();
+  return { has: (cueId, name) => yes.has(answerKey(cueId, name)), add: (cueId, name) => void yes.add(answerKey(cueId, name)) };
+}
 
 /** What the page hands to a press or an answer. */
 export interface SampleGateIo {
@@ -93,16 +103,15 @@ export interface SampleAnswer {
 }
 
 /** What the page remembers of its answers, and the question that stands. */
-export function createSampleAsks() {
-  const yes = new Set<string>();
+export function createSampleAsks(yes: Answers = everyAnswer()) {
   /** When the question that stands was drawn, by the clock of an event's `timeStamp`. */
   let drawnAt: number | null = null;
   const asks = {
     /** What the operator has not said yes to yet. */
-    unanswered: (cueId: string, name: string | null) => name !== null && !yes.has(answerKey(cueId, name)),
+    unanswered: (cueId: string, name: string | null) => name !== null && !yes.has(cueId, name),
     asking: () => { drawnAt = null; },
     drew: (at: number) => { drawnAt ??= at; },
-    said: (ask: Pick<SampleAsk, 'named'>) => { for (const { cueId, name } of ask.named) yes.add(answerKey(cueId, name)); },
+    said: (ask: Pick<SampleAsk, 'named'>) => { for (const { cueId, name } of ask.named) yes.add(cueId, name); },
     /** What one press does: it goes, it asks, it answers the question that stands, or it is too early to. */
     judge: (ask: SampleAsk | null, press: SampleTarget, named: SampleAsk['named'], at = pressMade()): 'go' | 'ask' | 'yes' | 'wait' => {
       if (named.length === 0) return 'go';

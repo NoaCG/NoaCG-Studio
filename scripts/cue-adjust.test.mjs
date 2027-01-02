@@ -202,6 +202,20 @@ describe('AC-2: about five percent smaller, with no pivot drift', () => {
     assert.deepEqual([frame.dx, frame.dy, frame.s], [0, -30, 1]);
   });
 
+  test('a picture alone spans the frame only where it fills it: a wide logo takes size and place (#5423)', () => {
+    const picture = (y, h) => ({ info: { x: 0, y, w: 1920, h }, paint: { x: 0, y, w: 1920, h }, minText: null, pictures: true });
+    assert.equal(A.geometryLimit(picture(220, 640), HD), null);
+    assert.equal(A.geometryLimit(picture(0, 1080), HD), 'spans');
+    const at = composed(picture(220, 640).info, A.resolveFrame(eff({ v: 1, place: 'br', scale: 0.25 }, undefined), picture(220, 640), HD, HD));
+    assert.deepEqual([at.x + at.w, at.y + at.h, at.w], [1800, 961, 480]);
+    // Anything else as wide is still a band, and the mark counts only where both answers carry it.
+    const strip = { ...picture(220, 640), pictures: undefined };
+    assert.equal(A.geometryLimit(strip, HD), 'spans');
+    assert.equal(A.qualify(strip, picture(220, 640)).pictures, undefined);
+    assert.equal(A.qualify(picture(220, 640), picture(220, 640)).pictures, true);
+    assert.deepEqual(A.readMeasurement(picture(220, 640)), picture(220, 640));
+  });
+
   test('a ticker with no information box takes no preset; with no measurement the size acts about the frame', () => {
     const ticker = { info: null, paint: { x: 0, y: 1000, w: 1920, h: 60 }, minText: null };
     assert.equal(A.geometryLimit({ ...ticker, paint: { x: 100, y: 1000, w: 600, h: 60 } }, HD), 'no-presets');
@@ -568,6 +582,9 @@ describe('measurements: identified and qualified', () => {
     assert.equal(fresh.fresh, true);
     near(right(composed(longer, fresh.send.frame)), 1800, 'measured again, the edge sits on the inset');
     assert.equal(G.pressWaitsForBox({ eff: eff({ v: 1, x: 4 }, undefined), fresh: false }), false, 'a nudge alone never waits');
+    const photo = { info: { x: 0, y: 0, w: 1920, h: 1080 }, paint: { x: 0, y: 0, w: 1920, h: 1080 }, minText: null, pictures: true };
+    assert.equal(G.pressWaitsForBox({ eff: eff({ v: 1, x: 4 }, undefined), fresh: false, m: photo }), true, 'but on pictures the box it holds can be of another one, which decides whether x counts');
+    assert.equal(G.pressWaitsForBox({ eff: eff({ v: 1, y: 4 }, undefined), fresh: false, m: photo }), false, 'up and down count on both');
     assert.equal(G.pressWaitsForBox({ eff: eff({ v: 1, scale: 0.95 }, undefined), fresh: false }), true, 'a size resolves about the box too');
   });
 
@@ -977,9 +994,10 @@ describe('the bake and the root runtime (phase 1b)', () => {
     // and for a value the template throws on, which costs only itself after a reload (issue #4647), and for an
     // old goal, which a page that could not reach its relay does not play (issue #5017), and for a snap that
     // hands on whom the graphic lit and who scored (issue #5161), and for a row lit by number, which is
-    // replayed in its own time (issue #5172), as is a score board that lights the figure that rose (issue #5175).
+    // replayed in its own time (issue #5172), as is a score board that lights the figure that rose (issue #5175),
+    // and for a clock given its time in play, which runs after the press's own code has (issue #5375).
     const plain = localReceiverJs('Anchor Strap');
-    assert.equal(createHash('sha256').update(plain).digest('hex'), '619347df0e02ce093697d61ec8a2c220b33e06df4897c17f589c6b178222708b');
+    assert.equal(createHash('sha256').update(plain).digest('hex'), 'bd7d7151bf01eb0c17bfe545150b2cba28da8032ee50d11f7210b914954a0b1a');
     assert.ok(!plain.includes('noacgApplyAppearance'), 'it ignores an appearance on a row (the rollback rule)');
     const placed = localReceiverJs('Anchor Strap', { appearance: true });
     assert.ok(placed.includes('noacgApplyAppearance(m.appearance)'));

@@ -85,6 +85,14 @@
       ]
     },
     {
+      "source": "/app",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*AppleWebKit/.*" }],
+      "missing": [{ "type": "header", "key": "user-agent", "value": ".*AppleWebKit/537\\.36.*" }],
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
+    },
+    {
       "source": "/bridge",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" }

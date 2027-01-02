@@ -38,7 +38,10 @@
 // DASHBOARD PAGES MERGE BUTTON BY BUTTON (`mergeDashboardPages`, model/dashboardPages.ts), so two people
 // can arrange one page and a button moved by one of them is never there twice.
 //
-// Pure - no storage, no clock beyond the stamp it is given - so the one place it can be wrong is
+// A ROW CHOSEN FROM A TABLE STAYS WHOLE (./rowChoice.ts, #5372). The fields one row fills, in one cue or in
+// several, all come from one side, so nobody's count for one district ends up under another one's name.
+//
+// Pure - no storage, no clock beyond the stamp it is given and the age of a row chosen on this page - so the one place it can be wrong is
 // here, on a page of code. Its runtime imports are pure too; the `.ts` is what lets Node resolve them.
 
 import type { Show, ShowCue } from './shows';
@@ -52,6 +55,7 @@ import { freeName } from './poolIdentity.ts';
 import { mergeProfiles, profileIsEmpty, withRenamedGraphics } from './profile.ts';
 import { scrubAudienceCues } from './quizCues.ts';
 import { mergeDashboardPages } from './dashboardPages.ts';
+import { fieldKey, settleRows, withFields, type RowChoices, type RowField } from './rowChoice.ts';
 
 /** A top-level field's readable name, for the "your change to … was replaced" line. */
 const FIELD_LABEL: Record<string, string> = {
@@ -90,6 +94,8 @@ export interface TeamShowMerge {
   textLost: string[];
   /** What this merge did with connections, for a further merge of the same save likewise. */
   connections: MergedConnections;
+  /** The fields that a chosen row settled, for a further merge of the same save likewise. */
+  rows: RowField[];
   appliedDrafts?: AppliedTeamCueDraft[];
 }
 
@@ -610,6 +616,14 @@ export function putOver(base: Show, ours: Show, theirs: Show, result: Show): str
   return [...new Set(names)];
 }
 
+/** What a merge has to know to keep a chosen row whole (./rowChoice.ts). */
+export interface RowsKnown {
+  /** Our last save got no answer, and `head` is somebody else's version, which may have answered it. */
+  inDoubt?: boolean;
+  /** For a further merge of the same save: what the first one started from and met, and what it settled. */
+  first?: { base: Show; theirs: Show; rows: readonly RowField[] };
+}
+
 /**
  * Merge a refused local document onto the one a teammate saved. `at` becomes the result's
  * `updatedAt`, so the merged record reads as the newest edit it is.
@@ -618,10 +632,37 @@ export function mergeTeamShow(
   start: Show, mine: Show, head: Show, at: string,
   drafts: readonly TeamCueDraftText[] = [], inherited: readonly AppliedTeamCueDraft[] = [],
   textLost: readonly string[] = [], given: MergedConnections = { lost: [], sources: [], renamed: [] },
+  known: RowsKnown = {},
 ): TeamShowMerge {
+  const back = new Set<string>();
+  for (;;) {
+    const settled = settleRows({ base: known.first?.base ?? start, ours: mine, theirs: known.first?.theirs ?? head }, { back, inDoubt: known.inDoubt });
+    const { merge, broken } = mergeSettled(start, mine, head, at, drafts, inherited, textLost, given, known.first, settled);
+    // Something else put one cue of our choice back: then all of it goes back (M4b). Each turn takes one more.
+    if (!broken) return merge;
+    back.add(broken);
+  }
+}
+
+/** One merge, with each field that a chosen row fills taken from the side `settled` names. */
+function mergeSettled(
+  from: Show, mineAll: Show, headNow: Show, at: string,
+  drafts: readonly TeamCueDraftText[], inherited: readonly AppliedTeamCueDraft[],
+  textLost: readonly string[], given: MergedConnections, first: RowsKnown['first'], settled: RowChoices,
+): { merge: TeamShowMerge; broken: string | null } {
+  const textIn = (show: Show | undefined, { cueId, field }: RowField) => show?.cues?.find((c) => c.id === cueId)?.values?.[field];
+  const isSettled = new Set(settled.fields.map(fieldKey));
+  // What the first merge settled and nobody's choice settles now, as after a quick Undo: merged from where it started.
+  const again = (first?.rows ?? []).filter((f) => !isSettled.has(fieldKey(f)));
+  const winner = (f: RowField) => textIn(f.from === 'ours' ? mineAll : first?.theirs ?? headNow, f);
+  const held = new Map(settled.fields.map((f) => [fieldKey(f), winner(f)]));
+  /** With the settled fields alike on every side, the rest merges as if they were not there. */
+  const alike = (show: Show, was?: Show) => withFields(was ? withFields(show, again, (f) => textIn(was, f)) : show, settled.fields, (f) => held.get(fieldKey(f)));
+  const [start, head] = [alike(from, first?.base), alike(headNow, first?.theirs)];
+  const mine = alike(mineAll);
   const draftIds = new Set(drafts.filter(({ cueId, before, after }) =>
-    before !== after && cueTextKey(head, cueId) === before && cueTextKey(mine, cueId) === after
-    && cueTextKey(start, cueId) !== null,
+    before !== after && cueTextKey(headNow, cueId) === before && cueTextKey(mineAll, cueId) === after
+    && cueTextKey(from, cueId) !== null,
   ).map(draft => draft.cueId));
   const baselines = new Map(start.cues?.filter(cue => draftIds.has(cue.id)).map(cue => [cue.id, cue]));
   const draftCues = new Map(mine.cues?.filter(cue => draftIds.has(cue.id)).map(cue => [cue.id, cue]));
@@ -637,6 +678,12 @@ export function mergeTeamShow(
   const lost: string[] = [];
   /** Cues this side lost a change on, by id, named once the whole record is merged. */
   const cueLosses = new Map<string, LostCue>();
+  /** What our side changed in a row that the saved version decides. */
+  const rowLosses = new Map<string, string[]>();
+  for (const f of settled.fields) {
+    const [was, is] = [textIn(first?.base ?? from, f) ?? '', textIn(mineAll, f) ?? ''];
+    if (f.from === 'saved' && is !== was && is !== (held.get(fieldKey(f)) ?? '')) rowLosses.set(f.cueId, [...(rowLosses.get(f.cueId) ?? []), VALUE + f.field]);
+  }
   /** Sources this side lost a change on, by id. */
   const sourceLosses = new Set<string>();
   const b = base as unknown as Record<string, unknown>;
@@ -710,10 +757,10 @@ export function mergeTeamShow(
   // A scene whose own cues both sides removed stays while another scene's cue is also in it
   // (obs-overlay-default AC-4), as a write keeps it.
   keepAlsoInScenes(doc as unknown as Pick<Show, 'folders' | 'cues'>);
-  const settled = settleFolders((doc.cues ?? []) as NonNullable<Show['cues']>, doc.folders as Show['folders']);
-  if (settled.changed) {
-    if (doc.cues !== undefined) doc.cues = settled.cues;
-    if (settled.folders.length) doc.folders = settled.folders;
+  const folders = settleFolders((doc.cues ?? []) as NonNullable<Show['cues']>, doc.folders as Show['folders']);
+  if (folders.changed) {
+    if (doc.cues !== undefined) doc.cues = folders.cues;
+    if (folders.folders.length) doc.folders = folders.folders;
     else delete doc.folders;
   }
   // D8 on the merged record: a further scene that is no longer a scene, or gone, ends here, as a
@@ -732,12 +779,23 @@ export function mergeTeamShow(
         cueLosses.set(cue.id, { cue, parts: textDiffers(draft, cue) });
         return cue;
       }
-      const input = cueFieldsKey(draft);
+      const typed = mineAll.cues?.find((c) => c.id === cue.id) ?? draft;
+      const input = cueFieldsKey(typed);
       applied.set(cue.id, { cueId: cue.id, input, after: input });
       return overlayCueText(cue, draft);
     });
     for (const [id, cue] of draftCues) cueLosses.set(id, { cue, parts: [] });
   }
+  for (const [id, parts] of rowLosses) {
+    const cue = merged.cues?.find((c) => c.id === id);
+    const also = cueLosses.get(id);
+    // One without parts was lost whole, which says it all.
+    if (cue && (!also || also.parts.length > 0)) cueLosses.set(id, { cue, parts: [...new Set([...(also?.parts ?? []), ...parts])] });
+  }
+  // A row that the saved version decides is never mixed either, whatever was laid over it above.
+  merged.cues = withFields(merged, settled.fields.filter((f) => f.from === 'saved'), (f) => held.get(fieldKey(f))).cues;
+  const holds = (f: RowField) => !merged.cues?.some((c) => c.id === f.cueId) || textIn(merged, f) === held.get(fieldKey(f));
+  const broken = settled.stands.find(({ fields }) => !fields.every(holds))?.key ?? null;
   lost.unshift(...lostCues([...cueLosses.values()], merged.graphics));
   // W11 (interaction phase 6): a cue taken from one side cannot carry a word the merged question
   // list hides, whichever side hid it.
@@ -756,7 +814,10 @@ export function mergeTeamShow(
     return after === null ? [] : [{ ...draft, after }];
   });
   const textGone = [...cueLosses].filter(([, { parts }]) => parts.some((part) => part === 'label' || part.startsWith(VALUE)));
-  return { doc: merged, lost, gathered: settled.changed, textLost: textGone.map(([id]) => id), connections, ...(appliedDrafts.length ? { appliedDrafts } : {}) };
+  return {
+    merge: { doc: merged, lost, gathered: folders.changed, textLost: textGone.map(([id]) => id), connections, rows: settled.fields, ...(appliedDrafts.length ? { appliedDrafts } : {}) },
+    broken,
+  };
 }
 
 /** A cue whose text now holds both sides' edits answers to the merged record, as a checked draft does:

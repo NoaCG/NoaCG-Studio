@@ -5,6 +5,8 @@
 // OUR OWN SAMPLE NAME ASKS ONCE BEFORE IT GOES ON AIR (#5073): by key, button, shortcut, folder, dock,
 // Operate and phone; nothing is sent before the yes, the yes sends one Take, and Out never waits. The rules
 // of one press are scripts/sample-name.test.mjs.
+// TWO ROWS OF ONE TABLE ON AIR ask the same way (#5387), on a panel too: scripts/mixed-rows.test.mjs has what a mix is.
+// covers: src/control/{mixedRows,mixGate}.ts
 // covers: src/control/sampleName.ts, src/components/home/{SampleNameQuestion,ProductionPage,CueRundown,LiveDock,Operate,Phone,Dashboard}.tsx
 
 import { test, expect, type Page } from '@playwright/test';
@@ -390,4 +392,97 @@ test('a scene joins with nothing asked, and its Ready names our sample in the co
   await dock.getByTestId('dock-ready-press').click();
   await expect(cue).toHaveAttribute('data-on', 'true');
   await expect.poll(() => airLog(page, slug)).toBe(`${before} play`);
+});
+
+test('a Take of another row than the rest of its list asks once by every way, and sends once (#5387)', async ({ page }) => {
+  test.setTimeout(240_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  const id = await page.evaluate(async () => {
+    const pack = await __noacgImport('/src/packs/graphicsPack.ts');
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { id } = (await pack.installPack(pack.parsePack(await (await fetch('/packs/election-night.noacgpack.json')).text()).pack!))!;
+    const show = () => m.loadShows().find((s) => s.id === id)!;
+    m.removeShowCues(id, show().cues!.filter((c) => c.label !== 'District' && c.label !== 'Turnout').map((c) => c.id));
+    m.importShowDataset(id, { header: ['District', 'Turnout heading'], rows: ['Old Town', 'Harbour'].map((d) => [d, `Turnout in ${d}`]) }, { name: 'Districts' });
+    const [district, turnout] = ['District', 'Turnout'].map((label) => show().cues!.find((c) => c.label === label)!);
+    const field = (cue: typeof district, title: string) => show().graphics.find((g) => g.id === cue.sourceId)!.template.fields!.find((f) => f.title === title)!.field;
+    m.updateShowCuesChecked(id, new Map([[district.id, { [field(district, 'District')]: 'Harbour' }], [turnout.id, { [field(turnout, 'Turnout heading')]: 'Turnout in Old Town' }]]));
+    const cues = [district.id, turnout.id];
+    m.editDashboardPages(id, () => [{ id: 'p', name: '', groups: [{ id: 'g', name: '', size: 'N', buttons: [
+      { id: 'l', kind: 'list', target: show().datasets![0].id, cues }, ...cues.map((target) => ({ id: `b-${target}`, kind: 'cue', target })),
+    ] }] }] as never);
+    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    if (failure) throw new Error(failure);
+    return id;
+  });
+  await page.goto(`/app#/production/${encodeURIComponent(id)}`);
+  await expect(rows(page)).toHaveCount(2);
+  await rows(page).first().getByTestId('cue-menu').click();
+  await page.getByRole('menuitem', { name: /^Pin/ }).click();
+  await publishProduction(page);
+  await shutStatusPanel(page);
+  const slug = await page.evaluate(async (key) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === key)?.hostedSlug ?? '', id);
+  const mix = (p: Page) => p.getByTestId('mix-ask');
+  const SPLIT = 'District has Harbour, Turnout has Old Town. Take anyway?';
+  const off = async () => {
+    await page.getByTestId('verb-out-all').click();
+    await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+  };
+  const sent = async (before: string, plays: string) => {
+    await expect.poll(() => airLog(page, slug)).toBe(`${before} ${plays}`.trim());
+  };
+
+  // The dock, Operate and the phone page, each with no yes yet: the second press of the button is one too.
+  for (const [route, width, press] of [['dock', 300, 'dock-take'], ['operate', 1366, 'dock-take'], ['phone', 390, 'live-block-play']] as const) {
+    const before = await airLog(page, slug);
+    const there = await openProductionTab(page, id, { started: false });
+    await there.setViewportSize({ width, height: 800 });
+    await there.goto(`/app#/${route}/${encodeURIComponent(id)}`);
+    if (route === 'phone') await hold(there, 'phone-unlock');
+    const take = there.getByTestId(press).or(there.getByTestId('phone-play')).first();
+    await expect(take).toBeEnabled({ timeout: 60_000 });
+    await take.click();
+    await expect(mix(there)).toContainText(SPLIT);
+    expect(await there.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await there.screenshot({ path: test.info().outputPath(`mix-${route}.png`) });
+    expect(await airLog(page, slug), route).toBe(before);
+    await read(there);
+    if (route === 'operate') await there.getByTestId('mix-yes').click();
+    else await take.click();
+    await sent(before, 'play');
+    await expect(mix(there)).toHaveCount(0);
+    await there.close();
+    await off();
+  }
+
+  // A panel's key asks on the page, which answers it.
+  let before = await airLog(page, slug);
+  const deck = await pairPanel(page);
+  await answerPanel(page);
+  await page.getByTestId('panel-close').click();
+  await deck.hello();
+  const first = (await deck.rows()).find((r) => r.kind === 'cue')!;
+  const state = await deck.state((s) => Array.isArray(s.live));
+  expect((await deck.press('trigger-cue', first.id, state.ver as number)).outcome).not.toBe('ran');
+  await expect(mix(page)).toContainText(SPLIT);
+  expect(await airLog(page, slug)).toBe(before);
+  await page.getByTestId('mix-yes').click();
+  await sent(before, 'play');
+  await deck.close();
+  await off();
+
+  // A folder asks once for all it takes, on a page that heard no yes.
+  await folderOf(page, id, 'together');
+  await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 60_000 });
+  before = await airLog(page, slug);
+  await page.getByTestId('cue-list').getByText('Guests', { exact: true }).first().click();
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Space');
+  await expect(mix(page)).toContainText(SPLIT);
+  expect(await airLog(page, slug)).toBe(before);
+  await page.getByTestId('mix-yes').click();
+  await sent(before, 'play play');
+  await expect(mix(page)).toHaveCount(0);
 });

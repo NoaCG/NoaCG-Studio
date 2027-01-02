@@ -11,7 +11,7 @@
 // a Take on the package's layer by a NoaCG graphic replaces it there; a folder whose children share
 // a layer is refused before anything is sent. The production page's PROGRAM monitor draws a plate
 // for the package (it never loads one) and lists what the outputs said, apart from its picture.
-// covers: src/output/stage.ts, src/output/main.ts, src/output/foreignOgraf.ts, src/control/ografOutcome.ts
+// covers: src/output/stage.ts, src/output/main.ts, src/output/reportResend.ts, src/output/foreignOgraf.ts, src/control/ografOutcome.ts
 // covers: src/control/hostedControl.ts, src/backend/productionOgraf.ts, api/_lib/outputOgraf.ts, api/output/assets.ts
 // covers: supabase/migrations/0105_output_ograf_files.sql, src/components/home/PlayoutMonitors.tsx
 // covers: src/control/ografRecovery.ts, src/components/home/CueAdjust.tsx, src/components/home/OgrafSteps.tsx
@@ -129,6 +129,15 @@ test('a mixed rundown takes a foreign package on a real output: per-child outcom
 
   // THE OUTPUT mounts both packages from the server, behind the boundary.
   const output = await context.newPage();
+  // The database refuses the first report of Poll's refused Take, as it does while another commit
+  // holds the production's head for over a second: the output writes it again (#5338).
+  let refused = 0;
+  await output.route('**/rpc/control_output_report_seq', (route) => {
+    const sent = route.request().postDataJSON() as { p_graphic: string; p_state?: { ograf?: { status?: string } } };
+    if (refused > 0 || sent.p_graphic !== 'Poll' || sent.p_state?.ograf?.status !== 'rejected') return route.continue();
+    refused += 1;
+    return route.fulfill({ status: 500, json: { code: '55P03', details: null, hint: null, message: 'canceling statement due to lock timeout' } });
+  });
   await output.goto(`/output?production=${encodeURIComponent(row!.output_slug)}`);
   // The output's own report comes first: a package it could not mount reports `unmounted` and why
   // ("its package could not be reached"), which a failure here prints; the frame wait below would
@@ -164,6 +173,7 @@ test('a mixed rundown takes a foreign package on a real output: per-child outcom
   await expect(confirmed.locator('li[data-graphic="Board"]')).toHaveText('Board: on air on the output, step 1', { timeout: 20_000 });
   await expect(confirmed.locator('li[data-graphic="Board"]')).toHaveAttribute('data-tone', 'ok');
   await expect(confirmed.locator('li[data-graphic="Poll"]')).toHaveText('Poll: the graphic refused the Take (503: not ready)');
+  expect(refused).toBe(1);
   await expect(confirmed.locator('li[data-graphic="Poll"]')).toHaveAttribute('data-tone', 'bad');
   // The instance the page's line is about is the output's own, read off its report.
   await expect.poll(async () => (await reported(showId, 'Board'))?.i, { timeout: 20_000 }).toBe(instance);
@@ -357,8 +367,9 @@ test('a foreign package comes back from an output reload as far as its answers p
   const actionSeq = (await admin().from('control_events').select('seq, msg').eq('show_id', showId).eq('graphic', 'Board').order('seq')).data!.filter((r) => (r.msg as { t?: string }).t === 'event').at(-1)!.seq as number;
   const bankSeq = ((await admin().from('control_heads').select('live').eq('show_id', showId).single()).data?.live as Record<string, { seq?: number }>).Board?.seq;
   expect(bankSeq, 'Board\'s bank is before the unreported action').toBeLessThan(actionSeq);
-  await output.unrouteAll({ behavior: 'ignoreErrors' });
   const sent = (await commands(showId)).length;
+  // Right before the reload: a refused report is written again (#5338), and this one must not be.
+  await output.unrouteAll({ behavior: 'ignoreErrors' });
 
   // THE OUTPUT RELOADS: a new instance, its Take, step, values and place put back; the action is not
   // repeated, and the state is said to be not known, with the re-cue offered.

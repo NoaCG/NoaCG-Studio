@@ -492,7 +492,8 @@ const used = (place) => { if (view.place !== place) void act('place', place); };
 const savedAs = (file) => [line(`Saved as ${file}`), row(action('Show in folder', () => act('showsaved', file), false))];
 /** What the person reads below the button of a file. */
 const tell = (...lines) => by('saved').replaceChildren(...parts(lines));
-/** A file that was not written because of a graphic with a fault, until its place was open. */
+/** What the person has to read of a file, until its place was open: `draw` writes it there, and `short` stands beside the
+ *  button of the list. */
 let unread = null;
 
 /** A file is written where the person says.
@@ -507,14 +508,16 @@ const exported = async (place, ...what) => {
   drawButtons();
   if (view.project?.id !== of) return;
   if (told?.held) {
-    unread = { place, of, held: told.held, again: (...more) => exported(place, ...more), what };
+    unread = { place, of, held: told.held, what, draw: drawFaulty, short: `${FILES[place]} is not saved: a graphic needs attention` };
     if (opens() === place) drawFaulty(); else drawProgress();
     return;
   }
   // The window says why, and nothing is on its way any more.
   if (!told) return void tell();
   const saved = told.saved ?? told;
-  if (opens() === place) tell(...(told.stopped ? ['Stopped. No file was written.'] : savedAs(saved)), told.live && line(`${named(told.live)} ${told.live.length > 1 ? 'play' : 'plays'} only in live programs. DaVinci Resolve would show nothing.`));
+  const draw = () => tell(...(told.stopped ? ['Stopped. No file was written.'] : savedAs(saved)), told.live && line(`${named(told.live)} ${told.live.length > 1 ? 'play' : 'plays'} only in live programs. DaVinci Resolve would show nothing.`), told.unsaid && line(`What you typed below ${named(told.unsaid)} is not in the file, because Creator cannot write it there. Ask the agent to put it in.`));
+  if (told.unsaid) unread = { place, of, draw, short: `${FILES[place]} is without what you typed` };
+  if (opens() === place) draw(); else drawProgress();
   if (typeof saved === 'string' && LAST.includes(place)) used(place);
 };
 /** The places that the panel opens at again. The others are about one graphic, and seldom the next thing too. */
@@ -710,7 +713,7 @@ async function openFirst() {
   openPlace(first());
   // What went well needs no reading. What did not waits until its place was open.
   if (told?.saved) delete told.short;
-  if (unread?.place === opens()) drawFaulty();
+  if (unread?.place === opens()) unread.draw();
   drawProgress();
 }
 
@@ -727,7 +730,7 @@ function drawProgress() {
   const open = by('studio').matches(':popover-open');
   if (open && opens() === 'stinger' && told?.of === which()) delete told.short;
   // What came of it belongs to its project, and waits there as long as its graphic is there.
-  const held = unread && !open && unread.of === view.project?.id ? `${NOT_SAVED[unread.place]} is not saved: a graphic needs attention` : null;
+  const held = unread && !open && unread.of === view.project?.id ? unread.short : null;
   const said = held ?? (told?.project === view.project?.id && view.graphics.some(({ name }) => told.of === `${told.project} ${name}`) ? told.short : null);
   const makes = view.making?.project === view.project?.id ? view.making : null;
   place.hidden = !view.drawing && !makes && (open || !said);
@@ -736,7 +739,7 @@ function drawProgress() {
   if (text.textContent !== words) text.textContent = words;
 }
 
-const NOT_SAVED = { spx: 'The file for SPX', casparcg: 'The file for CasparCG', ograf: 'The OGraf file', pack: 'The backup file' };
+const FILES = { spx: 'The file for SPX', casparcg: 'The file for CasparCG', ograf: 'The OGraf file', pack: 'The backup file' };
 /** The ZIP that is being made, where it was asked for. */
 const checkingNow = () => (view.making.done < view.making.all ? `Checking the graphics, ${view.making.done} of ${view.making.all}…` : 'Writing the file…');
 function drawMaking() {
@@ -794,7 +797,7 @@ export function startStudio(ask) {
     by('placename').textContent = by(`to-${place}`)?.firstChild.textContent ?? '';
     drawWhich();
     drawButtons();
-    if (unread?.place === place) drawFaulty();
+    if (unread?.place === place) unread.draw();
     drawMaking();
     drawProgress();
     if (['spx', 'pack'].includes(place)) void drawBehind(place);
@@ -807,7 +810,7 @@ export function startStudio(ask) {
   list.addEventListener('beforetoggle', ({ newState }) => { if (newState !== 'open') return; forget(); [asking, picking, tall] = [false, false, null]; had = picks.howMany() > 0; openPlace(null); drawStudio(view, graphic); });
   list.addEventListener('toggle', ({ newState }) => {
     by('signed').textContent = '';
-    if (newState !== 'open') { asked += 1; [picking, tall] = [false, null]; unread = null; picks.settle(namesOf(ours()), had); drawWhich(); drawProgress(); return; }
+    if (newState !== 'open') { asked += 1; [picking, tall] = [false, null]; if (unread?.place === opens()) unread = null; picks.settle(namesOf(ours()), had); drawWhich(); drawProgress(); return; }
     const { right, bottom } = by('tostudio').getBoundingClientRect();
     Object.assign(list.style, { right: `${innerWidth - right}px`, top: `${bottom + 8}px` });
     void drawWayOut(graphic);

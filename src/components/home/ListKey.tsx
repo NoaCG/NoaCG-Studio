@@ -19,7 +19,8 @@ export default function ListKey({ button, size, state, color, marks, open, onOpe
   marks: QuickPresses['marks'];
   /** Its rows are shown now. */
   open: boolean;
-  onOpen: () => void;
+  /** At the press's own time. */
+  onOpen: (at: number) => void;
   chosen: boolean;
   /** In Arrange a press chooses, and sends nothing. */
   onChoose: (() => void) | null;
@@ -43,7 +44,7 @@ export default function ListKey({ button, size, state, color, marks, open, onOpe
   }
   return (
     <span className={className} style={style} role="group" aria-label={whole} data-testid="dashboard-list">
-      <button type="button" className="pd-list-open" data-held-runs="" aria-expanded={open} aria-label={`${whole}. Choose`} title={whole} onClick={onOpen} data-testid="dashboard-list-open">{middle}</button>
+      <button type="button" className="pd-list-open" data-held-runs="" aria-expanded={open} aria-label={`${whole}. Choose`} title={whole} onClick={(e) => onOpen(e.timeStamp)} data-testid="dashboard-list-open">{middle}</button>
       <ListSend button={button} state={state} marks={marks} />
     </span>
   );

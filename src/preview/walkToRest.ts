@@ -47,7 +47,10 @@ export const WALK_TO_REST_JS = `
     if (!m) return;
     m.id = id;
     m.played = played;
-    m.paint = joinBox(m.paint, stoodPaint);
+    var all = joinBox(m.paint, stoodPaint);
+    /* A phase that reached further was no picture of this size: the graphic is as wide as that one. */
+    if (!nearBox(all, m.paint)) delete m.pictures;
+    m.paint = all;
     try { parent.postMessage(m, '*'); } catch (e) {}
   }
   /* What the graphic runs on GSAP's ticker (a crawl), which only a real frame calls. */
@@ -104,6 +107,7 @@ export const WALK_TO_REST_JS = `
         if (paint && m.paint.x <= 1 && m.paint.x + m.paint.w >= window.innerWidth - 1) stoodPaint = joinBox(stoodPaint, m.paint);
         if (info || paint) {
           var still = { type: m.type, x: m.x, y: m.y, w: m.w, h: m.h, info: info ? m.info : null, paint: paint ? m.paint : null, minText: m.minText };
+          if (m.pictures) still.pictures = true;
           if (info) words = still;
           else shape = still;
         }

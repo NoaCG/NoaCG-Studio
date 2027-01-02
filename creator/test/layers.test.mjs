@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { BASICS } from '../src/basics.mjs';
-import { handedOn, layersBy, layersFor as read, layersFrom, layersOf, marked, markIn, staying, stayingNow } from '../src/layers.mjs';
+import { asOriginal, handedOn, layersBy, layersFor as read, layersFrom, layersOf, marked, markedAs, markIn, partsNow, staying, stayingNow } from '../src/layers.mjs';
 import { KITS, readBasics, readSet, write } from '../src/starts.mjs';
 
 const of = (set, layer) => ({ set, layer });
@@ -195,4 +195,43 @@ test('no take of a show lands unseen under an older full picture', () => {
   };
   assert.deepEqual(under(titles.map((_, i) => 20 + i)), ['Bracket', 'Break', 'Bracket']);
   assert.deepEqual(under(layersFrom(titles.map((title) => one(title)), { cues: [], stays: { Score: true } })), []);
+});
+
+test('a copy does on air what its original does, and the others stay as they are among themselves', () => {
+  const shows = [
+    [one('Name', -20), one('Title', -20), one('Corner', 30), one('List', 18), one('Own', 0), one('Wipe', 0)],
+    // Two sets with the same numbers, which keep apart.
+    [one('Name', -20), one('List', 18), one('Guest', -20, 'talk'), one('Topic', -20, 'talk'), one('Under', 17, 'talk')],
+    [one('Back', 21), one('Name', -22), one('Own'), one('Corner', 23), one('Other')],
+  ];
+  for (const show of shows) for (const rundown of [null, { cues: [], stays: {} }, { cues: [], stays: { Own: true } }, { cues: [], stays: { Name: true, Corner: false, List: 'behind' } }]) for (const [at, { title, transition }] of show.entries()) {
+    const { mark, stays } = asOriginal(show, at, rundown);
+    const all = [...show, { title: 'Copy', mark, transition }];
+    const now = stays === undefined ? rundown : { ...rundown, stays: { ...rundown.stays, Copy: stays } };
+    assert.deepEqual(partsNow(all, now), [...partsNow(show, rundown), partsNow(show, rundown)[at]], title);
+    const [before, after] = [layersFrom(show, rundown), layersFrom(all, now)];
+    for (const [i, a] of show.entries()) for (const [j, b] of show.entries()) assert.equal(Math.sign(after[i] - after[j]), Math.sign(before[i] - before[j]), `a copy of ${title}: ${a.title} and ${b.title}`);
+    // Two replace each other only when both take turns.
+    assert.equal(after[at] === after.at(-1), before.some((layer, i) => i !== at && layer === before[at]) || (stays ?? partsNow(show, rundown)[at]) === false, `${title} and its copy`);
+  }
+});
+
+test('a copy stays on its side of those that take turns, also at the end of the range', () => {
+  const one = (title, layer) => ({ title, mark: { set: 'basics', layer: Math.abs(layer), shared: layer < 0 }, transition: false });
+  const copyOf = (graphics, at, rundown) => { const { mark } = asOriginal(graphics, at, rundown); return layersFrom([...graphics, { title: 'Copy', mark, transition: false }], rundown); };
+  assert.deepEqual(copyOf([one('Back', 1), one('Name', -20)], 0, null), [1, 20, 2]);
+  assert.deepEqual(copyOf([one('Back', 1), one('Under', 2), one('Name', -20)], 0, null), [1, 2, 20, 3]);
+  assert.deepEqual(copyOf([one('Name', -20), one('Corner', 100)], 1, null), [20, 100, 99]);
+  const [back, name, copy] = copyOf([one('Back', 1), one('Name', -20)], 0, { cues: [], stays: {} });
+  assert.ok(back < name && copy < name && back !== copy, `${[back, name, copy]}`);
+  // One without a number has the free 20, and keeps it.
+  assert.deepEqual(copyOf([one('Back', 21), one('Name', -22), { title: 'Own', mark: null, transition: false }], 0, null), [21, 22, 20, 19]);
+  const full = [one('Back', 1), one('Name', -3), one('Under', 2)];
+  assert.throws(() => asOriginal(full, 0, null), /no free layer for a copy of Back/);
+});
+
+test('the page of a copy gets the mark of its own, or none', () => {
+  const page = marked('<html><head><title>A</title></head></html>', of('basics', 18), 'list');
+  assert.deepEqual(markIn(markedAs(page, 'list-2', of('basics', 17)), 'list-2'), of('basics', 17));
+  assert.equal(markedAs(page, 'list-2', null), '<html><head><title>A</title></head></html>');
 });

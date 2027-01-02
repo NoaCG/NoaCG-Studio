@@ -415,7 +415,7 @@ function cellsOf(rows, { fields, assets }, cells) {
   // Without anything to read there is nothing to refuse either.
   if (!table[1].some(Boolean)) return Object.fromEntries(fields.filter(({ ftype }) => ['textfield', 'textarea', 'number', 'filelist'].includes(ftype)).map(({ field }) => [field, '']));
   const read = readGraphicSheet(table, { fields: fields.map((one) => ({ ...one, title: one.field })), assets });
-  if (!read.ok) throw new Error(fields.reduce((text, { field, title }) => text.replace(`: ${field} cannot`, `: ${title} cannot`), read.error).replace(/^Row 2: /, ''));
+  if (!read.ok) throw new Error(fields.reduce((text, { field, title }) => text.replace(`: ${field} cannot`, () => `: ${title} cannot`), read.error).replace(/^Row 2: /, ''));
   return read.cues[0].values;
 }
 

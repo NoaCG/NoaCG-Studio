@@ -117,6 +117,20 @@ async function zips() {
   assert.equal(fs.existsSync(stopped), false);
   // What an editing program cannot play is named, and saved all the same.
   const ograf = await saveAs('ograf.zip');
+  // What stands below a picture goes into the file, and the graphic itself stays as it is.
+  const page = path.join(project, 'strap', fs.readdirSync(path.join(project, 'strap')).find((name) => /\.html$/.test(name) && name !== 'controlpanel.html'));
+  const was = fs.readFileSync(page, 'utf8');
+  await window.keyboard.press('Escape');
+  await window.click(tile('Strap'));
+  const small = async () => (await view()).graphics.find(({ title }) => title === 'Strap')?.thumbnail;
+  await until(async () => Boolean(await small()), true, 60);
+  const before = await small();
+  await window.frameLocator('#fields iframe').locator('.field[data-key="f0"] input').fill('Mira Vale');
+  // The small picture of it says the same.
+  await until(async () => await small() !== before, true, 60);
+  await see('7a typed words on the small picture');
+  if (pictures) for (const [name, picture] of [['before', before], ['typed', await small()]]) fs.writeFileSync(path.join(pictures, `export 7a ${name}.png`), Buffer.from(picture.split(',')[1], 'base64'));
+  await exportTo('ograf');
   await window.click('#ograf');
   await window.waitForSelector('#saved:has-text("Saved as ograf.zip")', { timeout: 90_000 });
   assert.ok(await window.isVisible('#saved button:has-text("Show in folder")'));
@@ -125,7 +139,26 @@ async function zips() {
   assert.deepEqual(manifests.map(({ file }) => path.basename(file)).sort(), ['Strap upright.ograf.json', 'clock.ograf.json', 'score.ograf.json', 'strap.ograf.json']);
   const said = (await window.innerText('#saved')).split('\n').find((line) => line.includes('DaVinci Resolve')) ?? '';
   for (const { name, supportsNonRealTime } of manifests) assert.equal(said.includes(`“${name}”`), !supportsNonRealTime, name);
+  assert.equal(Object.values(manifests.find(({ file }) => path.basename(file) === 'strap.ograf.json').schema.properties)[0].default, 'Mira Vale');
+  assert.equal(fs.readFileSync(page, 'utf8'), was);
   await see('7b saved as OGraf');
+  // A page that keeps its words where Creator cannot write them: the person hears it also with the panel closed.
+  const odd = was.replace(/("field":\s*"f0"[^}]*?),\s*"value":\s*"[^"]*"/, '$1').replace(/(id="f0"[^>]*>)[^<]*/, '$1<i>Mira</i>');
+  assert.notEqual(odd, was);
+  fs.writeFileSync(page, odd);
+  await window.keyboard.press('Escape');
+  await window.waitForTimeout(1500);
+  await window.frameLocator('#fields iframe').locator('.field[data-key="f0"] input').fill('Ada Moon');
+  await exportTo('ograf');
+  await window.click('#ograf');
+  await window.keyboard.press('Escape');
+  await until(() => window.innerText('#drawing span'), 'The OGraf file is without what you typed', 90);
+  await see('7c without the words');
+  await exportTo('ograf');
+  assert.match(await window.innerText('#saved'), /Saved as ograf\.zip[^]*What you typed below “Strap” is not in the file/);
+  fs.writeFileSync(page, was);
+  // The next export is asked what was typed, and that is told from the files that the panel has taken.
+  await until(() => window.frameLocator('#fields iframe').locator('body').evaluate(() => typeof window.creatorFrom?.files?.f0), 'string');
   await window.keyboard.press('Escape');
 }
 
@@ -138,7 +171,7 @@ async function spx() {
   await until(() => window.innerText('#spx'), 'Save for SPX');
   await see('8 SPX by shape');
   await window.click('#gowide');
-  await until(() => window.innerText('#spxbehind'), 'Not in this file: folders, pins, and notes.');
+  await until(() => window.innerText('#spxbehind'), 'Not in this file: what you typed in the fields of “Strap” (it has several cues), folders, pins, and notes.');
   await window.keyboard.press('Escape');
 }
 
@@ -197,6 +230,13 @@ async function faulty() {
 
 /** A backup of all, opened in a new project and once more in the same. */
 async function backup() {
+  const field = (name) => window.frameLocator('#fields iframe').locator(`.field[data-key="${name}"] input`);
+  const shown = () => window.frameLocator('#picture iframe').locator('#f0').first().innerText();
+  await window.click(tile('Clock'));
+  const sample = await field('f0').inputValue();
+  await field('f0').fill('Aino Laine');
+  await field('f0').press('Enter');
+  await until(shown, 'Aino Laine');
   await exportTo('pack');
   await window.waitForSelector('#to-pack:has-text("Backup file")');
   await see('10 backup');
@@ -220,7 +260,15 @@ async function backup() {
   await bring(4);
   const { stays: _, ...wanted } = order(project);
   assert.deepEqual((({ stays: __, ...came }) => came)(order(other)), wanted);
-  await see('11 on another computer');
+  // The words that were typed stand on the picture and below it, also once the project is opened again.
+  for (const again of [false, true]) {
+    if (again) await openFolder(other);
+    await window.click(tile('Clock'));
+    await until(() => field('f0').inputValue(), 'Aino Laine');
+    await until(shown, 'Aino Laine');
+    await see(`11 on another computer${again ? ', opened again' : ''}`);
+  }
+  assert.notEqual(sample, 'Aino Laine');
   await bring(8);
   await until(async () => (await window.innerText('#notice')).startsWith('Names that were taken got a number: “'), true);
   const twice = order(other);

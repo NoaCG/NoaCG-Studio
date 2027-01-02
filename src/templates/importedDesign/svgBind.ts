@@ -5,12 +5,12 @@
 // (scripts/svg-import-passes.test.mjs, the `bind` record).
 
 import type { DesignSvg, DesignSvgFollower } from '../../model/wizard';
-import { SVG_CANDIDATE_ATTR, SVG_ROUND_PREFIX, svgPictureTarget } from '../../assets/svgImport';
+import { SVG_CANDIDATE_ATTR, SVG_NAME_ATTR, SVG_ROUND_PREFIX, svgPictureTarget } from '../../assets/svgImport';
 import { injectSvgAreas } from '../../assets/svgAreas';
 import { boundBehaviour } from './behaviour';
 import { boundClock, countdownIndex, svgFields } from './artworkFields';
 import { creditsArtworkFields, creditsClass, creditsIndex, creditsMarkAnchors } from './creditsRoll';
-import { PREFIX } from './shared';
+import { LAYER_NAMES_ATTR, PREFIX, writeLayerNames } from './shared';
 import { findQrLayer, QR_LAYER_CLASS } from './svgQr';
 import { boxToken, followToken, growToken, LAYOUT_EL_ATTR, layoutRules, saidBoxes } from './svgLayout';
 
@@ -261,6 +261,13 @@ export function bindSvgMarkup(svg: DesignSvg, keepMarkers = false): string {
   // The layer named QR: the runtime draws the Join link's code over its box (svgQr.ts).
   // A shape (not a group) is wrapped in a group of its own, so the code can be drawn inside it.
   if (qrLayer) addClass(qrGroup(qrLayer), QR_LAYER_CLASS);
+  const names = Array.from(root.querySelectorAll(`[${SVG_NAME_ATTR}]`)).map((el) => {
+    const name = el.getAttribute(SVG_NAME_ATTR)!;
+    el.removeAttribute(SVG_NAME_ATTR);
+    const id = el.getAttribute('id') ?? '';
+    return { id: /^f\d+$/.test(id) ? id : '', name };
+  });
+  if (names.length) root.setAttribute(LAYER_NAMES_ATTR, writeLayerNames(names));
   const replaced = new Set(svg.outlines.map((o) => o.candidateId));
   for (const el of Array.from(root.querySelectorAll(`[${SVG_CANDIDATE_ATTR}]`))) {
     if (keepMarkers && !replaced.has(el.getAttribute(SVG_CANDIDATE_ATTR) ?? '')) continue;

@@ -1642,7 +1642,7 @@ function packageUrl(ref) {
 const substitute = (whole, ref) => {
   const trimmed = ref.trim();
   const resolved = packageUrl(trimmed);
-  return resolved === trimmed ? whole : whole.replace(trimmed, resolved);
+  return resolved === trimmed ? whole : whole.replace(trimmed, () => resolved);
 };
 
 const withPackageUrls = {
@@ -2408,7 +2408,7 @@ class Graphic extends HTMLElement {
       frame.onerror = function () { reject(new Error('Could not initialize the OGraf render frame.')); };
     });
     var base = new URL('./', import.meta.url).href;
-    frame.srcdoc = OFFLINE_DOCUMENT.replace('__NOACG_BASE__', base);
+    frame.srcdoc = OFFLINE_DOCUMENT.replace('__NOACG_BASE__', function () { return base; });
     await ready;
     var win = frame.contentWindow;
     var doc = frame.contentDocument;

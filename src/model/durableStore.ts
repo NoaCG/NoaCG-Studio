@@ -64,9 +64,10 @@
 // names - an account's library is invisible to it, never damaged by it.
 
 import { isCueDraftFields, type CueFields, type DraftCommit, type DraftCommitId } from './cueDraftCommit';
-import { accountKey, libraryAccount, unscopedKey } from './accountScope';
+import { accountKey, enterReserveCopy, libraryAccount, RESERVE_SYNC_NOTES_KEY, SYNC_NOTES_KEY, unscopedKey } from './accountScope';
 import { uuid } from './id';
 import { heldAside, HeldList, heldRecordsOf, shareList, storeByRecord, type DurableValue } from './heldRecords.ts';
+import { storageFull } from './reserveWords';
 import * as byRecord from './recordStore.ts';
 import { CLOSING_SAVES_KEY, closingLists, closingNote, forgetClosing, keepClosing, withClosing, withdrawClosing } from './closingSaves.ts';
 import { isRecordKey, RECORD_KEYS, type RecordIndex, type RecordKey, type Unreadable } from './recordStore.ts';
@@ -708,6 +709,25 @@ async function takeClosing(): Promise<void> {
   }
 }
 
+const takingClosing = new Set<Promise<void>>();
+function startTakingClosing(): void {
+  const taking: Promise<void> = takeClosing().finally(() => takingClosing.delete(taking));
+  takingClosing.add(taking);
+}
+
+/** Once this page has taken in what closed pages noted, or has waited as long as a start does. A sync
+ *  pass reads the library after it: an edit that arrives during the pass, on a record the cloud changed
+ *  as well, makes one "(conflicted copy)" without it and one with it (#5405). */
+export async function closingTaken(): Promise<void> {
+  if (takingClosing.size === 0) return;
+  let limit: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    Promise.all(takingClosing),
+    new Promise<void>((resolve) => { limit = setTimeout(resolve, HYDRATE_TIMEOUT_MS); }),
+  ]);
+  clearTimeout(limit);
+}
+
 async function runHydration(): Promise<void> {
   if (typeof indexedDB === 'undefined') {
     finishDegraded('no-indexeddb');
@@ -754,7 +774,7 @@ async function runHydration(): Promise<void> {
     // `storage` event already tells the other tabs, and where there is no mirror to invalidate.
     startCrossTabInvalidation();
     // Not waited for: another tab's transaction could hold it, and the start with it.
-    void takeClosing();
+    startTakingClosing();
   } catch {
     try {
       opened.close();
@@ -834,6 +854,7 @@ function finishDegraded(reason: DurableDegradeReason): void {
   if (settled) return;
   settled = true;
   degradeReason = reason;
+  if (reason !== 'no-indexeddb') enterReserveCopy();
   db = null;
   usingIndexedDb = false;
   hydrated = true;
@@ -866,6 +887,14 @@ async function migrateFromLocalStorage(
   // authoritative - no copy, no marker, and the next healthy boot migrates the then-current
   // values instead of a snapshot from a session that kept editing after it.
   if (settled) return;
+  // The sync notes of a copy go where it goes, and first: a timeout below leaves a snapshot in the
+  // database, which the next healthy boot then reads with the notes it had.
+  const notes = localStorageKeys().filter((key) => unscopedKey(key) === RESERVE_SYNC_NOTES_KEY);
+  const giveNotes = () => notes.map((key) => {
+    try { lsSet(SYNC_NOTES_KEY + key.slice(RESERVE_SYNC_NOTES_KEY.length), lsGet(key) ?? '{}'); return true; }
+    catch { return false; }
+  });
+  giveNotes();
   await idbWrite(target, [...moving, [MIGRATED_KEY, new Date().toISOString()]]);
   // The narrow losing case: the timeout fired while the transaction was in flight. The copy
   // and the marker are in the database now, but this session is on localStorage - keep the
@@ -877,6 +906,8 @@ async function migrateFromLocalStorage(
     stored.set(key, value);
     lsRemove(key);
   }
+  // Again, now that there is room for them: a full localStorage may have refused them above.
+  giveNotes().forEach((given, i) => given && lsRemove(notes[i]));
 }
 
 // ── The seam the model modules use ───────────────────────────────────────────
@@ -1342,7 +1373,7 @@ export function rebasedDurableSet(
     }
     try { lsSet(physical(key), next.value as string); }
     catch (e) {
-      const message = isQuotaError(e) ? FULL_MESSAGE : FAILED_MESSAGE;
+      const message = isQuotaError(e) ? storageFull(FULL_MESSAGE) : FAILED_MESSAGE;
       recordReceipt({ sequence: ++writeSeq, key, value: stored, account: namespace, settled: Promise.resolve(message) });
       reportError(key, message, writeSeq);
       return;
@@ -1661,7 +1692,7 @@ function startCrossTabInvalidation(): void {
   if (channel || typeof BroadcastChannel === 'undefined') return;
   // Another tab closed as it saved.
   window.addEventListener('storage', (event) => {
-    if (event.key === physical(CLOSING_SAVES_KEY) && event.newValue !== null) void takeClosing();
+    if (event.key === physical(CLOSING_SAVES_KEY) && event.newValue !== null) startTakingClosing();
   });
   channel = new BroadcastChannel(CHANNEL_NAME);
   channel.onmessage = (event: MessageEvent<{ key?: unknown; synced?: unknown; byRecord?: unknown; wrote?: TabWrites }>) => {

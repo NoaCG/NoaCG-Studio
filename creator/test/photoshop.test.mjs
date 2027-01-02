@@ -80,7 +80,11 @@ test('the layers come in as one step, the original stays where it is, and the ag
   assert.deepEqual(material(), ['My Strap layers']);
   assert.deepEqual(fs.readdirSync(path.join(project, 'material', 'My Strap layers')).sort(), ['artwork.svg', 'picture.png', 'report.json']);
   assert.equal(fs.readFileSync(at, 'utf8'), '8BPS');
-  assert.deepEqual(await given(), [{ name: 'My Strap layers', label: 'My Strap.psd', use: 'artwork', uses: ['artwork', 'logo', 'picture', 'example'] }]);
+  assert.deepEqual(await given(), [{ name: 'My Strap layers', label: 'My Strap.psd', use: 'artwork', uses: ['artwork', 'logo', 'picture', 'example'], finished: true }]);
+  const place = { x: 120, y: 826, width: 940, height: 158 };
+  bench.own.place('My Strap layers', place);
+  assert.match((await bench.own.look('My Strap layers')).src, /^data:image\/png;base64,/);
+  assert.deepEqual((await given())[0].place, place);
   assert.equal(await notice(), null, 'nothing to know, nothing said');
   await bench.send('Make it');
   assert.match(heard(), /Import "material\/My Strap layers\/artwork\.svg" with the "noacg" tool, command "scaffold"/);

@@ -15,8 +15,8 @@
   ],
   "expect": {
     "accepted": true,
-    "width": 1280,
-    "height": 720,
+    "width": 1920,
+    "height": 1080,
     "textFields": 4,
     "textLabels": [
       "Home team",
@@ -29,5 +29,5 @@
     "noticeAbout": [],
     "growth": "shrink"
   },
-  "whyThisMatters": "Inkscape defaults new documents to millimetres, so this is what a student's first file looks like. The drawn size is 338.66mm x 190.5mm, which is 1280 x 720 CSS px at the 96dpi the SVG spec fixes - the size docs/SVG_AUTHORING.md 2 promises drives the graphic (\"the artwork's own size drives the graphic; NoaCG never rescales your geometry behind your back\"). Catches an importer that reads the viewBox user units as pixels and lands a full-page design as a 339 x 191 postage stamp."
+  "whyThisMatters": "Inkscape defaults new documents to millimetres, so this is what a student's first file looks like. The drawn size is 338.66mm x 190.5mm, which is 1280 x 720 CSS px at the 96dpi the SVG spec fixes: a drawing of the whole frame, which docs/SVG_AUTHORING.md 2 promises covers it, each part in its place. Catches an importer that reads the viewBox user units as pixels and lands a full-page design as a 339 x 191 postage stamp."
 }

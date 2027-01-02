@@ -43,13 +43,18 @@ function headerRoutes() {
  * The response headers vercel.json gives `url`, keys lower-cased. Also returns every key that two
  * matching rules both set: Vercel cannot unset a header from a later rule, and relying on which of
  * two values wins would make the answer depend on merge order, so the tests require there are none.
+ * A rule may ask about the browser; Vercel matches such a value over the whole header.
  */
-function effectiveHeaders(url) {
+function effectiveHeaders(url, userAgent = '') {
   const pathname = new URL(url, 'https://noacg.studio').pathname;
   const headers = {};
   const setTwice = [];
   for (const route of headerRoutes()) {
     if (!new RegExp(route.src).test(pathname)) continue;
+    const { has = [], missing = [] } = route;
+    assert.ok([...has, ...missing].every(({ type, key }) => type === 'header' && key === 'user-agent'), 'a condition this test cannot judge');
+    const says = ({ value }) => new RegExp(`^${value}$`).test(userAgent);
+    if (!has.every(says) || missing.some(says)) continue;
     for (const [key, value] of Object.entries(route.headers)) {
       const name = key.toLowerCase();
       if (name in headers) setTwice.push(name);
@@ -128,3 +133,41 @@ for (const url of OTHER_URLS) {
     assert.equal(headers['referrer-policy'], 'strict-origin-when-cross-origin');
   });
 }
+
+// Safari keeps a page it left for the Back button, with its unfinished saves, and they then hold the
+// library's database until Safari is quit (#5377). WebKit keeps no https page that says no-store.
+// /bridge stores it too, and only ever opens in the command line tool's own Chromium. Chromium and
+// Firefox drop such saves themselves, and keep the page that opens without a network.
+const KIT = 'AppleWebKit/605.1.15 (KHTML, like Gecko)';
+const CHROMIUM = 'AppleWebKit/537.36 (KHTML, like Gecko)';
+const WEBKIT = {
+  Safari: `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${KIT} Version/26.5 Safari/605.1.15`,
+  'Safari on an iPhone': `Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) ${KIT} Version/26.5 Mobile/15E148 Safari/604.1`,
+  'Chrome on an iPhone': `Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) ${KIT} CriOS/159.0.8154.90 Mobile/15E148 Safari/604.1`,
+  'Firefox on an iPad': `Mozilla/5.0 (iPad; CPU OS 18_7 like Mac OS X) ${KIT} FxiOS/147.0 Mobile/15E148 Safari/605.1.15`,
+  'an app on an iPad': `Mozilla/5.0 (iPad; CPU OS 18_7 like Mac OS X) ${KIT} Mobile/15E148`,
+};
+const OTHERS = {
+  Chrome: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${CHROMIUM} Chrome/159.0.0.0 Safari/537.36`,
+  Edge: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${CHROMIUM} Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0`,
+  OBS: `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${CHROMIUM} Chrome/138.0.0.0 Safari/537.36 OBS/33.0.3`,
+  Firefox: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:147.0) Gecko/20100101 Firefox/147.0',
+  'no name': '',
+};
+
+test('only WebKit is told not to keep the page that stores the library', () => {
+  for (const url of ['/app', '/app?diag=1']) {
+    for (const [name, agent] of Object.entries(WEBKIT)) {
+      const { headers, setTwice } = effectiveHeaders(url, agent);
+      assert.equal(headers['cache-control'], 'no-store', `${url} in ${name}`);
+      assert.deepEqual(setTwice, [], `two rules set the same header on ${url}`);
+    }
+    for (const [name, agent] of Object.entries(OTHERS)) assert.equal(effectiveHeaders(url, agent).headers['cache-control'], undefined, `${url} in ${name}`);
+  }
+});
+
+test('no other page changes for Safari', () => {
+  for (const url of [...OUTPUT_URLS, ...OTHER_URLS.filter((url) => url !== '/app')]) {
+    assert.deepEqual(effectiveHeaders(url, WEBKIT.Safari), effectiveHeaders(url), url);
+  }
+});

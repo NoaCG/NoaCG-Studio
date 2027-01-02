@@ -74,6 +74,7 @@ export default function OperateText({ cue, draft, fields, images, locked, onEdit
                 descriptor={descriptor}
                 value={valueOf(field)}
                 onChange={(v) => onEdit({ [descriptor.key]: String(v) })}
+                asText
                 onEmpty={() => onEdit({ [descriptor.key]: '' })}
                 setsClock={setsClock}
                 order={columns && order(columns)}

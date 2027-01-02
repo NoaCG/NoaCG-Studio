@@ -1,4 +1,5 @@
-// covers: src/components/home/{ProductionPage,useRundownHistory,CueRundown}.ts*, src/components/playoutKeys.ts
+// covers: src/components/home/RundownColors.tsx
+// covers: src/components/home/{ProductionPage,useRundownHistory,CueRundown}.ts*, src/components/playoutKeys.ts, src/control/keyOwner.ts
 // covers: src/components/home/CueEditor.tsx
 // covers: src/model/{rundownHistory,cuePress,shows,durableStore}.ts, src/backend/teamProductions.ts
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
@@ -6,7 +7,7 @@
 // covers: src/components/fields/{handOrder,useListRows}.ts, src/model/handOrdered.ts
 // covers: src/control/cueDraft.ts, src/model/dataChanges.ts
 // covers: src/control/{bridgeWatch,serverVerbs,graphicVerbs}.ts
-import { test, expect, type Page, type Route } from '@playwright/test';
+import { test, expect, type BrowserContext, type Page, type Route } from '@playwright/test';
 import { standInBackendConfig } from './_backend';
 import { settleDurableWrites } from './_durable';
 import { dropSvg, intoProduction, SCORE_SVG } from './_svg-import';
@@ -404,6 +405,147 @@ test('a teammate changing another field of the cue being typed keeps both, at ev
   await page.evaluate(async () => { await (await __noacgImport('/src/backend/teamProductions.ts')).refreshTeams(); });
   await expect(first).toHaveValue('Theirs');
   await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('in a production of one account, a change elsewhere to another field of the cue being typed keeps both (#5476)', async ({ page, context }) => {
+  const ids = await seed(page);
+  await select(page, 'Alpha');
+  const [first, second] = [page.getByTestId('cue-field-f0'), page.getByTestId('cue-field-f1')];
+  const values = async () => (await storedCue(page, ids)).values;
+  const elsewhere = (from: Page, patch: Record<string, string>) => from.evaluate(async ({ ids, patch }) => {
+    (await __noacgImport('/src/model/shows.ts')).updateShowCue(ids.show, ids.cues[0], { values: patch });
+  }, { ids, patch });
+
+  // Before the idle save, and with no further typing after it.
+  await first.fill('Typed one');
+  await elsewhere(page, { f1: '41' });
+  await expect(second).toHaveValue('41');
+  await expect(first).toHaveValue('Typed one');
+  await expect.poll(values).toMatchObject({ f0: 'Typed one', f1: '41' });
+  await expect(page.getByTestId('cue-unsent')).toBeEmpty();
+
+  // Another window counts all the while a longer name is typed, so the saves of the two cross. It counts on what the
+  // library holds, as the sync of another computer does.
+  const other = await context.newPage();
+  await other.goto(`/app#/production/${ids.show}`);
+  await expect(other.getByTestId('production-page')).toBeVisible();
+  const countTo = (to: string) => other.evaluate(async ({ ids, to }) => {
+    const m = await __noacgImport('/src/model/shows.ts'), { cueFieldsKey } = await __noacgImport('/src/model/rundownHistory.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const cue = () => m.loadShows().find(s => s.id === ids.show)!.cues!.find(c => c.id === ids.cues[0])!;
+    for (;;) {
+      const was = cue();
+      const refused = m.updateShowCueChecked(ids.show, was.id, { values: { f1: to } }, cueFieldsKey(was)).error ?? await commitDurableWrites();
+      if (!refused && cue().values.f1 === to) return;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  }, { ids, to });
+  let count = 41, typing = true;
+  const counting = (async () => { while (typing) { await countTo(String(++count)); await other.waitForTimeout(120); } })();
+  await first.fill('');
+  await first.pressSequentially('Aino Korhonen-Virtanen and the long name after it', { delay: 90 });
+  await page.waitForTimeout(600);
+  typing = false; await counting;
+  await expect(first).toHaveValue('Aino Korhonen-Virtanen and the long name after it');
+  await expect.poll(values).toMatchObject({ f0: 'Aino Korhonen-Virtanen and the long name after it', f1: String(count) });
+  await expect(second).toHaveValue(String(count));
+  await expect(page.getByTestId('cue-unsent')).toBeEmpty();
+});
+
+/** Another window of the same browser, which changes `ids.cues[0]` by its own library. `quiet`: the page under test
+ *  does not hear of it, as when its own save crosses it. */
+async function secondWindow(context: BrowserContext, ids: { show: string; cues: string[] }) {
+  const other = await context.newPage();
+  await other.addInitScript(() => {
+    const post = BroadcastChannel.prototype.postMessage;
+    BroadcastChannel.prototype.postMessage = function (message) {
+      if (!document.documentElement.dataset.quiet) post.call(this, message);
+    };
+  });
+  await other.goto(`/app#/production/${ids.show}`);
+  await expect(other.getByTestId('production-page')).toBeVisible();
+  return (patch: Record<string, string>, quiet = false) => other.evaluate(async ({ ids, patch, quiet }) => {
+    if (quiet) document.documentElement.dataset.quiet = '1';
+    (await __noacgImport('/src/model/shows.ts')).updateShowCue(ids.show, ids.cues[0], { values: patch });
+    await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    delete document.documentElement.dataset.quiet;
+  }, { ids, patch, quiet });
+}
+
+test('one account: a save refused for a change not heard of yet is made again over it, also after another cue is picked (#5476)', async ({ page, context }) => {
+  const ids = await seed(page), elsewhere = await secondWindow(context, ids);
+  const values = async () => { await settleDurableWrites(page); return (await storedCue(page, ids)).values; };
+  const first = page.getByTestId('cue-field-f0'), second = page.getByTestId('cue-field-f1');
+  await select(page, 'Alpha');
+  await elsewhere({ f1: '41' }, true);
+  await first.fill('Typed one');
+  await expect.poll(values).toMatchObject({ f0: 'Typed one', f1: '41' });
+  await expect(first).toHaveValue('Typed one');
+  await expect(second).toHaveValue('41');
+  await expect(page.getByTestId('cue-unsent')).toBeEmpty();
+
+  // The editor shows another cue before the save is answered.
+  await elsewhere({ f1: '42' }, true);
+  await first.fill('Typed two');
+  await select(page, 'Beta');
+  await expect.poll(values).toMatchObject({ f0: 'Typed two', f1: '42' });
+
+  // The same field: theirs stands, and the note names the cue whose text went.
+  await select(page, 'Alpha');
+  await expect(second).toHaveValue('42');
+  await elsewhere({ f0: 'Theirs' }, true);
+  await first.fill('Mine');
+  await select(page, 'Beta');
+  await expect(page.getByTestId('rundown-note')).toContainText('What you typed in “Alpha” was not kept.');
+  await expect.poll(values).toMatchObject({ f0: 'Theirs', f1: '42' });
+});
+
+test('one account: text typed over a change made elsewhere outlives a hide whose save is refused, and a reload (#5476)', async ({ page, context }) => {
+  const ids = await seed(page), elsewhere = await secondWindow(context, ids);
+  const values = async () => { await settleDurableWrites(page); return (await storedCue(page, ids)).values; };
+  const first = page.getByTestId('cue-field-f0'), second = page.getByTestId('cue-field-f1');
+  await select(page, 'Alpha');
+  // Hidden while typing, and the closing save is refused for a change not heard of.
+  await elsewhere({ f1: '41' }, true);
+  await typeAndHide(page, 'Typed one');
+  await expect(second).toHaveValue('41');
+  await expect(first).toHaveValue('Typed one');
+  await expect.poll(values).toMatchObject({ f0: 'Typed one', f1: '41' });
+
+  // A part of the name saved, then a count, then the rest of the name and the page gone at once.
+  await first.fill('Typed t');
+  await expect.poll(values).toMatchObject({ f0: 'Typed t' });
+  await first.pressSequentially('w');
+  await elsewhere({ f1: '42' });
+  await expect(second).toHaveValue('42');
+  await typeAndHide(page, 'Typed two', true);
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await expect.poll(values).toMatchObject({ f0: 'Typed two', f1: '42' });
+});
+
+test('one account: the typing still gives way where the cue was filled from a message, shows a result, or is gone (#5476)', async ({ page }) => {
+  const ids = await seed(page), first = page.getByTestId('cue-field-f0');
+  const change = (how: 'message' | 'result' | 'gone', value: string) => page.evaluate(async ({ ids, how, value }) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const show = structuredClone(m.loadShows().find(s => s.id === ids.show)!), cue = show.cues!.find(c => c.id === ids.cues[0])!;
+    cue.values = { ...cue.values, f1: value };
+    if (how === 'message') cue.stagedFrom = { candidateId: 'm1', fields: ['f1'], at: '2026-10-06T00:00:00.000Z' };
+    if (how === 'result') show.resultCues = { q1: cue.id };
+    if (how === 'gone') show.cues = show.cues!.filter(c => c !== cue);
+    m.upsertShow(show);
+  }, { ids, how, value });
+  const original = await (async () => { await select(page, 'Alpha'); return first.inputValue(); })();
+  for (const how of ['message', 'result', 'gone'] as const) {
+    await select(page, 'Alpha');
+    await first.fill(`Mine ${how}`);
+    await change(how, how);
+    await expect(page.getByTestId('rundown-note')).toContainText('What you typed in “Alpha” was not kept.');
+    if (how === 'gone') { await expect(row(page, 'Alpha')).toHaveCount(0); continue; }
+    await expect(first).toHaveValue(original);
+    await settleDurableWrites(page);
+    expect((await storedCue(page, ids)).values).toMatchObject({ f0: original, f1: how });
+    await page.reload();
+  }
 });
 
 test('a save that lands as the page reloads, then a teammate changing the field back: the notice names what went over theirs (#4591)', async ({ page }) => {
@@ -1188,6 +1330,18 @@ test('a teammate’s save that crosses the press of cues in a spreadsheet stands
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
+test('a shortcut the team did not take yet is said to work here, as it does', async ({ page }) => {
+  const { ids, state } = await teamBackend(page), hotkey = async () => JSON.parse(await snapshot(page, ids.show)).cues[1].hotkey ?? null;
+  await row(page, 'Beta').getByTestId('cue-menu').click(); await page.getByTestId('cue-shortcut').click();
+  const dialog = page.getByRole('dialog', { name: 'Cue shortcut' });
+  state.fail = true; await dialog.getByRole('textbox').press('g');
+  await expect(dialog.getByTestId('shortcut-said')).toContainText('The key works here'); expect(await hotkey()).toBe('@KeyG:G');
+  state.fail = false; await dialog.getByRole('textbox').press('j');
+  await expect(dialog.getByTestId('shortcut-said')).toHaveText('Assigned');
+  await expect.poll(() => state.doc?.cues?.[1].hotkey).toBe('@KeyJ:J');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
 test('team metadata CAS retry preserves metadata and a recovered forward save becomes one acknowledged step', async ({ page }) => {
   const { ids, state, advance } = await teamBackend(page), before = await snapshot(page, ids.show);
   await duplicate(page); await expect.poll(() => state.doc?.cues?.length).toBe(4);
@@ -1282,6 +1436,156 @@ test('prepared fields and notes are distinct intentions and a new successful edi
   await key(page, 'Control+y'); await expectSlice(page, ids.show, prepared);
   await duplicate(page); const branch = await snapshot(page, ids.show); await key(page, 'Control+y'); await expectSlice(page, ids.show, branch);
   expect(branch).not.toBe(noted);
+});
+
+// Issue #5341: the shortcut's own window wrote beside the history.
+test('a cue shortcut given after typing in another cue is a step of Undo, a moved one both ways', async ({ page }) => {
+  const ids = await seed(page), before = await snapshot(page, ids.show); await select(page, 'Alpha');
+  const keys = async () => (JSON.parse(await snapshot(page, ids.show)).cues as { hotkey?: string }[]).map(c => c.hotkey ?? null);
+  const give = async (name: string, press: string, move = false) => {
+    await row(page, name).getByTestId('cue-menu').click(); await page.getByTestId('cue-shortcut').click();
+    const dialog = page.getByRole('dialog', { name: 'Cue shortcut' });
+    await dialog.getByRole('textbox').press(press);
+    if (move) await dialog.getByTestId('shortcut-move').click();
+    await expect(dialog.getByTestId('shortcut-said')).toHaveText('Assigned');
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click(); await expect(dialog).toHaveCount(0);
+  };
+  await page.getByTestId('cue-field-f0').fill('Typed name'); await select(page, 'Beta');
+  await expect.poll(async () => JSON.parse(await snapshot(page, ids.show)).cues[0].values.f0).toBe('Typed name'); const typed = await snapshot(page, ids.show);
+  await give('Gamma', 'g'); await expect.poll(keys).toEqual([null, null, '@KeyG:G']);
+  await expect(page.getByText('changed elsewhere')).toHaveCount(0);
+  await give('Beta', 'g', true); await expect.poll(keys).toEqual([null, '@KeyG:G', null]);
+  await parkFocusOffControls(page);
+  await key(page, 'Control+z'); await expect.poll(keys).toEqual([null, null, '@KeyG:G']);
+  await key(page, 'Control+z'); await expectSlice(page, ids.show, typed);
+  await key(page, 'Control+z'); await expectSlice(page, ids.show, before);
+  await key(page, 'Control+y'); await key(page, 'Control+y'); await expect.poll(keys).toEqual([null, null, '@KeyG:G']);
+});
+
+// Issue #5344: the colour and the adds wrote beside the history.
+test('a cue\'s own color and every added cue is a step of Undo, and the steps before it stay', async ({ page }) => {
+  const ids = await seed(page), before = await snapshot(page, ids.show); await select(page, 'Alpha');
+  await page.getByTestId('cue-field-f0').fill('Typed name'); await select(page, 'Beta');
+  await expect.poll(async () => JSON.parse(await snapshot(page, ids.show)).cues[0].values.f0).toBe('Typed name'); const typed = await snapshot(page, ids.show);
+  const states = [typed];
+  const stored = () => snapshot(page, ids.show);
+  const step = async (act: () => Promise<void>) => {
+    await act(); await expect.poll(stored).not.toBe(states.at(-1)); states.push(await stored());
+    await expect(page.getByText('changed elsewhere')).toHaveCount(0);
+  };
+  await step(async () => {
+    await row(page, 'Gamma').getByTestId('cue-menu').click();
+    const color = page.getByTestId('cue-actions-menu').getByLabel('Cue highlight color');
+    await color.fill('#ff8800'); await color.blur();
+  });
+  expect(JSON.parse(states[1]).cues[2].accentColor).toBe('#ff8800');
+  await page.keyboard.press('Escape');
+  for (const id of ['add-cue', 'menu-add-osc', 'menu-add-http', 'menu-add-midi', 'menu-add-companion', 'menu-add-obs-scene']) {
+    await step(async () => { await page.getByTestId('rundown-add').click(); await page.getByTestId('rundown-add-menu').getByTestId(id).click(); });
+    // The added cue has the cursor, as the next Take is its.
+    const cues = JSON.parse(states.at(-1)!).cues as { id: string }[];
+    const added = cues.find(c => !states.at(-2)!.includes(c.id))!;
+    await expect(page.locator(`[data-row="${added.id}"]`)).toHaveClass(/selected/);
+  }
+  await step(async () => { await page.getByTestId('add-pictures-input').setInputFiles(['one.png', 'two.png'].map(name => ({ name, mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') }))); });
+  expect(JSON.parse(states.at(-1)!).cues).toHaveLength(11);
+  await expect(page.getByText('2 pictures added')).toBeVisible();
+  await parkFocusOffControls(page);
+  for (const state of states.slice(0, -1).reverse()) { await key(page, 'Control+z'); await expectSlice(page, ids.show, state); }
+  await key(page, 'Control+z'); await expectSlice(page, ids.show, before);
+  for (const state of states) { await key(page, 'Control+y'); await expectSlice(page, ids.show, state); }
+});
+
+const addFrom = async (page: Page, id: string) => { await page.getByTestId('rundown-add').click(); await page.getByTestId('rundown-add-menu').getByTestId(id).click(); };
+const cueCount = (page: Page, id: string) => snapshot(page, id).then(held => (JSON.parse(held).cues as unknown[]).length);
+
+test('a Basics tile, a library graphic and its saved entries are steps of Undo; on air and refused, nothing is lost (#5344)', async ({ page }) => {
+  const ids = await seed(page);
+  await page.evaluate(async id => {
+    const { createGraphic, upsertGraphic } = await __noacgImport('/src/model/library.ts'), m = await __noacgImport('/src/model/shows.ts');
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts'), { createPictureTemplate } = await __noacgImport('/src/templates/picture.ts');
+    const strap = createGraphic({ ...variantsFor('lower-third')[0].create({}), name: 'Strap' }, { name: 'Strap' }).doc;
+    upsertGraphic({ ...strap, entries: [{ id: 'first', label: 'First guest', values: { f0: 'First' } }] as never });
+    // The production's own picture graphic, and one of the library with its name.
+    m.addGraphicToShow(id, { ...createPictureTemplate(''), name: 'Pictures' });
+    createGraphic({ ...createPictureTemplate(''), name: 'Pictures' }, { name: 'Pictures' });
+  }, ids.show);
+  await settleDurableWrites(page); await page.reload(); await expect(page.getByTestId('production-page')).toBeVisible();
+  const states = [await snapshot(page, ids.show)];
+  const added = async (act: () => Promise<void>) => { await act(); await expect.poll(() => snapshot(page, ids.show)).not.toBe(states.at(-1)); states.push(await snapshot(page, ids.show)); };
+  const fromLibrary = async (label: string) => { await page.getByTestId('add-graphic-pick').selectOption({ label }); await page.getByTestId('add-graphic').click(); };
+  await added(async () => { await page.getByTestId('rundown-add').click(); await page.getByTestId('basics-name').click(); });
+  await added(() => fromLibrary('Strap'));
+  await expect(page.getByTestId('add-graphic-pick')).toHaveValue('');
+  await added(() => addFrom(page, 'menu-add-osc'));
+  for (const state of states.slice(0, -1).reverse()) { await key(page, 'Control+z'); await expectSlice(page, ids.show, state); }
+  for (const state of states.slice(1)) { await key(page, 'Control+y'); await expectSlice(page, ids.show, state); }
+
+  // A refused add changes nothing, says so once, and the steps before it stay.
+  await failNextPut(page); await addFrom(page, 'menu-add-http');
+  await expect(page.getByTestId('rundown-note')).toContainText('Nothing was added');
+  await expectSlice(page, ids.show, states.at(-1)!);
+  await key(page, 'Control+z'); await expectSlice(page, ids.show, states.at(-2)!);
+
+  // The added cue on air: Undo takes nothing from under it, and works once it is off.
+  await select(page, 'First guest'); await key(page, 'Space'); await shownOn(page, 'First guest');
+  await key(page, 'Control+z');
+  await expect(page.getByTestId('rundown-note')).toContainText('off air before undoing');
+  await expectSlice(page, ids.show, states.at(-2)!);
+  await key(page, '0'); await shownOff(page, 'First guest');
+  await key(page, 'Control+z'); await expectSlice(page, ids.show, states.at(-3)!);
+
+  // The library's picture graphic moves the production's own one to another name, with what follows that
+  // name outside the rundown: no step, so Undo cannot leave half of it behind.
+  await added(() => fromLibrary('Pictures'));
+  await key(page, 'Control+z'); await page.waitForTimeout(300); await expectSlice(page, ids.show, states.at(-1)!);
+});
+
+test('cues added while a team save is out are there at once, and outlast a teammate\'s change and leaving the page (#5344)', async ({ page }) => {
+  const { ids, state, advance } = await teamBackend(page);
+  // With nothing out, an added cue is a step of Undo for a team too.
+  const before = await snapshot(page, ids.show);
+  await addFrom(page, 'menu-add-osc'); await expect.poll(() => state.doc?.cues?.length).toBe(4);
+  await expect(page.getByTestId('sync-status')).toHaveText('Synced');
+  await key(page, 'Control+z'); await expectSlice(page, ids.show, before); await expect.poll(() => state.doc?.cues?.length).toBe(3);
+  await expect(page.getByTestId('sync-status')).toHaveText('Synced');
+
+  let release!: () => void;
+  state.hold = new Promise<void>(resolve => { release = resolve; });
+  const calls = state.calls;
+  try {
+    await select(page, 'Alpha'); await page.getByTestId('cue-label').fill('Renamed');
+    await parkFocusOffControls(page); await expect.poll(() => state.calls, { message: 'the save is out' }).toBeGreaterThan(calls);
+    await addFrom(page, 'menu-add-http'); await expect.poll(() => cueCount(page, ids.show)).toBe(4);
+    await addFrom(page, 'menu-add-midi'); await expect.poll(() => cueCount(page, ids.show)).toBe(5);
+    // In the order pressed, each after the one before, which had the cursor.
+    const cues = JSON.parse(await snapshot(page, ids.show)).cues as { id: string; label: string }[];
+    const at = (label: string) => cues.findIndex(cue => cue.label === label);
+    expect(at('MIDI cue')).toBe(at('HTTP cue') + 1);
+    await expect(page.locator(`[data-row="${cues[at('MIDI cue')].id}"]`)).toHaveClass(/selected/);
+    teammateValues(state, ids.cues[1], { f1: 'Theirs' }); advance();
+    await page.evaluate(() => { location.hash = '#/home'; }); await expect(page.getByTestId('home-page')).toBeVisible();
+  } finally { release(); }
+  await expect.poll(() => state.doc?.cues?.length, { timeout: 15_000 }).toBe(5);
+  expect(state.doc!.cues!.find(cue => cue.id === ids.cues[0])!.label).toBe('Renamed');
+  expect(serverValues(state, ids.cues[1])?.f1).toBe('Theirs');
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('a cue and a color the team did not take yet are kept here, and never said to be lost (#5344)', async ({ page }) => {
+  const { ids, state } = await teamBackend(page), calls = state.calls;
+  state.fail = true;
+  await addFrom(page, 'menu-add-osc');
+  await expect.poll(() => state.calls).toBeGreaterThan(calls); await expect.poll(() => cueCount(page, ids.show)).toBe(4);
+  await row(page, 'Beta').getByTestId('cue-menu').click();
+  const color = page.getByTestId('cue-actions-menu').getByLabel('Cue highlight color');
+  await color.fill('#ff8800'); await color.blur();
+  await expect.poll(async () => (JSON.parse(await snapshot(page, ids.show)).cues as { id: string; accentColor?: string }[]).find(cue => cue.id === ids.cues[1])?.accentColor).toBe('#ff8800');
+  await expect(page.getByText(/Nothing was added|color was not saved/)).toHaveCount(0);
+  state.fail = false;
+  await page.evaluate(async id => { await (await __noacgImport('/src/backend/teamProductions.ts')).flushTeamProduction(id); }, ids.show);
+  await expect.poll(() => [state.doc?.cues?.length, state.doc?.cues?.find(cue => cue.id === ids.cues[1])?.accentColor]).toEqual([4, '#ff8800']);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 
 test('account pausing retains the last character and clears application history', async ({ page }) => {
@@ -1869,6 +2173,17 @@ test('a choice that landed hides no later one, in another tab and after a reload
 });
 
 /** Type into the box `typed` names and leave for `hash` in the same moment, before the idle save. */
+/** Types into the first field and hides the page in the same task, before any idle save; `reload`: and leaves it. */
+const typeAndHide = (page: Page, text: string, reload = false) => page.evaluate(({ text, reload }) => {
+  const box = document.querySelector<HTMLInputElement>('[data-testid="cue-field-f0"]')!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, text);
+  box.dispatchEvent(new Event('input', { bubbles: true }));
+  if (reload) location.reload();
+  else {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  }
+}, { text, reload });
 const typeAndGo = (page: Page, typed: { testid: string; text: string }, hash: string) => page.evaluate(({ typed, hash }) => {
   const box = document.querySelector<HTMLInputElement>(`[data-testid="${typed.testid}"]`)!;
   box.focus();

@@ -63,7 +63,7 @@ export function plainly(error, { what: { production }, called }) {
   if (!error || !production) return error;
   if (NO_SUCH.test(error)) return NOT_FOUND;
   if (/\bof your productions are named\b/.test(error)) return `You have more than one rundown called “${called}”. Choose one of them.`;
-  return /^[0-9a-f-]{36}$/.test(production) ? error.replaceAll(production, `“${called}”`) : error;
+  return /^[0-9a-f-]{36}$/.test(production) ? error.replaceAll(production, () => `“${called}”`) : error;
 }
 /** The same for its graphics, which are among the person's own ones also without it. */
 const leftAll = (receipt) => { const all = receipt?.resources?.filter(({ kind }) => kind === 'graphic') ?? []; return all.length > 0 && all.every(({ state }) => state !== 'missing'); };

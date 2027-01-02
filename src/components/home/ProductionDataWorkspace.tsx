@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { saveAs } from 'file-saver';
 import {
   addDatasetColumn,
@@ -12,6 +12,8 @@ import {
   renameDatasetColumn,
   renameShowDataset,
   importShowDataset,
+  replaceShowDataset,
+  TABLE_CHANGED,
   loadShows,
   setFeedQuiet,
   updateDatasetRow,
@@ -20,10 +22,14 @@ import {
 } from '../../model/shows';
 import { keptWrite } from '../../model/keptWrite';
 import { parseTableFile, serializeCsv } from '../../model/csv';
+import { planReplace, putBack, replaceWords, tablesNamed, type TableFile, type TableReplace } from '../../model/tableReplace';
+import { sameValue } from '../../model/rundownHistory';
+import { uuid } from '../../model/id';
 import { CUT_FILE, decodeText } from '../../model/decodeText';
 import type { JsonObject, ResolvedValues } from '../../model/productionData';
 import ProductionDataPanel from './ProductionDataPanel';
-import { datasetMatches } from '../../control/cueData';
+import { datasetMatches, hasSideFields } from '../../control/cueData';
+import { columnsFilled, SIDES } from '../../model/datasetFields';
 import { fieldDescriptors } from '../../control/controlModel';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { apiDestinations, exampleCurl, examplePatch, isApiPath, senderExample } from '../../control/anotherSystem';
@@ -35,6 +41,8 @@ import { FEED_CHECK_MS, feedReading, feedTone, feedWords, QUIET_CHOICES, quietLi
 import { copyLink } from './copyLink';
 import { serverOffset } from './useFeedReading';
 import { useDeferredEdits } from './useDeferredEdits';
+
+export interface TableSwap { was: ShowDataset; now: ShowDataset }
 
 /** A file name a spreadsheet will not argue with, from the table type's own name. */
 function templateFileName(label: string): string {
@@ -80,6 +88,8 @@ export default function ProductionDataWorkspace({
   sourceStatus,
   onAir,
   publish,
+  replaced,
+  setReplaced,
 }: {
   show: Show;
   setShows: (shows: Show[]) => void;
@@ -94,6 +104,9 @@ export default function ProductionDataWorkspace({
   onAir: ReadonlySet<string> | null;
   /** The page's Publish, offered on the Another system card while the production is local. */
   publish: { run: () => void; unavailable: string | null } | null;
+  /** The last table a file replaced, as it was and as it became, for Undo. The page holds it over its tabs. */
+  replaced: TableSwap | null;
+  setReplaced: (swap: TableSwap | null) => void;
 }) {
   const [newKind, setNewKind] = useState<ShowDataset['kind']>('quiz');
   const [importNote, setImportNote] = useState<string | null>(null);
@@ -101,6 +114,13 @@ export default function ProductionDataWorkspace({
    *  here, not per card, so arming in one table takes back an arm left in another. */
   const [armed, setArmed] = useState<{ datasetId: string; target: string } | null>(null);
   const datasets = show.datasets ?? [];
+  /** A file with the name of a table that is here, until it is answered (#5421). */
+  const [asked, setAsked] = useState<{ name: string; file: TableFile } | null>(null);
+  // Counted from the tables as they are now, so an edit made while it stands is in the question.
+  const choices = useMemo(
+    () => (asked ? tablesNamed(show.datasets ?? [], asked.name).map((table) => ({ table, plan: planReplace(table, asked.file, uuid) })).filter(({ plan }) => !plan.same) : []),
+    [asked, show.datasets],
+  );
   // Once a sheet fills the graphics, what this production does not use is folded under it.
   const connected = (show.sources ?? []).some(fillsFields);
   const usesAnotherSystem = Object.values(show.bindings ?? {}).some((fields) => Object.values(fields).some(isApiPath));
@@ -116,6 +136,7 @@ export default function ProductionDataWorkspace({
    */
   const importFile = async (file: File) => {
     setImportNote(null);
+    setAsked(null);
     const text = decodeText(await file.arrayBuffer());
     if (text === null) {
       setImportNote(CUT_FILE);
@@ -127,6 +148,46 @@ export default function ProductionDataWorkspace({
       return;
     }
     const name = file.name.replace(/\.[^.]+$/, '');
+    // A file without column names is refused below, in the words of a first import.
+    const here = parsed.header.some((h) => h.trim()) ? tablesNamed(datasets, name) : [];
+    if (here.length > 0 && here.every((table) => planReplace(table, parsed, uuid).same)) return setImportNote(`✓ Nothing to change: “${here[0].name}” already holds just this.`);
+    if (here.length > 0) return setAsked({ name, file: parsed });
+    await addTable(name, parsed);
+  };
+
+  /** What the question said when the press began: a cell that was being typed is saved by that very press. */
+  const pressed = useRef<{ table: ShowDataset; plan: TableReplace } | null>(null);
+  /** Yes to the question: this table, as it was drawn. One that changed since is asked about again. */
+  const replaceTable = async (was: ShowDataset, now: ShowDataset) => {
+    const failure = await keptWrite(() => replaceShowDataset(show.id, was, now)).kept;
+    setShows(loadShows());
+    if (failure) {
+      if (failure !== TABLE_CHANGED) setAsked(null);
+      return setImportNote(failure);
+    }
+    setAsked(null);
+    setImportNote(null);
+    setReplaced({ was, now });
+  };
+  const undoReplace = async ({ was, now }: TableSwap) => {
+    const failure = await keptWrite(() => replaceShowDataset(show.id, now, putBack(was, now))).kept;
+    setShows(loadShows());
+    setImportNote(failure ?? `✓ “${was.name}” is as it was before the file.`);
+    if (!failure) setReplaced(null);
+  };
+  // Once somebody changed the table after the file, going back would take that too.
+  const undo = replaced && sameValue(datasets.find((ds) => ds.id === replaced.now.id), replaced.now) ? replaced : null;
+  /** The field titles that a column of this name fills in this production's graphics. */
+  const fills = (column: string) => [...new Set(show.graphics.flatMap((g) => {
+    const fields = fieldDescriptors(g.template.fields ?? []);
+    const only: ShowDataset = { id: '', name: '', kind: 'generic', columns: [{ key: 'c0', label: column }], rows: [] };
+    const filled = new Set((hasSideFields(fields) ? SIDES : [null]).flatMap((side) => Object.keys(columnsFilled(only, fields, side))));
+    return fields.filter((f) => filled.has(f.key)).map((f) => f.label);
+  }))];
+  const onDashboard = (table: ShowDataset) => (show.dashboardPages ?? []).some((p) => p.groups.some((g) => g.buttons.some((b) => b.kind === 'list' && b.target === table.id)));
+
+  const addTable = async (name: string, parsed: TableFile) => {
+    setAsked(null);
     const { datasetId, kept } = keptWrite(() => importShowDataset(show.id, parsed, { name }));
     // The durable store answers a refusal after the call returns (model/durableStore.ts), so
     // this waits for it before claiming the table is in. There is deliberately no link back to
@@ -253,6 +314,32 @@ export default function ProductionDataWorkspace({
             data-testid="import-note"
           >
             {importNote}
+          </p>
+        )}
+
+        {asked && (
+          <div className="pd-data-ask" role="alert" data-testid="table-ask">
+            {choices.map(({ table, plan }) => (
+              <p key={table.id}>
+                <span>{replaceWords(table, plan, asked.file, fills)}{tablesNamed(datasets, asked.name).length > 1 && onDashboard(table) ? ' It is on the dashboard.' : ''}</span>
+                <button type="button" onPointerDown={() => { pressed.current = { table, plan }; }} onClick={(e) => {
+                  const read = e.detail > 0 && pressed.current?.table.id === table.id ? pressed.current : { table, plan };
+                  pressed.current = null;
+                  void replaceTable(read.table, read.plan.next);
+                }} data-testid="table-replace">Replace</button>
+              </p>
+            ))}
+            <p>
+              {choices.length === 0 && <span>There is no table left to replace.</span>}
+              <button type="button" onClick={() => void addTable(asked.name, asked.file)} data-testid="table-add">{choices.length > 0 ? 'Keep it and add a second table' : 'Add it'}</button>
+              <button type="button" onClick={() => { setAsked(null); setImportNote(null); }} data-testid="table-cancel">Cancel</button>
+            </p>
+          </div>
+        )}
+        {undo && !asked && (
+          <p className="status-ok pd-data-note" data-testid="table-replaced">
+            ✓ “{undo.now.name}” replaced. Cues keep their text until a row is chosen again.{' '}
+            <button type="button" onClick={() => void undoReplace(undo)} data-testid="table-undo">Undo</button>
           </p>
         )}
 

@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/components/wizard/import/typeReading.ts, src/components/wizard/import/stageMeasure.ts, src/components/wizard/import/svgDefault.ts, src/components/wizard/import/draft.ts
+// guards: src/assets/svgImport.ts, src/components/wizard/import/typeReading.ts, src/components/wizard/import/stageMeasure.ts, src/components/wizard/import/svgDefault.ts, src/components/wizard/import/draft.ts
 //
 // WHAT KIND OF GRAPHIC AN IMPORTED DRAWING READS AS, where its layer names do not say.
 //
@@ -144,5 +144,19 @@ test('a drawing with no useful layer names is read by what it says and how it is
         assert.notEqual((await read(page, readFileSync(`${folder}/${file}`, 'utf8'))).from, 'drawing', file);
       }
     });
+  });
+});
+
+test('19.30 is text where the layer is named as a time, and a number everywhere else (#5378)', async () => {
+  const layers = [
+    ['Time', '19.30', false], ['start_time', '9.05', false], ['startTime 2', '19.30', false], ['Start', '19.30', false], ['Klo', '24.00', false], ['KELLO', '7.15', false], ['Aika', '19.30', false],
+    ['Price', '12.50', true], ['Timeout', '19.30', true], ['Time out', '19.30', true], ['Start number', '19.30', true], ['Overtime', '12.30', true],
+    ['Time', '9.5', true], ['Time', '19.75', true], ['Time', '25.10', true], ['Time', '12', true],
+  ];
+  await withBundledPage(SPECS, async (page) => {
+    for (const [name, sample, numeric] of layers) {
+      const found = await page.evaluate((text) => window.NOACG_SVG.importSvgMarkup(text).candidates.map((c) => c.numeric), svg(line(100, 100, 40, sample, `id="${name}"`)));
+      assert.deepEqual(found, [numeric], `${name}: ${sample}`);
+    }
   });
 });

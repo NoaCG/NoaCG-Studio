@@ -233,16 +233,18 @@ test('a pack with two folders and three pins installs and opens with them, and o
 
   // Two cues sharing a label: the pack leaves out what names it, says so, and still imports.
   await page.evaluate(async () => {
-    const { loadShows, updateShowCue } = await __noacgImport('/src/model/shows.ts');
+    const { loadShows, updateShowCue, upsertShows } = await __noacgImport('/src/model/shows.ts');
     // Both copies, so whichever row the list shows first exports the same.
     for (const show of loadShows().filter((s) => s.name === 'Handed over')) updateShowCue(show.id, show.cues!.find((c) => c.label === 'Open')!.id, { label: 'Card' });
+    // A table, which the file has no place for either (#5410).
+    upsertShows(loadShows().filter((s) => s.name === 'Handed over').map((s) => ({ ...s, datasets: [{ id: 'tbl', name: 'Guests', kind: 'generic' as const, columns: [], rows: [] }] })));
   });
   await settleDurableWrites(page);
   await page.getByTestId('production-home').click();
   await page.getByTestId('home-nav-productions').click();
   await page.getByTestId('export-production-row').first().click();
   const [shared] = await Promise.all([page.waitForEvent('download'), page.getByTestId('prod-export-pack').click()]);
-  await expect(page.getByTestId('prod-export-note')).toHaveText('✓ Saved the graphics pack. Left out: folder “Show” (shared cue label), pin “Card” (shared cue label) and 1 more.');
+  await expect(page.getByTestId('prod-export-note')).toHaveText('✓ Saved the graphics pack. Left out: 1 table. For a copy with everything, use “Duplicate production” in its menu on Home. Also left out: folder “Show” (shared cue label), pin “Card” (shared cue label) and 1 more.');
   const sharedFile = JSON.parse(readFileSync(await shared.path(), 'utf8'));
   expect([sharedFile.folders, sharedFile.pins]).toEqual([[{ name: 'Bouts', cues: ['Bout 1', 'Bout 2'] }], [{ folder: 'Bouts' }]]);
 });

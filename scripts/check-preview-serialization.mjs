@@ -21,9 +21,15 @@
 // emits the `fn.name` binding the bundle's own call sites need. Anything else writing
 // `${killAllTimelines.toString()}` into a template literal is the old bug being retyped.
 //
+// The second rule is for what a serialized function may hold. The build's target (vite.config.ts) is
+// older than object spread and object rest, so it turns both into a call to a helper at module scope,
+// which no document has: `measureGraphic` with one `...` in it answered null for every graphic in the
+// built app, and was right under `npm run dev`. `findLoweredSpreads` refuses them in every function
+// given to `serializeHelper`.
+//
 // Scans SOURCE, not `dist/`: the mistake is made in a source file, the artifact only hides it.
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import ts from 'typescript';
@@ -133,6 +139,71 @@ export function findViolations(files, stats = {}) {
   return violations;
 }
 
+/** The parsed file, as the bundler reads it. */
+const parse = (file, text) =>
+  ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+
+/** The module-scope function called `name` in `source`, or the file and name it is imported from. */
+function findFunction(source, name) {
+  for (const statement of source.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) return { node: statement };
+    if (ts.isVariableStatement(statement)) {
+      const found = statement.declarationList.declarations.find((d) => ts.isIdentifier(d.name) && d.name.text === name);
+      if (found) return { node: found };
+    }
+    const bindings = ts.isImportDeclaration(statement) && statement.importClause?.namedBindings;
+    const element = bindings && ts.isNamedImports(bindings) && bindings.elements.find((e) => e.name.text === name);
+    if (element) return { from: statement.moduleSpecifier.text, name: (element.propertyName ?? element.name).text };
+  }
+  return null;
+}
+
+/**
+ * Object spread and object rest inside a function given to `serializeHelper`. A function that cannot
+ * be found is a violation too: it would otherwise pass unread. `stats.serialized` is how many were read.
+ */
+export function findLoweredSpreads(files, stats = {}) {
+  const violations = [];
+  const read = new Set();
+  for (const file of files) {
+    const text = readFileSync(file, 'utf8');
+    if (!text.includes('serializeHelper(')) continue;
+    const source = parse(file, text);
+    const visit = (node) => {
+      if (ts.isCallExpression(node) && node.expression.getText(source) === 'serializeHelper') check(node.arguments[0]);
+      ts.forEachChild(node, visit);
+    };
+    const check = (argument) => {
+      const expr = argument?.getText(source) ?? '';
+      let at = source;
+      let found = argument && ts.isIdentifier(argument) ? findFunction(source, expr) : null;
+      if (found?.from) {
+        const path = [`${resolve(dirname(file), found.from)}.ts`, `${resolve(dirname(file), found.from)}.tsx`].find((p) => existsSync(p));
+        at = path ? parse(path, readFileSync(path, 'utf8')) : null;
+        found = at && findFunction(at, found.name);
+      }
+      if (!found?.node) {
+        const line = source.getLineAndCharacterOfPosition(argument ? argument.getStart(source) : 0).line + 1;
+        violations.push({ file: relative(root, file), line, expr: `${expr}: its function was not found` });
+        return;
+      }
+      const key = `${at.fileName}#${found.node.pos}`;
+      if (read.has(key)) return;
+      read.add(key);
+      const look = (node) => {
+        if (ts.isSpreadAssignment(node) || (ts.isBindingElement(node) && node.dotDotDotToken && ts.isObjectBindingPattern(node.parent))) {
+          violations.push({ file: relative(root, at.fileName), line: at.getLineAndCharacterOfPosition(node.getStart(at)).line + 1, expr: `${expr}: ${node.getText(at)}` });
+        }
+        ts.forEachChild(node, look);
+      };
+      look(found.node);
+    };
+    visit(source);
+  }
+  stats.serialized = read.size;
+  return violations;
+}
+
 // `pathToFileURL`, not a hand-built `file://` string: on Windows `process.argv[1]` is a backslash
 // path that never compares equal to `import.meta.url`, so the naive form is always false here and
 // silently relies on whatever fallback sits beside it.
@@ -146,6 +217,17 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   // The threshold half. composeDocument.ts's door itself interpolates `${fn.toString()}`, so the
   // files that interpolate one have module scopes, and an empty table would skip every match.
   measured(stats.resolved, 'module-scope names in files that interpolate a toString()');
+  const spreads = findLoweredSpreads(files, stats);
+  measured(stats.serialized, 'functions given to serializeHelper');
+  if (spreads.length > 0) {
+    console.error('[check:preview-serialization] a function put into a document uses syntax the build moves out of it:\n');
+    for (const v of spreads) console.error(`  ${v.file}:${v.line}  ${v.expr}`);
+    console.error(`
+The build turns object spread and object rest into a call to a helper outside the function. The
+document has no such helper, so the function throws there, in the built app only. Write the
+properties out, or set them one by one.`);
+    process.exit(1);
+  }
   if (violations.length === 0) {
     console.log('[check:preview-serialization] ok - every serialized helper goes through serializeHelper');
     process.exit(0);

@@ -173,7 +173,7 @@ function engine() {
     './assets': assets,
     './storage': { isPutDenied: () => false, isPutStale: () => false, isSingleton: () => false },
     '../model/id': { uuid: () => crypto.randomUUID() },
-    '../model/accountScope': { accountKey: (key) => `${key}:${account.key}` },
+    '../model/accountScope': { accountKey: (key) => `${key}:${account.key}`, onReserveCopy: () => false, SYNC_NOTES_KEY: 'spx-gfx-sync', RESERVE_SYNC_NOTES_KEY: 'spx-gfx-reserve-sync' },
     '../model/copySettle': { needsSettle: () => false, settleGraphics: (graphics) => ({ graphics, changed: false }) },
   };
   vm.runInNewContext(compiled, {

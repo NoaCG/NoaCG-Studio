@@ -36,6 +36,7 @@ import type { AssetFile, SpxTemplate, TemplateType } from './types';
 export { brandSlotField } from './brandSlot.ts';
 import { extOf, isFontAsset } from '../assets/assetUtils';
 import { durable } from './durableStore';
+import { storageFull } from './reserveWords';
 import { readHeld, storedAsRead, writeHeld } from './heldRecords.ts';
 import { uuid } from './id';
 
@@ -100,6 +101,9 @@ export interface SavedGraphic {
    *  `id` its id in the set and `v` the set's version. The next press finds it by this, and no name
    *  stands for it (./poolIdentity.ts). Written only when a tile adds it, never guessed. */
   basics?: { id: string; v: number };
+  /** ADDITIVE OPTIONAL (./staysOn.ts): an uploaded picture that stays on air when the next one is
+   *  taken. Later uploads never go into it. Meaningful only on a pool's own picture graphic. */
+  staysOn?: true;
 }
 
 export interface Packet {
@@ -168,7 +172,7 @@ function saveList<T extends Packet | SavedLook>(key: string, list: T[]): string 
     notifyDataChanged();
     return null;
   } catch {
-    return 'Browser storage is full — remove a graphic (large fonts/images count) or export and delete a packet.';
+    return storageFull('Browser storage is full — remove a graphic (large fonts/images count) or export and delete a packet.');
   }
 }
 
@@ -436,7 +440,7 @@ export function applyLookToTemplate(template: SpxTemplate, brand: ProjectBrand):
     // without the other would leave a graphic's clock in a typeface nobody measured, and a
     // number that changes width is the failure the token exists to prevent (model/fonts.ts).
     if (brand.customFont) {
-      css = css.replace(FONT_BLOCK_RE, customFontFaceCss(brand.customFont));
+      css = css.replace(FONT_BLOCK_RE, () => customFontFaceCss(brand.customFont!));
       setIf('font-heading', customFontStack(brand.customFont));
       setIf('font-numeric', numericFontStack(brand.customFont));
       css = ensureNumericFontFace(css, brand.customFont);
@@ -496,6 +500,6 @@ export function withBrandLogo(template: SpxTemplate, logo: AssetFile): SpxTempla
 function markTag(tag: string, path: string): string {
   const shown = tag.replace(/\s*style="display:\s*none"/, '');
   return /\bsrc="[^"]*"/.test(shown)
-    ? shown.replace(/\bsrc="[^"]*"/, `src="${path}"`)
-    : shown.replace(/<img/, `<img src="${path}"`);
+    ? shown.replace(/\bsrc="[^"]*"/, () => `src="${path}"`)
+    : shown.replace(/<img/, () => `<img src="${path}"`);
 }

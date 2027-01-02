@@ -334,7 +334,8 @@ SVG text fit does not follow it. It remains the right knob for a designer and ma
   band's text sits well inside its edges (lt63 keeps its words 120 and 128 px in while its
   background reaches both frame edges, `src/templates/lowerThirds/lt63.ts`). Both rectangles are
   **qualified** only when the document has a deterministic settled pose: the settle completed, no
-  timeline is still running, and two measurements 250 ms apart agree. A document whose motion has
+  timeline is still running, and two measurements 250 ms apart agree, in a measuring frame also
+  with one between them (#5246: words that swing stand in one place twice around a turn). A document whose motion has
   no finite end (a marquee, a loop, a staggered reveal that never parks) reports its painted
   extent (the clipping window's rectangle) and no information box; a document that answers
   nothing (a foreign package, a broken template) has no measurement. A design with no house entrance
@@ -348,7 +349,10 @@ SVG text fit does not follow it. It remains the right knob for a designer and ma
   both horizontal frame edges within 1 px) has its pivot at its horizontal midpoint and its
   anchored vertical edge, **Size and the horizontal presets are disabled for it**, and only
   vertical nudge remains, because a uniform shrink would open its side edges. Painted extents with
-  no information box get the same treatment.
+  no information box get the same treatment. A picture fitted whole into the frame
+  (`object-fit: contain`, an uploaded logo or photo) is measured by what it paints, and a graphic of
+  such pictures alone is a band only where it fills the whole frame (#5423): a wide logo is as wide as
+  the frame only because it was fitted into it.
 - **What travels.** The record stores intent (a place preset, nudges, a scale, the anchor). At
   send, the page folds the record with the qualified box into the **applied appearance**: `dx`,
   `dy`, `s`, the pivot in px, the style variables and the font declarations by name. A place

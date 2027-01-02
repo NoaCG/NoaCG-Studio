@@ -238,7 +238,7 @@ test('a folder that is held in the middle brings the others back', async (t) => 
   for (const name of ['a', 'b']) graphic(name);
   await again();
   const rm = fs.promises.rm;
-  t.mock.method(fs.promises, 'rm', (file, ...more) => (file === show('b') ? Promise.reject(Object.assign(new Error('EBUSY: busy'), { code: 'EBUSY' })) : rm(file, ...more)));
+  t.mock.method(fs.promises, 'rm', (file, ...more) => (file === show('b', 'index.html') ? Promise.reject(Object.assign(new Error('EBUSY: busy'), { code: 'EBUSY' })) : rm(file, ...more)));
   assert.match((await bench.removeGraphics(['a', 'b'])).error, /./);
   t.mock.restoreAll();
   assert.deepEqual([await names(), fs.existsSync(show('a', 'index.html'))], [['a', 'b'], true]);
@@ -252,7 +252,7 @@ test('a removal that fails leaves what another program saved before it', async (
   await again();
   fs.appendFileSync(show('a', 'index.html'), '<!-- by hand -->');
   const rm = fs.promises.rm;
-  t.mock.method(fs.promises, 'rm', (file, ...more) => (file === show('b') ? Promise.reject(Object.assign(new Error('EBUSY: busy'), { code: 'EBUSY' })) : rm(file, ...more)));
+  t.mock.method(fs.promises, 'rm', (file, ...more) => (file === show('b', 'index.html') ? Promise.reject(Object.assign(new Error('EBUSY: busy'), { code: 'EBUSY' })) : rm(file, ...more)));
   for (const those of [['b'], ['a', 'b']]) {
     assert.match((await bench.removeGraphics(those)).error, /./);
     assert.match(fs.readFileSync(show('a', 'index.html'), 'utf8'), /by hand/, those.join());

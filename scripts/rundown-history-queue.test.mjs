@@ -9,6 +9,7 @@ import ts from 'typescript';
 import * as history from '../src/model/rundownHistory.ts';
 import * as cuePress from '../src/model/cuePress.ts';
 import * as heldRecords from '../src/model/heldRecords.ts';
+import * as rowChoice from '../src/model/rowChoice.ts';
 import * as draftSaveOrderModule from '../src/model/draftSaveOrder.ts';
 
 const source = readFileSync(new URL('../src/components/home/useRundownHistory.ts', import.meta.url), 'utf8');
@@ -17,9 +18,9 @@ const { outputText } = ts.transpileModule(source, { compilerOptions: { module: t
 const deferred = () => Promise.withResolvers();
 const tick = () => new Promise(done => setTimeout(done, 0));
 
-function harness() {
+function harness(extra = {}, carried = undefined) {
   let shows = [{ id: 'p', version: 2, name: 'Show', graphics: [{ id: 'g', name: 'G', template: {} }],
-    cues: [{ id: 'a', sourceId: 'g', label: 'A', values: { name: 'one' } }, { id: 'b', sourceId: 'g', label: 'B', values: { name: 'one' } }] }];
+    cues: [{ id: 'a', sourceId: 'g', label: 'A', values: { name: 'one' } }, { id: 'b', sourceId: 'g', label: 'B', values: { name: 'one' } }], ...extra }];
   const recovery = deferred();
   const timers = [], holds = [], observers = new Set(), notes = [], cancelled = [], rebases = [], unsettled = new Set();
   /** Store reads: `count` every one, `whole` those of the whole store (`loadShows`), which parse every
@@ -70,6 +71,7 @@ function harness() {
     '../../model/rundownHistory': { ...history, rundownSlice: show => { reads.slices += 1; return history.rundownSlice(show); } },
     '../../model/cuePress': cuePress,
     '../../model/heldRecords': heldRecords,
+    '../../model/rowChoice': rowChoice,
     '../../model/draftSaveOrder': draftSaveOrderModule,
   };
   const module = { exports: {} }, events = {};
@@ -79,7 +81,7 @@ function harness() {
     window: { addEventListener: (type, run) => { events[type] = run; }, removeEventListener() {} },
   });
   const hook = module.exports.useRundownHistory(shows[0], () => {}, message => notes.push(message), () => null, () => cancelled.push(true),
-    (from, to) => rebases.push([from.id, from.values.name, to.values.name]), undefined, undefined, (press, from, to) => pressedInto.push([from.values, to.values]));
+    (from, to) => rebases.push([from.id, from.values.name, to.values.name]), undefined, carried, (press, from, to) => pressedInto.push([from.values, to.values]));
   const cue = id => shows[0].cues.find(c => c.id === id);
   /** The checked writer `updateShowCueChecked` stands for: refuses a cue whose text moved. */
   const setName = (id, name) => expected => {
@@ -106,6 +108,10 @@ function harness() {
     put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, values: { ...c.values, score } } : c) }]);
     return shows;
   });
+  const setValues = (id, values) => () => {
+    put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, values: { ...c.values, ...values } } : c) }]);
+    return { shows, error: null };
+  };
   /** A checked save that keeps the cue's other values, as the page's does. */
   const setLabel = (id, label) => () => {
     put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, label } : c) }]);
@@ -115,7 +121,7 @@ function harness() {
     put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, label, values: { ...c.values, score } } : c) }]);
     return { shows, error: null };
   };
-  return { hook, cue, goal, setLabel, setScore, shows: () => shows, restoring, pressedInto, timers, key: id => history.cueFieldsKey(cue(id)), setName, recovers, recoversUnderLaterWrite, holds,
+  return { hook, cue, goal, setValues, setLabel, setScore, shows: () => shows, restoring, pressedInto, timers, key: id => history.cueFieldsKey(cue(id)), setName, recovers, recoversUnderLaterWrite, holds,
     pause: () => events['noacg-account-authoring'](), dataChanged: () => events['spx-data-changed'](), reads, notes, cancelled, rebases, recovery,
     remove: id => () => { put([{ ...shows[0], cues: shows[0].cues.filter(c => c.id !== id) }]); return { shows, error: null }; },
     elsewhere: change => { shows = [change(structuredClone(shows[0]))]; } };
@@ -677,4 +683,189 @@ test('a row chosen for two cues is one press: no step, and an older step undoes 
   assert.equal(await h.hook.restore('undo'), true);
   assert.deepEqual([h.cue('b').label, h.cue('b').values.score, h.cue('a').values.score], ['B', '40', '40']);
   assert.equal(await h.hook.restore('undo'), false, 'the row is no step');
+});
+
+test('typing goes with a row that somebody else chose, also where the cue looks the same; a note goes on (#5372)', async () => {
+  const field = (id, title, ftype = 'textfield') => ({ field: id, title, ftype, value: '' });
+  const rows = ['Old Town', 'Harbour'].map((district, i) => ({ id: `r${i}`, values: { d: district, n: 'Reds', p: '0' } }));
+  const cue = (id, sourceId, values) => ({ id, sourceId, label: id, values });
+  const extra = {
+    graphics: [{ id: 't', name: 'T', template: { fields: [field('f0', 'District')] } }, { id: 's', name: 'S', template: { fields: [field('f1', 'Name'), field('f2', 'Points', 'number'), field('f3', 'Place')] } }],
+    datasets: [{ id: 'd', name: 'D', kind: 'generic', columns: [{ key: 'd', label: 'District' }, { key: 'n', label: 'Name' }, { key: 'p', label: 'Points' }], rows }],
+    dashboardPages: [{ id: 'p', name: '', groups: [{ id: 'g', name: '', size: 'm', buttons: [{ id: 'l', kind: 'list', target: 'd', cues: ['topic', 'score'] }] }] }],
+    cues: [cue('topic', 't', { f0: 'Old Town' }), cue('score', 's', { f1: 'Reds', f2: '0', f3: 'Top' })],
+  };
+  const choose = show => { show.cues[0].values.f0 = 'Harbour'; return show; };
+  for (const [typed, goesOn] of [[{ f2: '3' }, false], [{ f3: 'Bottom' }, true], [{}, true]]) {
+    for (const before of ['the save', 'the next look']) {
+      let mine;
+      const h = harness(extra, (_id, from, to, oneText, rowFields) => !!history.carriedCueText(from, { ...mine, note: 'n' }, to, oneText, rowFields));
+      mine = { label: 'score', note: null, values: { ...h.cue('score').values, ...typed } };
+      h.hook.beginGroup('score:x', h.cue('score'));
+      await h.hook.settle();
+      h.elsewhere(choose);
+      if (before === 'the next look') h.dataChanged();
+      const saved = await h.hook.writeDraft('score', () => h.setScore('score', 'typed')());
+      assert.equal(h.cue('score').values.score, goesOn ? 'typed' : undefined, `${JSON.stringify(typed)}, chosen before ${before}`);
+      assert.equal(h.cancelled.length > 0, !goesOn);
+      if (!goesOn) { assert.equal(saved, false); assert.ok(h.notes.includes(history.RUNDOWN_CHANGED), 'and it is said'); }
+    }
+  }
+  // A row chosen on this page is its own.
+  const h = harness(extra, () => false);
+  h.hook.beginGroup('score:x', h.cue('score'));
+  await h.hook.settle();
+  h.hook.cuePress([{ cueId: 'topic', values: { f0: 'Harbour' } }], () => h.elsewhere(choose), true);
+  h.dataChanged();
+  assert.equal(h.cancelled.length, 0);
+  // Nor is one that is being saved while somebody changes something else; a choice of theirs meanwhile is.
+  for (const theirs of ['a note', 'a choice']) {
+    const load = harness(extra, () => false), stall = deferred();
+    const put = (id, values) => () => { load.elsewhere(show => { Object.assign(show.cues.find(c => c.id === id).values, values); return show; }); };
+    load.holds.push(stall.promise);
+    const loading = load.hook.write(() => load.setScore('score', 'x')() && (put('topic', { f0: 'Harbour' })(), { shows: load.shows(), error: null }), 'Load row');
+    await tick();
+    load.hook.beginGroup('score:x', load.cue('score'));
+    const typed = load.hook.writeDraft('score', () => load.setScore('score', '5')());
+    if (theirs === 'a note') load.elsewhere(show => { show.cues[0].note = 'theirs'; return show; });
+    else put('topic', { f0: 'Old Town' })();
+    stall.resolve();
+    await Promise.all([loading, typed]);
+    await load.hook.settle();
+    assert.equal(load.cue('score').values.score, theirs === 'a note' ? '5' : 'x', theirs);
+  }
+  // A hidden page saves a row loaded here at once; typing goes on over it.
+  const hidden = harness(extra, () => false);
+  hidden.hook.beginGroup('topic:f0', hidden.cue('topic'));
+  await hidden.hook.settle();
+  await hidden.hook.retainDraft('topic', hidden.setValues('topic', { f0: 'Harbour' }));
+  assert.equal(await hidden.hook.writeDraft('topic', hidden.setValues('topic', { f0: 'Harbour 1' })), true);
+  assert.deepEqual([hidden.cue('topic').values.f0, hidden.cancelled.length], ['Harbour 1', 0]);
+});
+
+/** Typing in cue a of a production of one account: `type` gives the text, `save` hands it over as the page does. */
+function typingAlone() {
+  const text = cue => ({ label: cue.label, note: cue.note ?? null, values: { ...cue.values } });
+  let mine, revision = 0;
+  const h = harness({}, (_id, from, to, oneText, rowFields) => {
+    const next = history.carriedCueText(from, mine, to, oneText, rowFields);
+    if (next) mine = next;
+    return !!next;
+  });
+  const type = (name, fresh = false) => {
+    mine = { ...(fresh || !mine ? text(h.cue('a')) : mine) };
+    mine.values = { ...mine.values, name };
+    h.hook.beginGroup('a:name', fresh ? h.cue('a') : null);
+  };
+  const writes = [];
+  /** The checked write of the text as it stood when it was asked for, with what was taken in since. */
+  const write = () => {
+    const fields = mine;
+    return (expected, _options, carry) => {
+      const next = carry ? carry(fields) : fields;
+      writes.push(next?.values.name ?? null);
+      if (!next || history.cueFieldsKey(h.cue('a')) !== expected) return { shows: h.shows(), error: history.RUNDOWN_CHANGED };
+      return h.setValues('a', next.values)();
+    };
+  };
+  const commit = () => ({ stream: 's', revision: ++revision });
+  return { h, type, writes, text: () => mine,
+    save: confirm => h.hook.writeDraft('a', write(), undefined, confirm, commit()),
+    close: confirm => h.hook.retainDraft('a', write(), confirm, commit()),
+    /** What another window stored in cue a, this page's refused write gone. */
+    theirs: values => h.elsewhere(show => { show.cues[0].values = values; return show; }) };
+}
+
+test('one account: a save refused for a change elsewhere is made again over it, and Undo takes back the typing alone (#5476)', async () => {
+  const t = typingAlone(), stalls = [deferred(), deferred()];
+  t.h.holds.push(stalls[0].promise, stalls[1].promise);
+  t.type('typed', true);
+  const saved = t.save();
+  // The editor goes on to another cue, and two changes come, one for each try.
+  t.h.hook.beginGroup('b:name', t.h.cue('b'));
+  for (const [at, score] of ['1', '2'].entries()) {
+    await tick();
+    t.theirs({ name: 'one', score });
+    stalls[at].resolve(history.RUNDOWN_CHANGED);
+  }
+  assert.equal(await saved, true, 'the waiter gets the answer of the last try');
+  assert.deepEqual(t.h.cue('a').values, { name: 'typed', score: '2' });
+  assert.equal(t.writes.length, 3);
+  await t.h.hook.closeGroup();
+  await t.h.hook.settle();
+  assert.equal(await t.h.hook.restore('undo'), true);
+  assert.deepEqual(t.h.cue('a').values, { name: 'one', score: '2' });
+});
+
+test('one account: a store that fails, or the same field changed elsewhere, starts no further try (#5476)', async () => {
+  for (const [error, name, kept] of [['storage is full', 'one', true], [history.RUNDOWN_CHANGED, 'theirs', false]]) {
+    const t = typingAlone(), stall = deferred();
+    t.h.holds.push(stall.promise);
+    t.type('typed', true);
+    const saved = t.save();
+    await tick();
+    t.theirs({ name });
+    stall.resolve(error);
+    assert.equal(await saved, false);
+    assert.equal(t.writes.length, 1, error);
+    assert.equal(t.h.cancelled.length, kept ? 0 : 1);
+    assert.equal(t.h.cue('a').values.name, name);
+  }
+});
+
+test('one account: a save that landed says so, whatever landed on top of it before the answer (#5476)', async () => {
+  for (const [theirs, goesOn] of [[{ name: 'typed', score: '1' }, true], [{ name: 'theirs' }, false]]) {
+    const t = typingAlone(), stall = deferred();
+    t.h.holds.push(stall.promise);
+    t.type('typed', true);
+    const saved = t.save();
+    await tick();
+    t.type('typed on');
+    t.theirs(theirs);
+    stall.resolve();
+    assert.equal(await saved, true);
+    assert.equal(t.h.cancelled.length, goesOn ? 0 : 1);
+    if (!goesOn) continue;
+    assert.equal(await t.save(), true);
+    assert.deepEqual(t.h.cue('a').values, { name: 'typed on', score: '1' });
+  }
+});
+
+test('one account: this page\'s own closing save is no change elsewhere, and a refused one leaves the typing over theirs (#5476)', async () => {
+  const t = typingAlone(), stall = deferred();
+  t.h.holds.push(stall.promise);
+  t.type('typed', true);
+  await t.h.hook.settle();
+  const closed = t.close();
+  t.h.dataChanged();
+  assert.deepEqual([t.h.cancelled.length, t.h.notes.length], [0, 0], 'its own text on the page');
+  t.theirs({ name: 'one', score: '1' });
+  stall.resolve(history.RUNDOWN_CHANGED);
+  assert.equal(await closed, false);
+  await tick();
+  assert.deepEqual(t.text().values, { name: 'typed', score: '1' });
+  assert.equal(t.h.cancelled.length, 0);
+});
+
+test('one account: after two closing saves with a save between them, a change elsewhere is still heard (#5476)', async () => {
+  const t = typingAlone(), [first, second] = [deferred(), deferred()];
+  t.h.holds.push(first.promise, second.promise);
+  t.type('one page', true);
+  await t.h.hook.settle();
+  const closed = [t.close()];
+  t.type('two pages');
+  const saved = t.save();
+  await tick();
+  closed.push(t.close());
+  first.resolve();
+  await tick();
+  second.resolve();
+  await Promise.all([...closed, saved]);
+  await t.h.hook.settle();
+  t.type('two pages and on');
+  const told = t.h.notes.length;
+  t.theirs({ name: t.h.cue('a').values.name, score: '5' });
+  t.h.dataChanged();
+  assert.ok(t.h.notes.length > told, 'heard');
+  assert.deepEqual(t.text().values, { name: 'two pages and on', score: '5' });
 });

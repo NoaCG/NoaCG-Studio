@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ifRoomHelps } from '../../../model/reserveWords';
 import { createShowNamedChecked, deleteShow, duplicateShowChecked, loadAllShows, renameShowChecked, clearShowPublication, type Show } from '../../../model/shows';
 import { forgetKeptAudience, noteProductionDeleted } from '../../../audience/localAudience';
 import { isBackendConfigured } from '../../../backend/config';
@@ -355,7 +356,7 @@ export default function ProductionsSection({
       raiseStorageAlert({
         action: `Creating the production “${show.name}”`,
         error,
-        outcome: 'Nothing was added. Free some room, then press Create again.',
+        outcome: `Nothing was added.${ifRoomHelps(' Free some room, then press Create again.')}`,
       });
       return;
     }
@@ -645,7 +646,7 @@ export default function ProductionsSection({
           </button>
         )}
         <span className={`prod-badge${live ? ' live' : ''}`} data-testid="production-badge">
-          {live ? '● Live' : 'Idle'}
+          {live ? 'Published' : 'Not published'}
         </span>
         <div className="spacer" />
         {!canDelete ? null : confirmDelete === r.id ? (

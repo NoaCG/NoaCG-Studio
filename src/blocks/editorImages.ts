@@ -77,7 +77,7 @@ function attribute(template: SpxTemplate, selector: string, name: string, value:
   const escaped = value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
   const pattern = new RegExp('\\s' + name + '\\s*=\\s*(?:"[^"]*"|\x27[^\x27]*\x27|[^\\s>]+)', 'i');
   const replacement = ' ' + name + '="' + escaped + '"';
-  const patched = pattern.test(opening) ? opening.replace(pattern, replacement) : opening.replace(/\s*\/?>$/, replacement + (opening.endsWith('/>') ? ' />' : '>'));
+  const patched = pattern.test(opening) ? opening.replace(pattern, () => replacement) : opening.replace(/\s*\/?>$/, () => replacement + (opening.endsWith('/>') ? ' />' : '>'));
   return { ...template, html: template.html.slice(0, range.start) + patched + template.html.slice(range.content) };
 }
 export function replaceGraphicImage(template: SpxTemplate, selector: string, path: string, box?: { width: number; height: number }): SpxTemplate {

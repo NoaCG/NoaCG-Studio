@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import electron from 'electron';
 import JSZip from 'jszip';
 import { _electron } from 'playwright-core';
+import { agentEnv } from '../src/agents.mjs';
 import { noacg } from '../src/check.mjs';
 import { getPage } from '../src/page.mjs';
 import { LIVE, THERE } from './studio-answers.mjs';
@@ -397,6 +398,29 @@ async function tune(strap) {
   await back();
   assert.equal(read('js', 'template.js'), script);
   await wayBack(place, () => read('css', 'template.css'));
+  // The typeface of the whole graphic, where it stands. The text with one of its own keeps that.
+  const styles = read('css', 'template.css');
+  const face = window.locator('#rows select[aria-label=Typeface]');
+  const first = await face.inputValue();
+  const named = () => graphicFrame().locator('body').evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--font-heading'));
+  await until(() => graphicFrame().locator('body').evaluate(() => document.readyState), 'complete');
+  await window.waitForTimeout(1500);
+  await graphicFrame().locator('body').evaluate(() => { window.stillHere = true; });
+  await face.selectOption('Playfair Display');
+  await until(named, '"Playfair Display", Arial, sans-serif');
+  await until(async () => (await view()).undo, 'Typeface: Playfair Display');
+  await until(() => window.locator('#rows .row:has([data-key="font-heading:face"]) .wayback').isVisible(), true);
+  assert.equal(await graphicFrame().locator('#f0').evaluate((element) => window.stillHere && getComputedStyle(element).fontFamily.includes('JetBrains Mono')), true);
+  await face.scrollIntoViewIfNeeded();
+  await see('3a5 typeface');
+  await window.click('#rows .row:has([data-key="font-heading:face"]) .wayback');
+  await until(async () => (await view()).undo, 'Typeface: as it was made');
+  await until(() => face.inputValue(), first);
+  await until(async () => (await named()).includes(first), true);
+  await window.click('#undo');
+  await until(async () => (await view()).undo, 'Typeface: Playfair Display');
+  await back();
+  assert.equal(read('css', 'template.css'), styles);
   await window.click('#grounds button:has-text("Bright video")');
   await see('3a3 bright');
   await window.click('#grounds button:has-text("Plain")');
@@ -575,6 +599,7 @@ async function smallWindows() {
   await window.keyboard.press('Escape');
   await until(() => window.isVisible('#strip'), true);
   await size(was.width, was.height, 1);
+  await until(async () => (await looks()).wide, was.width);
 }
 
 /** The bar on the picture begins with the word that the picture shows, and Undo brings a typed word back that it replaced. */
@@ -1167,6 +1192,10 @@ async function own() {
   await window.waitForSelector('#privacy:has-text("What leaves this computer")');
   assert.deepEqual(await window.locator('#privacy a').evaluateAll((all) => all.map((one) => one.hostname || one.protocol)), ['help.openai.com', 'antigravity.google', 'x.ai', 'code.claude.com', 'opencode.ai', 'x.ai', 'noacg.studio', 'mailto:']);
   await see('9b privacy');
+  await window.mouse.click(4, 300);
+  await until(() => window.isVisible('#privacy'), false);
+  await window.click('#help');
+  await window.click('#toprivacy');
   await window.keyboard.press('Escape');
   await until(() => window.isVisible('#privacy'), false);
   await until(() => window.innerText('#goback'), 'Back to Evening news');
@@ -1302,7 +1331,99 @@ async function firstShow(kept, site) {
   const colors = (at) => [...new Set(fs.readdirSync(at, { withFileTypes: true }).filter((one) => one.isDirectory()).map((one) => /--accent: ([^;]+)/.exec(fs.readFileSync(path.join(at, one.name, 'css', 'template.css'), 'utf8'))[1]))];
   await see('9a the first show');
   await smallWindows();
+  // The controls of this graphic come a moment later. The tabs stay under the mouse till it leaves them, and then the controls get their room.
+  const top = () => window.locator('#totune').evaluate((one) => one.getBoundingClientRect().top);
+  const room = () => window.locator('#panels').evaluate((one) => one.style.getPropertyValue('--panel'));
+  const choose = (title) => window.locator(`#strip button:has-text("${title}")`).first().evaluate((one) => one.click());
+  await until(async () => await room() !== '', true);
+  await window.hover('#totune');
+  const had = await room();
+  // A slow machine can need longer than they wait, so what is kept is when they moved.
+  await window.evaluate(() => { const at = performance.now(); new MutationObserver((_, all) => { window.movedAfter = performance.now() - at; all.disconnect(); }).observe(document.querySelector('#panels'), { attributeFilter: ['style'] }); });
+  await choose('Topic');
+  await until(() => window.evaluate(() => window.movedAfter > 1400), true);
+  await choose('Starting soon');
+  await until(room, had);
+  await choose('Topic');
+  await window.hover('#message');
+  await until(async () => await room() === had, false);
+  // One that was chosen before has its room at once.
+  const topic = await room();
+  await choose('List');
+  await until(async () => await room() === topic, false);
+  await choose('Topic');
+  assert.equal(await room(), topic);
+  // The row is one place for the keyboard: the picture, its box and its bin, and then the plus. The arrow keys go along it, and what
+  // they come to is wholly in view.
+  const at = () => window.evaluate(() => document.activeElement.id);
+  const folder = Object.fromEntries((await view()).graphics.map(({ title, name }) => [title, name]));
+  await window.focus('#large');
+  for (const expected of [`see-${folder.Topic}`, `pick-${folder.Topic}`, `bin-${folder.Topic}`, 'another']) { await window.keyboard.press('Tab'); assert.equal(await at(), expected); }
+  await window.keyboard.press('Home');
+  assert.equal(await at(), `see-${folder['Starting soon']}`);
+  const inView = () => window.evaluate(() => { const [one, row, plus] = [document.activeElement.closest('.t'), document.getElementById('strip'), document.getElementById('another')].map((each) => each.getBoundingClientRect()); return one.left >= row.left && one.right <= plus.left; });
+  for (const title of ['Title', 'Corner', 'Name', 'Two names', 'Topic', 'List', 'Thank you']) { await window.keyboard.press('ArrowRight'); assert.equal(await at(), `see-${folder[title]}`); assert.ok(await inView(), title); }
+  await window.keyboard.press('ArrowLeft');
+  await window.keyboard.press('Enter');
+  await until(() => window.getAttribute(`[id="see-${folder.List}"]`, 'aria-pressed'), 'true');
+  assert.equal(await at(), `see-${folder.List}`);
+  // A right click duplicates a graphic. The copy stands beside it and comes to the front, and Undo takes it away.
+  await window.click('#strip button:has-text("Topic")', { button: 'right' });
+  await see('9a the menu of a graphic');
+  await window.click('#duplicate');
+  await until(async () => (await view()).graphics.map(({ title }) => title).join(), 'Starting soon,Title,Corner,Name,Two names,Topic,Topic 2,List,Thank you');
+  await until(() => window.locator('#strip [aria-pressed=true]').innerText(), 'Topic 2');
+  await see('9a duplicated');
+  await until(() => window.getAttribute('#undo', 'title'), 'Duplicate Topic');
+  await window.click('#undo');
+  await until(async () => (await view()).graphics.length, 8);
+  // A small picture is dragged to another place, and goes back with Esc. The one that is on the picture stays there.
+  const inRow = async () => (await window.locator('#strip [data-place]').evaluateAll((all) => all.map((one) => one.dataset.place))).join();
+  const was = 'Starting soon,Title,Corner,Name,Two names,Topic,List,Thank you';
+  await until(inRow, was);
+  const middle = async (title) => { const { x, y, width } = await window.locator(`#strip [data-place="${title}"]`).boundingBox(); return [x + width / 2, y + 30]; };
+  await window.click('#strip button:has-text("Starting soon")');
+  const drag = async () => {
+    await window.mouse.move(...await middle('Corner'));
+    await window.mouse.down();
+    const [x, y] = await middle('Title');
+    await window.mouse.move(x - 10, y, { steps: 8 });
+    await until(inRow, 'Starting soon,Corner,Title,Name,Two names,Topic,List,Thank you');
+  };
+  // A press that ends outside the row is no drag later.
+  await window.mouse.move(...await middle('Corner'));
+  await window.mouse.down();
+  const [x, y] = await middle('Corner');
+  await window.mouse.move(x, y + 250, { steps: 4 });
+  await window.mouse.up();
+  await window.mouse.move(x, y);
+  await window.mouse.move(...await middle('Name'), { steps: 4 });
+  assert.equal(await inRow(), was);
+  await drag();
+  await see('9a a small picture is dragged');
+  await window.keyboard.press('Escape');
+  await window.mouse.up();
+  assert.equal(await inRow(), was);
+  await drag();
+  await window.mouse.up();
+  const titlesNow = async () => (await view()).graphics.map(({ title }) => title).join();
+  await until(titlesNow, 'Starting soon,Corner,Title,Name,Two names,Topic,List,Thank you');
+  await until(() => window.getAttribute('#undo', 'title'), 'Order of the graphics');
+  assert.equal(await window.locator('#strip [aria-pressed=true]').innerText(), 'Starting soon');
+  // By key one place along, and the keyboard stays with it.
+  await window.locator('#strip [data-place="Corner"] > button').first().focus();
+  await window.keyboard.press('Alt+ArrowLeft');
+  await until(titlesNow, 'Corner,Starting soon,Title,Name,Two names,Topic,List,Thank you');
+  await until(inRow, 'Corner,Starting soon,Title,Name,Two names,Topic,List,Thank you');
+  assert.equal(await at(), `see-${folder.Corner}`);
+  await see('9a another order');
+  await window.click('#undo');
+  await until(titlesNow, 'Starting soon,Corner,Title,Name,Two names,Topic,List,Thank you');
+  await window.click('#undo');
+  await until(inRow, was);
+  // After the mouse no small picture has the keyboard, so the space bar plays.
   await window.click('#strip button:has-text("Topic")');
+  assert.equal(await window.evaluate(() => document.activeElement === document.body), true);
   await window.click('#totune');
   await window.waitForSelector('#everywhere:has-text("In all 8 graphics") input:checked');
   await window.fill('#rows input[type=color] >> nth=0', '#7b2cbf');
@@ -1329,11 +1450,16 @@ async function firstShow(kept, site) {
   await see('9c Basics on an empty canvas');
   await window.click('#basics');
   await window.waitForSelector('#kits .first:has-text("Add 8")');
+  // A click outside closes it, until something was chosen.
+  await window.mouse.click(4, 300);
+  await until(() => window.isVisible('#kits'), false);
+  await window.click('#basics');
   await window.check('#kits [aria-label="Red"]');
   await until(() => window.inputValue('#kits .look select'), 'Outfit');
   await until(() => window.evaluate(() => [...document.fonts].some(({ family, status }) => family === 'Outfit' && status === 'loaded')), true);
   await window.selectOption('#kits .look select', 'Sora');
   await window.check('#kits [aria-label="Yellow on dark"]');
+  await window.mouse.click(4, 300);
   assert.equal(await window.inputValue('#kits .look select'), 'Sora');
   await window.waitForTimeout(300);
   await see('9d Basics');
@@ -1499,11 +1625,17 @@ try {
   // How long it works, and which graphic changed last. A change is a sign of life: only without one it says that nothing was heard.
   const works = await view();
   const ago = (minutes) => Date.now() - minutes * 60_000 - 1000;
-  const changed = (minutes) => draw({ ...works, since: ago(7), quiet: ago(5), latest: { at: ago(minutes), name: 'lower-third' } });
+  const changed = (minutes, more) => draw({ ...works, since: ago(7), quiet: ago(5), latest: { at: ago(minutes), name: 'lower-third' }, ...more });
   await changed(1);
-  await window.waitForSelector('#far:has-text("7 min so far. Last change: “Strap”, 1 min ago")');
+  await window.waitForSelector('#far:has-text("7 min on your message. Last change: “Strap”, 1 min ago")');
   assert.doesNotMatch(await window.textContent('#now'), /nothing heard/);
   await see('1a4 how long');
+  // What a picture is for, when that is known.
+  for (const [about, words] of [[{ graphic: 'lower-third' }, 'checking how “Strap” looks'], [{ file: 'Logo.png' }, 'looking at your picture “Logo.png”'], [{ graphic: null }, 'checking how its work looks'], [null, 'looking at a picture']]) {
+    await changed(1, { doing: 'Looking at a picture', about });
+    await window.waitForSelector(`#now:text-is("Stand-in: ${words}")`);
+    assert.match(await window.textContent('#far'), about?.graphic ? /message\. Last change 1 min ago$/ : /message\. Last change: “Strap”, 1 min ago$/);
+  }
   await changed(4);
   await window.waitForSelector('#now:has-text("nothing heard for 4 minutes")');
   await see('1a5 nothing heard');
@@ -1816,6 +1948,12 @@ try {
   await window.click('#undo');
   await window.waitForSelector('#talk .done:has-text("Stopped"):has-text("Undone: “Begin a weather map of Finland with the temperatures of ten…”")');
   await see('3d undone early');
+  // Nobody has to read the chat to know that a stopped message changed nothing.
+  await say('Take very long');
+  await until(async () => (await view()).state, 'working');
+  await window.click('#stop');
+  await window.waitForSelector('#state:text-is("Stopped. Nothing was changed")');
+  await see('3e stopped with nothing');
   await until(shown('#f0'), 'Anna Virtanen');
   await until(() => field('f0').inputValue(), 'Anna Virtanen');
   // Each small picture shows something, and there is one for each graphic.
@@ -2106,7 +2244,9 @@ try {
   await app.close();
   const all = await firstShow(kept, nowhere);
   app = null;
-  await Promise.all([0, 1, 2].map(async () => { for (let one = all.pop(); one; one = all.pop()) { const { ok, output } = await noacg(['validate', one]); assert.ok(ok, `${one}: ${output}`); } }));
+  // With the page that made them. Whether the site can be reached in the last minute of a long walk is another matter.
+  const env = { ...agentEnv().env, NOACG_KEPT_PAGE: kept, NOACG_URL: nowhere };
+  await Promise.all([0, 1, 2].map(async () => { for (let one = all.pop(); one; one = all.pop()) { const { ok, output } = await noacg(['validate', one], { env }); assert.ok(ok, `${one}: ${output}`); } }));
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   console.log('The whole walk went through.');
 } catch (error) {

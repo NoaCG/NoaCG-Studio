@@ -13,6 +13,7 @@ import { saveAll } from '../src/closing.mjs';
 import { connect, look, signIn } from '../src/connect.mjs';
 import { Log } from '../src/log.mjs';
 import { whereTo } from '../src/newer.mjs';
+import { tidyClaude } from '../src/claude.mjs';
 import { KEYS_PAGE, OwnKey, SPENT_PAGE } from '../src/own-key.mjs';
 import { freshPage, keepPagesIn, readyPages } from '../src/page.mjs';
 import { getPart, keepPartsIn } from '../src/part.mjs';
@@ -189,7 +190,12 @@ export async function start(options = {}) {
     }, 80);
   };
   const hidden = outOfSight(origins);
-  const thumbnails = new Thumbnails(tell, hidden, (page, graphic) => templates.playOnce(page, graphic));
+  const thumbnails = new Thumbnails(tell, hidden, {
+    play: (page, graphic) => templates.playOnce(page, graphic),
+    typed: ({ name }) => bench.typedIn(name).fields,
+    // A project that was left in the meantime has no pictures to show any more.
+    words: ({ name }) => bench.valuesSeen(name).catch(() => null),
+  });
   // What an earlier start left there is of no use.
   const pictures = path.join(data, 'pictures');
   await fs.rm(pictures, { recursive: true, force: true }).catch(() => {});
@@ -213,6 +219,8 @@ export async function start(options = {}) {
   // On Linux without a keyring the words that it encrypts with are known to everybody.
   const able = () => safeStorage.isEncryptionAvailable() && safeStorage.getSelectedStorageBackend?.() !== 'basic_text';
   const key = new OwnKey({ file: path.join(data, 'claude-key'), fetch, crypt: { able, encrypt: (text) => safeStorage.encryptString(text), decrypt: (bytes) => safeStorage.decryptString(bytes) } });
+  const keyed = { key, folder: path.join(data, 'claude'), get: (how) => getPart({ fetch, ...how }) };
+  tidyClaude(keyed);
   const bench = new Workbench({
     data,
     documents: path.join(options.trial ? data : app.getPath('documents'), 'NoaCG Creator'),
@@ -223,7 +231,7 @@ export async function start(options = {}) {
     signedIn: (agent, file, key) => readSignedIn(agent, file, agentEnv(process.env, key ? agent : null, agent).env),
     levels: (agent, file) => readLevels(agent, file),
     ownLevel: (agent) => (agent.id === 'codex' ? codexLevel() : agent.ownKey ? null : undefined),
-    keyed: { key, folder: path.join(data, 'claude'), get: (how) => getPart({ fetch, ...how }) },
+    keyed,
     validate: (folder, signal) => noacg(['validate', folder], { signal }),
     tryOut: async (graphic) => { const { ok, output } = await templates.tryOut(graphic); return { ok, output }; },
     picture: (graphic) => templates.picture(graphic),
@@ -338,6 +346,8 @@ export async function start(options = {}) {
     removeproject: (id) => bench.removeProject(String(id)),
     rename: (graphic, name) => bench.renameGraphic(String(graphic), String(name)),
     unsay: (text) => bench.unsay(String(text)),
+    duplicate: (graphic) => bench.duplicate(String(graphic)),
+    arrange: (graphic, before) => bench.arrange(String(graphic), before === null ? null : String(before)),
     remove: (names) => bench.removeGraphics([names].flat().map(String)),
     keepversion: (graphic) => bench.keepVersion(String(graphic)),
     datafolder: () => shell.openPath(data),
@@ -399,6 +409,7 @@ export async function start(options = {}) {
     resend: (id, number = null, agent = null) => bench.resend(String(id), { number: number === null ? null : Number(number), agent: agent && String(agent) }),
     letgo: (id, number) => bench.letGo(String(id), number === undefined || number === null ? undefined : Number(number)),
     draft: (id, text) => bench.keepDraft(String(id), String(text)),
+    shown: (id, graphic) => bench.keepShown(String(id), String(graphic)),
     back: (id) => bench.takeBack(String(id)),
     sendwaiting: (id) => bench.sendWaiting(String(id)),
     answer: (id, answer) => bench.answer(String(id), answer === 'allow' ? answer : 'refuse'),
@@ -457,6 +468,7 @@ export async function start(options = {}) {
     /** What can be changed of a graphic with sliders and lists, and one such change. */
     tuned: (graphic) => bench.tuned(String(graphic)),
     tune: async (graphic, change, everywhere) => { await bench.tune(String(graphic), Object(change), everywhere === true); return true; },
+    face: async (graphic, name, family) => (await bench.setFace({ graphic: String(graphic), name: String(name), family: String(family), wear: () => answerOf(frame(String(graphic)), wearing(String(family))) })).kept,
     tuneBack: async (graphic, keys, everywhere, parts) => { await bench.tuneBack(String(graphic), Array.isArray(keys) ? keys.map(String) : null, everywhere === true, isMotionParts(parts) ? parts : []); return true; },
     size: (graphic, selector, pixels) => bench.setSize({ graphic, selector, pixels: Number(pixels) }),
   };

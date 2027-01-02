@@ -96,7 +96,7 @@ function fakeHandle(name, body, { lastModified = 1, permission = 'granted' } = {
 }
 
 /** A minimal .xlsx: the parts Excel writes, with the cells given as sheet XML. */
-async function workbook(sheetRows, { shared = [], styles = null, date1904 = false } = {}) {
+async function workbook(sheetRows, { shared = [], styles = null, date1904 = false, singleQuotes = false } = {}) {
   const zip = new JSZip();
   zip.file('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>');
   zip.file(
@@ -111,6 +111,7 @@ async function workbook(sheetRows, { shared = [], styles = null, date1904 = fals
   zip.file('xl/worksheets/sheet2.xml', '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>wrong sheet</t></is></c></row></sheetData></worksheet>');
   if (shared.length > 0) zip.file('xl/sharedStrings.xml', `<sst>${shared.map((s) => `<si>${s}</si>`).join('')}</sst>`);
   if (styles) zip.file('xl/styles.xml', styles);
+  if (singleQuotes) for (const name of Object.keys(zip.files).filter((one) => /\.(xml|rels)$/.test(one))) zip.file(name, (await zip.file(name).async('string')).replace(/="([^"]*)"/g, "='$1'"));
   return zip.generateAsync({ type: 'uint8array' });
 }
 
@@ -168,6 +169,25 @@ test('an .xlsx workbook’s first sheet reads as the rows a Sheet’s CSV would 
   // The 1904 date system, which old Mac workbooks use.
   const mac = await parseXlsx(await workbook('<row r="1"><c r="A1" s="1"><v>44870</v></c></row>', { styles, date1904: true }));
   assert.deepEqual(mac.rows, [['2026-11-06']]);
+});
+
+test('a workbook whose XML has single quotes reads as the same rows, in both date systems', async () => {
+  const styles = '<styleSheet><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>';
+  const rows = '<row r="1"><c r="A1" t="s"><v>0</v></c></row><row r="3"><c r="B3" t="inlineStr"><is><t>Alex "Al" Moon</t></is></c><c r="C3" s="1"><v>44870</v></c></row>';
+  for (const date1904 of [false, true]) {
+    const [double, single] = await Promise.all([false, true].map(async (singleQuotes) => parseXlsx(await workbook(rows, { shared: ['<t>Name</t>'], styles, date1904, singleQuotes }))));
+    assert.deepEqual(single, double);
+    assert.deepEqual(single.rows, [['Name', '', ''], ['', '', ''], ['', 'Alex "Al" Moon', date1904 ? '2026-11-06' : '2022-11-05']]);
+  }
+});
+
+test('a quote of the other kind in the name of a sheet is part of the name', async () => {
+  const zip = await JSZip.loadAsync(await workbook('<row r="1"><c r="A1" t="inlineStr"><is><t>results</t></is></c></row>'));
+  const names = (await zip.file('xl/workbook.xml').async('string')).replace('name="Results"', 'name="Coach\'s list"').replace('name="Other"', `name='The "A" team'`);
+  zip.file('xl/workbook.xml', names);
+  const bytes = await zip.generateAsync({ type: 'uint8array' });
+  assert.deepEqual((await parseXlsx(bytes, "Coach's list")).rows, [['results']]);
+  assert.deepEqual((await parseXlsx(bytes, 'The "A" team')).rows, [['wrong sheet']]);
 });
 
 test('something that is not a workbook says so', async () => {

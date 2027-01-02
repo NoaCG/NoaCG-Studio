@@ -217,6 +217,20 @@ test('a press sends what the button said as it went down, or nothing and says wh
   assert.deepEqual(b.log, ['take A'], 'a new name is the same cue');
 });
 
+test('an Out waits for no other finger, and leaves its press as it was', async () => {
+  const b = board();
+  b.presses.click('3', 'C', b.now());
+  await b.sends[0].lands();
+  await b.wait(3000);
+  assert.deepEqual(b.log, ['take C']);
+  b.presses.down('1', 'A', b.now(), 1);
+  b.presses.down('3', 'C', b.now(), 2);
+  b.presses.up('3', 2);
+  assert.deepEqual(b.log, ['take C', 'out C']);
+  b.presses.up('1', 1);
+  assert.deepEqual(b.log, ['take C', 'out C', 'take A']);
+});
+
 test('a press that ends elsewhere sends nothing and says nothing, and another finger neither replaces it nor ends it', async () => {
   const b = board();
   for (const end of [() => b.presses.up('2'), () => b.presses.up(null), () => { b.presses.cancel(); b.presses.up('1'); }]) {

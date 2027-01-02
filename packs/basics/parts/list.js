@@ -1,7 +1,9 @@
 // Each line is a row. A "|" splits it: what stands before goes in a column of its own.
 function basicsRows() {
   var box = document.getElementById('list-rows');
-  var rows = document.getElementById('f1').textContent.split('\n').filter(function (row) { return row.replace(/[\s|]+/g, ''); }).slice(0, 8);
+  var rows = document.getElementById('f1').textContent.split('\n').filter(function (row) { return row.replace(/[\s|]+/g, ''); });
+  var typed = rows.length;
+  rows = rows.slice(0, 100);         // never that many fit
   box.parentNode.classList.toggle('is-empty', !rows.length);
   box.textContent = '';
   for (var i = 0; i < rows.length; i++) {
@@ -19,14 +21,37 @@ function basicsRows() {
     row.appendChild(text);
     box.appendChild(row);
   }
-  // Too much for the panel: smaller letters first, then a wider panel.
+  // Too much for the panel: a little smaller, then a wider panel, then smaller again. A word that is broken
+  // in the middle counts as too much, but one word never makes all the rows tiny.
   var panel = box.closest('.list');
-  panel.classList.remove('is-wide');
+  panel.classList.remove('is-wide', 'is-tight');
   box.style.fontSize = '';
-  var size = parseFloat(getComputedStyle(box).fontSize);
-  var least = 20;
-  while (size > least && box.offsetHeight > 690) { size -= 1; box.style.fontSize = size + 'px'; }
-  if (box.offsetHeight > 690) panel.classList.add('is-wide');
+  var full = parseFloat(getComputedStyle(box).fontSize);
+  var size = full;
+  function broken() {
+    var cells = box.querySelectorAll('span');
+    for (var i = 0; i < cells.length; i++) if (basicsSplit(cells[i])) return true;
+    return false;
+  }
+  function crowded() { return box.offsetHeight > 690 || broken(); }
+  function smaller(share, still) { while (size > share * full && still()) { size -= 1; box.style.fontSize = size + 'px'; } }
+  function high() { return box.offsetHeight > 690; }
+  smaller(0.79, crowded);
+  if (crowded()) {
+    var split = broken();
+    box.style.fontSize = '';
+    var narrow = box.offsetHeight;
+    panel.classList.add('is-wide');
+    // Short lines gain nothing from a wider panel.
+    if (split || box.offsetHeight < narrow) size = full; else panel.classList.remove('is-wide');
+    box.style.fontSize = size + 'px';
+    smaller(0.69 * basicsPlain(1), crowded);
+    if (high()) { panel.classList.add('is-tight'); smaller(0.37 * basicsPlain(1), high); }
+  }
+  // Nothing leaves without a word: the control page is told of letters that got too small, of a word that is
+  // broken still, and of lines without room.
+  while (high()) box.removeChild(box.lastChild);
+  if (size < 0.52 * basicsPlain(full) || box.childNodes.length < typed || broken()) basicsOver.push('f1');
 }
 // The rows have 690 and the heading what is left above them.
 function basicsAfter(root) { basicsStay(root.querySelector('.list-top'), 180); }

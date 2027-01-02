@@ -55,7 +55,7 @@ export function writeOrganization(template: SpxTemplate, value: EditorOrganizati
   const json = JSON.stringify(value).replace(/-/g, '\\u002d').replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
   const comment = value.folders.length || value.bins.length ? '<!-- NOACG_ORGANIZATION ' + json + ' -->\n' : '';
   const existing = matchesOf(template.html, marker);
-  const html = existing.length ? template.html.replace(marker, comment) : comment + template.html;
+  const html = existing.length ? template.html.replace(marker, () => comment) : comment + template.html;
   if (html === template.html) return template;
   const next = { ...template, html }; readOrganization(next); return next;
 }

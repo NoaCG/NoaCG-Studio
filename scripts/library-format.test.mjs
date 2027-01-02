@@ -148,7 +148,7 @@ process.on('exit', () => rmSync(folder, { recursive: true, force: true }));
 const model = fileURLToPath(new URL('../src/model/', import.meta.url));
 async function bundled(name, more = '') {
   const input = join(folder, name);
-  writeFileSync(input, `export * from ${JSON.stringify(join(model, 'durableStore.ts'))};\nexport * from ${JSON.stringify(join(model, 'heldRecords.ts'))};\n${more}`);
+  writeFileSync(input, `export * from ${JSON.stringify(join(model, 'durableStore.ts'))};\nexport * from ${JSON.stringify(join(model, 'heldRecords.ts'))};\nexport { onReserveCopy } from ${JSON.stringify(join(model, 'accountScope.ts'))};\n${more}`);
   const bundle = await rolldown({ input, platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
   const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
   await bundle.close();
@@ -1370,4 +1370,119 @@ test('an older build that deletes an old production is believed after another on
   await settled(next);
   const [x] = next.store.shows.loadAllShows();
   assert.equal(x.deleted, true);
+});
+
+// ── The reserve copy in localStorage (#5367) ──────────────────────────────────
+const NOTES = 'spx-gfx-sync', RESERVE = 'spx-gfx-reserve-sync';
+/** Run `start` with a database whose `open` goes as `open` says. */
+async function opening(open, start) {
+  const real = indexedDB.open;
+  indexedDB.open = open;
+  try { return await start(); } finally { indexedDB.open = real; }
+}
+const refuses = () => { const request = { error: new Error('Connection to Indexed Database server lost') }; setImmediate(() => request.onerror()); return request; };
+
+test('a start whose database does not open or never answers is on the reserve copy, and one without a database is not', async () => {
+  assert.equal((await tab()).store.onReserveCopy(), false);
+  assert.equal((await opening(refuses, () => tab())).store.onReserveCopy(), true);
+  assert.equal((await opening(() => ({}), () => tab())).store.onReserveCopy(), true);
+  const real = globalThis.indexedDB;
+  delete globalThis.indexedDB;
+  try { assert.equal((await tab()).store.onReserveCopy(), false); } finally { globalThis.indexedDB = real; }
+});
+
+test('on the reserve copy a save with no room says that the library did not open, and advises no deleting (#5406)', async () => {
+  const set = localStorage.setItem;
+  const refusals = async (start) => {
+    const { store } = await start();
+    localStorage.setItem = (key, value) => { if (key.startsWith('spx-gfx-')) throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); set(key, value); };
+    try {
+      const at = { updatedAt: '2027-01-01T00:00:00.000Z' };
+      store.rebasedDurableSet(SHOWS, '[]', () => ({ value: '[]' }));
+      return [
+        store.library.upsertGraphics([{ id: 'g', name: 'G', ...at }]), store.shows.upsertShows([{ id: 's', name: 'S', graphics: [], ...at }]),
+        store.packets.upsertLooks([{ id: 'l', name: 'L', ...at }]), store.videoProject.upsertSavedVideoRecords([{ id: 'v', name: 'V', ...at }]),
+        await store.commitDurableWrites(),
+      ];
+    } finally { localStorage.setItem = set; }
+  };
+  for (const words of await refusals(() => opening(refuses, () => tab(setCode)))) {
+    assert.match(words, /library did not open.*not lost/);
+    assert.doesNotMatch(words, /delete|remove|full/);
+  }
+  // With no database at all, localStorage is the library, and it is full.
+  const real = globalThis.indexedDB;
+  delete globalThis.indexedDB;
+  try { for (const words of (await refusals(() => tab(setCode))).filter((w) => !/videos/.test(w))) assert.match(words, /storage is full/); } finally { globalThis.indexedDB = real; }
+});
+
+test('an edit a closed page noted is in the library once it is taken in, or the wait has an end (#5405)', async () => {
+  const a = await tab();
+  const noted = () => { a.edit('x', add('!')); a.close(); };
+  // The save of the page that goes away never lands: its note is what is left.
+  faults.aborts = () => true;
+  noted();
+  await settled(a);
+  assert.ok(settings.has('spx-gfx-closing-saves'));
+  const b = await tab();
+  assert.equal(b.shows().x, 'X');
+  await b.store.closingTaken();
+  assert.equal(b.shows().x, 'X!');
+  // Another tab holds the database: the pass goes on without it after a start's own limit.
+  settings.set('spx-gfx-closing-saves', JSON.stringify({ v: 1, lists: { [SHOWS]: {} } }));
+  const c = await tab();
+  waiting.unshift(() => new Promise((resolve) => setTimeout(resolve, 5000)));
+  const from = Date.now();
+  await c.store.closingTaken();
+  const waited = Date.now() - from;
+  assert.ok(waited > 3000 && waited < 4900, `waited ${waited} ms`);
+});
+
+test('a library that moves from localStorage into the database takes its sync notes along, each account its own', async () => {
+  data.clear();
+  for (const at of ['', '@one', '@two']) {
+    settings.set(SHOWS + at, JSON.stringify([{ id: at || 'plain', name: 'N', graphics: [] }]));
+    settings.set(RESERVE + at, `reserve${at}`);
+  }
+  settings.set(`${NOTES}@one`, 'months old');
+  settings.set(`${NOTES}@three`, 'another library');
+  await tab();
+  assert.deepEqual([...settings].sort(), [['spx-gfx-sync', 'reserve'], ['spx-gfx-sync@one', 'reserve@one'], ['spx-gfx-sync@three', 'another library'], ['spx-gfx-sync@two', 'reserve@two']]);
+  assert.ok(data.has(`${SHOWS}@two`));
+});
+
+test('a move that outlasts the start leaves the page on the reserve, and the database a library with the notes it had then', async () => {
+  data.clear();
+  settings.set(SHOWS, JSON.stringify([{ id: 'a', name: 'A', graphics: [] }]));
+  settings.set(RESERVE, 'then');
+  const slow = (_stores, mode) => {
+    if (mode === 'readwrite') waiting.push(() => new Promise((resolve) => setTimeout(resolve, 4500)));
+    return transaction();
+  };
+  const open = () => { const request = { result: { objectStoreNames: { contains: () => true }, close() {}, transaction: slow } }; setImmediate(() => request.onsuccess()); return request; };
+  const page = await opening(open, () => tab());
+  assert.equal(page.store.onReserveCopy(), true);
+  settings.set(RESERVE, 'later');
+  page.edit('a', to('Edited on the reserve'));
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  assert.deepEqual([settings.get(NOTES), settings.get(RESERVE)], ['then', 'later']);
+  assert.deepEqual(await stored(), { a: 'A' });
+  assert.equal(JSON.parse(settings.get(SHOWS))[0].name, 'Edited on the reserve');
+});
+
+test('notes that find no room before the library moves are written once it has', async () => {
+  data.clear();
+  settings.set(SHOWS, '[]');
+  settings.set(RESERVE, 'reserve');
+  const set = localStorage.setItem;
+  localStorage.setItem = (key, value) => { if (settings.has(SHOWS)) throw new Error('QuotaExceededError'); set(key, value); };
+  try { await tab(); } finally { localStorage.setItem = set; }
+  assert.deepEqual([...settings], [[NOTES, 'reserve']]);
+});
+
+test('a database that has its library leaves the notes of both copies alone', async () => {
+  settings.set(NOTES, 'library');
+  settings.set(RESERVE, 'reserve');
+  await tab();
+  assert.deepEqual([...settings], [[NOTES, 'library'], [RESERVE, 'reserve']]);
 });

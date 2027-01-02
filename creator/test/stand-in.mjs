@@ -156,6 +156,7 @@ async function answer(sessionId, prompt) {
     if (graphic) await new Promise((resolve) => { setTimeout(resolve, 1500); });
     if (/only its order/.test(text)) { write('rundown.json', '{"name":"Show","cues":[{"graphic":"Results"}]}')(); talk('The order is there.'); return 'end_turn'; }
     if (/only a note/.test(text)) write('note.txt', 'later')();
+    if (/ask before/.test(text) && await act(sessionId, { kind: 'execute', title: 'dir', rawInput: { command: 'dir' } }, true, () => []) === 'refused') return 'end_turn';
     if (/cannot/.test(text) && !fs.existsSync(`${memory}.able`)) { talk('I could not make it, because this session can only read the project. Please enable write access.'); return 'end_turn'; }
     await act(sessionId, { kind: 'edit', title: 'Edit results', locations: [{ path: path.join(project, 'results') }] }, false, () => {
       if (graphic) bring(graphic, path.join(project, 'results'));
@@ -298,6 +299,13 @@ async function answer(sessionId, prompt) {
     if (!text.includes('old')) fs.writeFileSync(picture, 'new');
     await act(sessionId, { kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: 'noacg', ToolName: 'noacg', Arguments: { command: 'screenshot', path: address(path.join(project, 'lower-third')) } } }, false, () => []);
     await act(sessionId, { kind: 'read', name: 'read_file', title: 'File', rawInput: { Path: encodeURI(picture) } }, false, OPENS['opens-text'][0]);
+  } else if (/^Look at two/.test(text)) {
+    const picture = path.join(project, '..', 'media_12.jpg');
+    fs.writeFileSync(picture, 'x');
+    for (const name of ['lower-third', 'second']) await act(sessionId, { kind: 'execute', name: 'call_mcp_tool', title: 'MCP Tool noacg', rawInput: { ServerName: 'noacg', ToolName: 'noacg', Arguments: { command: 'screenshot', path: path.join(project, name) } } }, false, () => []);
+    await act(sessionId, { kind: 'read', name: 'view_file', title: 'File', rawInput: { AbsolutePath: picture } }, false, OPENS['opens-text'][0]);
+  } else if (/^Look at what was brought/.test(text)) {
+    for (const file of ['material/Logo.png', 'material/Poster/layers/drawing.png', 'material.png']) await act(sessionId, { kind: 'read', name: 'view_file', title: 'File', rawInput: { AbsolutePath: path.join(project, file) } }, false, OPENS['opens-text'][0]);
   } else if (/^Look the way of Claude Code/.test(text)) {
     await edit(sessionId, 'lower-third/index.html', `<b>${text}</b>`);
     await act(sessionId, { kind: 'other', name: 'mcp__noacg__noacg', title: 'noacg: noacg', _meta: { claudeCode: { toolName: 'mcp__noacg__noacg' } }, rawInput: { command: 'screenshot', path: './lower-third' } }, text.includes('asks'), () => [{ type: 'content', content: { type: 'image', data: 'AA==', mimeType: 'image/png' } }]);
@@ -370,6 +378,11 @@ async function answer(sessionId, prompt) {
     const last = () => edit(sessionId, 'board/index.html', '<b>LATE</b>');
     talk('Made it.');
     return new Promise((resolve) => { stop = () => { setTimeout(last, 100); resolve('cancelled'); }; });
+  } else if (/^Take very long/.test(text)) {
+    return new Promise((resolve) => { stop = () => resolve('cancelled'); });
+  } else if (/^Ask after the stop/.test(text)) {
+    talk('Made it.');
+    return new Promise((resolve) => { stop = () => { void act(sessionId, { kind: 'execute', title: 'dir', rawInput: { command: 'dir' } }, true, () => []).then(resolve); }; });
   } else if (/^Write after the stop/.test(text)) {
     return new Promise((resolve) => {
       // Well inside the 400 ms in which Creator looks again, also when the computer has much to do.

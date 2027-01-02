@@ -215,6 +215,7 @@ export default function FieldsStep({ variant, draft, onDraft }: Props) {
                 }}
                 value={setupValue(field.key)}
                 testId={`wz-setup-${field.key}`}
+                asText
                 onChange={(value) =>
                   onDraft({ content: { ...draft.content, [field.key]: String(value) } })
                 }

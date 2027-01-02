@@ -36,7 +36,7 @@ they would change cues nobody sees.
 - The drawn time is taken after the page has drawn (a layout effect). It covers every button of every page, so the wait of a cue holds when the page turns.
 - One finger, one press: `pointerId`, or the key's name. The end of it is heard on the window, and what it ended on is asked of the place under it. A lost press (the window
   loses the focus, the tab is hidden, the pointer is cancelled) sends nothing.
-- A click that no finger, mouse or key made is a press of a screen reader.
+- A click that no finger, mouse or key made is a press of a screen reader or a program, and each counts. The click that the browser makes after a press that was heard is part of that press, however late a busy page hears it (`src/components/home/ownClick.ts`): told by what made the click, and where the browser does not say, by half a second in which the page was free.
 - After a press by mouse or touch the button has no focus, so Space is TAKE's. On a button reached by Tab, Space presses it as Enter does, and in Arrange chooses it. A held key counts once.
 - After sleep or a hidden tab the page says "not known" until it has read the log again. A read that was asked before the page woke up does not count.
 - The same after a lost connection: when it is back, the page says "not known" until a read asked since then has reached the end of the log. An open dashboard, the phone page and the Live dock ask for it at once, other pages within 5 seconds. On a server without the numbered log it can take until the next regular read that succeeds, normally within 30 seconds.

@@ -22,6 +22,18 @@ const OLD_STRETCH_EDGE_WALK = 'for (var el = box; el; el = el.offsetParent) x +=
 const STRETCH_EDGE_WALK = 'for (var el = box; el && el !== document.body; el = el.offsetParent) x += el.offsetLeft;';
 
 /**
+ * Home Ice's penalty button as the released score bug carries it (packs/home-ice): a penalty given in
+ * play stood still until the next Start clock (#5375). NoaCG's own pages correct it from outside; this is
+ * for SPX and CasparCG, where the graphic is alone. Only this exact function, with the reader it leans on.
+ */
+const OLD_PENALTY_PRESS = 'function penPress(i) {\n  var p = pens[i];\n  p.sent = trim(el(PENALTY[i]).textContent);\n  p.left = penSeconds(p.sent);\n  p.at = null;\n  paintBug();\n}';
+const PENALTY_PRESS = "function penPress(i) {\n  var raw = el(PENALTY[i]).textContent;\n  if (raw.indexOf('@') < 0) { pens[i].sent = null; penRead(i, raw); }\n  paintBug();\n}";
+const PENALTY_READER = '    p.at = matchClockAt !== null && p.left ? Date.now() : null;\n';
+function upgradePenaltyPress(js: string): string {
+  return js.includes(PENALTY_READER) ? js.split(OLD_PENALTY_PRESS).join(PENALTY_PRESS) : js;
+}
+
+/**
  * The infographic and competition scaffolds' `stop()` bodies as a design saved before #759 carries
  * them: a repeated Stop killed the running exit and froze the graphic on air. Only these exact
  * bodies are upgraded, so a stop() someone rewrote stays as written. The guard goes in front.
@@ -92,6 +104,7 @@ export function prepareOutRuntime(js: string): string {
   js = upgradeSvgFitRuntime(js);
   js = upgradeDebateEngine(js);
   js = upgradeMatchClock(js);
+  js = upgradePenaltyPress(js);
   js = upgradeFieldWriter(js);
   js = upgradeStageFit(js);
   for (const [old, upgraded] of STOP_UPGRADES) js = js.split(old).join(upgraded);

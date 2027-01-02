@@ -57,13 +57,14 @@ type Bridge = {
   readPackage(b: Uint8Array, n: string): Promise<{ kind: string; imported: { template: Template; noacg: { type: string | null; stale: boolean } | null } | null; ograf: { errors: string[]; noacg: { type: string; source?: unknown } | null; stale: boolean } | null }>;
   inspect(i: unknown): { descriptors: unknown[]; buttons: unknown[] };
   timesCues(): true;
+  compose(t: Template, state: 'off' | 'onair'): Promise<string>;
   graphicDoc(t: Template, o: { name: string }): { template: Template & { assets: { path: string; data: string }[] } };
   packEntry(t: Template, o?: { layer?: number }): Promise<Record<string, unknown>>;
   overlayPackage(pack: string): Promise<{ zipBase64: string; notices: string[] }>;
   rundownTakes(): string[];
   sheetCues(t: Template, b: Uint8Array, n: string, o?: { timed?: boolean }): Promise<{ ok: boolean; cues?: { label: string; duration?: number }[]; error?: string }>;
 };
-type Template = { name: string; type: string; html: string; css: string; js: string; fields: { field: string; ftype: string }[]; settings: Record<string, string> };
+type Template = { name: string; resolution: { width: number; height: number }; type: string; html: string; css: string; js: string; fields: { field: string; ftype: string }[]; settings: Record<string, string> };
 declare global {
   interface Window { noacgBridge: Bridge }
 }
@@ -188,6 +189,33 @@ test('the three scaffold paths validate clean with every field id in the markup'
   expect(result.repeated.values[0]).toBe("Tom $$ $& $' Jo");
 });
 
+test('a drawing of the whole screen keeps its places at any size, wide and upright', async ({ page }) => {
+  await toBridge(page);
+  const seen = await page.evaluate(async () => {
+    const b = window.noacgBridge;
+    const places: Record<string, unknown> = {};
+    for (const [width, height] of [[1280, 720], [3840, 2160], [720, 1280], [2160, 3840]]) {
+      // A bar over the lower left quarter, in the drawing's own px.
+      const bar = `<rect id="Bar" x="${width / 10}" y="${height * 0.75}" width="${width / 2}" height="${height / 10}" fill="#123"/>`;
+      const { template } = await b.scaffold({ svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}">${bar}</svg>`, as: 'none' });
+      const frame = Object.assign(document.createElement('iframe'), { width: template.resolution.width, height: template.resolution.height, srcdoc: await b.compose(template, 'onair') });
+      const loaded = new Promise((done) => frame.addEventListener('load', done, { once: true }));
+      document.body.append(frame);
+      await loaded;
+      const { x, y, width: w, height: h } = frame.contentDocument!.querySelector('svg rect')!.getBoundingClientRect();
+      places[`${width}x${height}`] = [template.resolution.width, template.resolution.height, ...[x, y, w, h].map(Math.round)];
+      frame.remove();
+    }
+    return places;
+  });
+  expect(seen).toEqual({
+    '1280x720': [1920, 1080, 192, 810, 960, 108],
+    '3840x2160': [1920, 1080, 192, 810, 960, 108],
+    '720x1280': [1080, 1920, 108, 1440, 540, 192],
+    '2160x3840': [1080, 1920, 108, 1440, 540, 192],
+  });
+});
+
 test('an SVG scaffold says its mapping, and --fill fills what the names left empty as the step does', async ({ page }) => {
   // #768: an agent given someone's SVG imports it through `noacg scaffold --svg` and sees no
   // pickers, so the mapping step's three answers come back as data - what each box is bound to, the
@@ -254,6 +282,34 @@ test('an SVG scaffold says its mapping, and --fill fills what the names left emp
   expect(result.lone.machine).toBe(false);
   expect(result.lone.notes.join(' ')).toContain('Plain artwork');
   expect(result.lone.notes.join(' ')).not.toContain('the graphic works');
+});
+
+test('an SVG scaffold says when nobody can change a word in it', async ({ page }) => {
+  // Words drawn as shapes, or inside a picture, import as artwork with no operator field. The note
+  // tells an agent how to make them fields; text kept as drawn with `static:` is a choice, not a gap.
+  await toBridge(page);
+  const notes = await page.evaluate(async () => {
+    const svg = (inner: string) =>
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect x="100" y="850" width="700" height="90" fill="#123"/>${inner}</svg>`;
+    const text = (id: string) => `<text id="${id}" x="130" y="910" font-family="Arial" font-size="44" fill="#fff">Ella Marttinen</text>`;
+    const of = async (inner: string) => (await window.noacgBridge.scaffold({ svg: svg(inner), fileName: 'strap.svg' })).notes.join(' ');
+    return {
+      shapes: await of('<path id="Words" d="M130 870h20v50h-20z" fill="#fff"/>'),
+      unseen: await of(`<defs>${text('Old')}</defs><g display="none">${text('Draft')}</g><path id="Words" d="M130 870h20v50h-20z" fill="#fff"/>`),
+      live: await of(text('Name')),
+      kept: await of(text('static:Name')),
+      choice: await of(['Live', 'Replay'].map((one) => `<g id="choice:Status/${one}" display="none">${text(`${one} words`)}</g>`).join('')),
+    };
+  });
+  const gap = 'the SVG has no text layers';
+  expect(notes.shapes).toContain('Operator fields: none.');
+  expect(notes.shapes).toContain(gap);
+  expect(notes.unseen, 'text that nobody sees is no text to change').toContain(gap);
+  expect(notes.live).not.toContain(gap);
+  expect(notes.kept).toContain('Operator fields: none.');
+  expect(notes.kept).not.toContain(gap);
+  expect(notes.choice).toContain('Operator fields: Status.');
+  expect(notes.choice, 'the words of a choice change with it').not.toContain(gap);
 });
 
 test('an SVG scaffold measures a board set in a bundled face in that face, as the studio does', async ({ page }) => {

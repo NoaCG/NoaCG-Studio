@@ -57,7 +57,7 @@ export async function picturesFrom(dirs: string[], note: (line: string) => void)
   // One by one, so the notes come in the order the folders were named.
   pictureFolders = [];
   for (const dir of dirs) {
-    const named = path.resolve(dir.replace(/^~(?=$|[\\/])/, os.homedir()));
+    const named = path.resolve(dir.replace(/^~(?=$|[\\/])/, () => os.homedir()));
     const stat = await fs.stat(named).catch(() => null);
     if (stat && !stat.isDirectory()) throw new UsageError(`--pictures-from ${dir}: not a folder.`);
     if (!stat) note(`--pictures-from ${dir}: ${named} is not there yet; pictures are read from it once it is.`);

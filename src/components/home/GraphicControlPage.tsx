@@ -13,6 +13,7 @@ import {
   labelCarriesDelta,
   fieldDescriptors,
   withPressMins,
+  withTypedFigures,
   eventButtons,
   eventLegality,
   eventOpeners,
@@ -190,7 +191,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
   }, [doc?.id]);
 
   const descriptors = useMemo(
-    () => (doc ? withListShapes(withPressMins(fieldDescriptors(doc.template.fields, { includeHidden: false }), eventButtons(doc.template.js)), doc.template) : []),
+    () => (doc ? withListShapes(withTypedFigures(withPressMins(fieldDescriptors(doc.template.fields, { includeHidden: false }), eventButtons(doc.template.js)), doc.template.js), doc.template) : []),
     [doc],
   );
   const setsClock = useMemo(() => (doc ? clockSettingFields(doc.template.html, doc.template.js) : []), [doc]);
@@ -1121,6 +1122,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
                   orderKey={`${active.id}:${d.key}`}
                   value={String(active.values[d.key] ?? d.defaultValue ?? '')}
                   onChange={(v) => setEntryValue(active, d.key, String(v))}
+                  asText
                   onEmpty={() => setEntryValue(active, d.key, '')}
                   setsClock={setsClock.includes(d.key)}
                   overflow={overflowSet.has(d.key)}

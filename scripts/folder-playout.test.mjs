@@ -1164,7 +1164,7 @@ test('a step off a clip somebody else has replaced goes on to the next cue; one 
   assert.deepEqual(await step({ ok: false, note: 'refused', accepted: [] }), { went: false, notes: ['refused'] });
 });
 
-test('Out takes every server cue of the folder off, one after another, its graphics at the press in one send (#4934), and moves liveCue only after the answer', async () => {
+test('Out takes every server cue of the folder off at the press, each alone (#5274), its graphics in one send (#4934), and moves liveCue only after the answer', async () => {
   const r = folderRig({ folders: [TOGETHER], cues: togetherCues });
   r.up('vt', 'vt');
   r.up('bed', 'bed');
@@ -1176,10 +1176,9 @@ test('Out takes every server cue of the folder off, one after another, its graph
   assert.deepEqual(r.folders().takeMisses, { elsewhere: 'y' });
   await settle();
   // Only STRAP is this folder's graphic on air (BUG's layer holds another cue).
-  assert.deepEqual(r.log, ['send Out Hairline', 'server out vt "Out of VT"']);
-  r.answer('out vt', { ok: false, note: 'VT did not go off.', accepted: [] });
-  await settle();
+  assert.deepEqual(r.log, ['send Out Hairline', 'server out vt "Out of VT"', 'server out bed "Out of BED"']);
   r.answer('out bed');
+  r.answer('out vt', { ok: false, note: 'VT did not go off.', accepted: [] });
   await settle();
   assert.ok(!r.log.includes('fold liveCue'), 'liveCue does not move before the answer');
   r.answer('send Out', { ...SENT, pressedAgain: ['Hairline'] });
@@ -2614,4 +2613,35 @@ test('#4934: a step that sends its Outs in two goes no further when either was p
     assert.ok(!r.log.some((l) => l.startsWith('graphic')), again);
     assert.equal(r.notes.at(-1), 'STRAP was not taken: what it replaces was pressed again.');
   }
+});
+
+test('#5274: a folder\'s clips go off together at the press, so one taken again meanwhile stays', async () => {
+  const r = folderRig({ folders: [TOGETHER], cues: togetherCues });
+  r.up('vt', 'vt');
+  r.up('bed', 'bed', slot(2, 11));
+  r.hold();
+  const done = r.fp.out(TOGETHER);
+  await settle();
+  void r.page.serverVerb(togetherCues[1], 'take', 'Take of BED');
+  await settle();
+  r.answer('out vt');
+  await settle();
+  r.answer('out bed');
+  await done;
+  assert.deepEqual(r.log.filter((l) => l.startsWith('server')).map((l) => l.split(' ').slice(1, 3).join(' ')), ['out vt', 'out bed', 'take bed']);
+  assert.deepEqual(r.notes, ['✓ Out: Opening']);
+});
+
+test('#5274: what the clips\' Outs came to is said in rundown order, whichever answered first', async () => {
+  const r = folderRig({ folders: [TOGETHER], cues: togetherCues });
+  r.up('vt', 'vt');
+  r.up('bed', 'bed', slot(2, 11));
+  r.hold();
+  const done = r.fp.out(TOGETHER);
+  await settle();
+  r.answer('out bed', { ok: false, note: 'BED did not go off.', accepted: [] });
+  await settle();
+  r.answer('out vt', { ok: false, note: 'VT did not go off.', accepted: [] });
+  await done;
+  assert.deepEqual(r.notes, ['Out: Opening did not take all of it off. VT did not go off. BED did not go off.']);
 });

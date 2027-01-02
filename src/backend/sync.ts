@@ -60,6 +60,17 @@
 // is simply the next edit. A push that joined a save made elsewhere is not noted, nor is a later one
 // of that record while it is still owed (pendingJoined). Anything the dates
 // cannot tell, two clocks that disagree included, is left to the rules above, which lose nothing.
+// A PAGE ON THE RESERVE COPY KEEPS NOTES OF ITS OWN (#5367). Where the browser's database did not answer
+// at start, the page runs on a small copy in localStorage (model/accountScope.ts). A pass over that one
+// used to end by writing the library's own meta: every debt gone, the bookmark moved, and what did not
+// fit owed as a pull. The next start that reached the database then pulled the cloud's older version
+// over an edit nobody had sent. So each copy has its own meta and notes, and a reserve copy's first pass
+// starts as a new browser's does. One that holds records already, from before it had its own meta, goes
+// by what the shared one says, which an always-failing browser wrote for that copy. The working draft
+// stays out of it: the account's may not fit, and the next one made there would replace it in the cloud.
+// A META WITHOUT A VERSION MAY HAVE LOST ITS DEBTS THAT WAY. Where it shows it (`damaged`), every record that
+// differs is read as changed on both sides, once: a copy too many, never a lost edit. Only one whose
+// version here is the one the meta names in the cloud was surely sent, and needs no copy.
 // Conflict copies are applied BEFORE the pulls that overwrite their originals, so a crash or
 // failure mid-pass can never lose the only copy of a user's work.
 //
@@ -86,7 +97,7 @@
 import { hasStorageSentinel } from './assets';
 import { isPutDenied, isPutStale, isSingleton, type FilledRecord, type StorageProvider, type StoredRecord, type SyncKind } from './storage';
 import { uuid } from '../model/id';
-import { accountKey } from '../model/accountScope';
+import { accountKey, onReserveCopy, RESERVE_SYNC_NOTES_KEY, SYNC_NOTES_KEY } from '../model/accountScope';
 import { needsSettle, settleGraphics } from '../model/copySettle';
 import type { SavedGraphic } from '../model/packets';
 
@@ -96,9 +107,9 @@ export const SYNC_KINDS: SyncKind[] = ['look', 'brand', 'project', 'show', 'vide
 
 /** Per account (model/accountScope.ts): each library carries its own bookmark and debts, so one
  *  account's history never shapes another's merges and survives the other signing in. */
-const SYNC_META_KEY = 'spx-gfx-sync';
+const metaKey = (): string => (onReserveCopy() ? RESERVE_SYNC_NOTES_KEY : SYNC_NOTES_KEY);
 /** The versions this browser's tabs pushed lately, per account as the meta is (header, `sentKeys`). */
-const SENT_KEY = 'spx-gfx-sync-sent';
+const sentKey = (): string => `${metaKey()}-sent`;
 /** Long past any overlap of two passes, and short enough that the notes stay few. */
 const SENT_KEEP_MS = 24 * 3_600_000;
 const EPOCH = '1970-01-01T00:00:00.000Z';
@@ -139,6 +150,8 @@ export interface SyncPending {
   cloud?: Map<string, string>;
   /** Record key -> the versions this browser's tabs pushed lately (header). */
   sent?: Map<string, string[]>;
+  /** Record keys the notes cannot be believed about, or all of them (`damaged`, header): both sides changed. */
+  doubted?: Set<string> | 'all';
 }
 
 /** One record the pass could not apply. Surfaced in SyncStatus; retried next pass. */
@@ -252,7 +265,9 @@ export function reconcile(
     // A local version the last pass did not get into the cloud may predate the bookmark, and so
     // may the cloud's change: the version that pass left in the cloud is the baseline instead.
     const cloudBaseline = pending?.local?.get(key);
-    const localChanged = l.updatedAt > since || pending?.push?.has(key) === true || cloudBaseline !== undefined;
+    // A delete made here is asked again rather than kept as a copy.
+    const doubted = (pending?.doubted === 'all' || pending?.doubted?.has(key) === true) && !l.deleted && l.updatedAt !== pending.cloud?.get(key);
+    const localChanged = doubted || l.updatedAt > since || pending?.push?.has(key) === true || cloudBaseline !== undefined;
     const owedPull = pending?.pull?.has(key) === true;
     // Every other record is read against the cloud version the last pass left (`cloud`, header).
     const cloudLeft = pending?.cloud?.get(key);
@@ -261,12 +276,12 @@ export function reconcile(
         ? !cloudBaseline.includes(r.updatedAt)
         : cloudLeft !== undefined
           ? r.updatedAt !== cloudLeft
-          : r.updatedAt > since) || owedPull;
+          : r.updatedAt > since) || owedPull || doubted;
     // An owed "(conflicted copy)" forces the conflict branch again until the copy materializes.
     const owedCopy = pending?.conflict?.has(key) === true;
     // Another tab of this browser pushed the version the cloud holds since the meta was read, and this
     // is a later edit of it (header). The version the meta names is no edit, however it is dated.
-    const sentHere = remoteChanged && !owedPull && !owedCopy && pending?.sent?.get(key)?.includes(r.updatedAt) === true;
+    const sentHere = remoteChanged && !doubted && !owedPull && !owedCopy && pending?.sent?.get(key)?.includes(r.updatedAt) === true;
     if (sentHere && localChanged && l.updatedAt > r.updatedAt && l.updatedAt !== cloudLeft && !MERGED_ON_PULL.includes(l.kind)) {
       plan.toRemote.push(l);
       continue;
@@ -281,7 +296,7 @@ export function reconcile(
     // Singletons can't have a "(conflicted copy)" (there's only ever one), so they're always plain
     // last-write-wins — a concurrent edit just means the newer device wins.
     const bothChanged =
-      !isSingleton(l.kind) && ((!firstSync && localChanged && remoteChanged) || owedCopy);
+      !isSingleton(l.kind) && (doubted || (!firstSync && localChanged && remoteChanged) || owedCopy);
     if (bothChanged) {
       // True conflict: remote wins as canonical; keep the local edit as a copy (but never copy a
       // tombstone — a "conflicted copy" of a delete is meaningless, so the remote edit just wins).
@@ -374,16 +389,26 @@ export async function runSync(
   remote: StorageProvider,
   onPlan?: (plan: SyncPlan) => void,
 ): Promise<SyncResult> {
-  const workspaceKey = accountKey(SYNC_META_KEY);
+  const workspaceKey = accountKey(metaKey());
   const sameWorkspace = () => {
-    if (accountKey(SYNC_META_KEY) !== workspaceKey) throw new Error('The account changed during saving. Pending work remains in its original workspace.');
+    if (accountKey(metaKey()) !== workspaceKey) throw new Error('The account changed during saving. Pending work remains in its original workspace.');
   };
-  const meta = loadSyncMeta();
-  const arriving = !arrived(meta);
+  let meta = loadSyncMeta();
   // list() failures DO fail the whole pass: without both sides there is nothing to reconcile, and
   // the bookmark stays put (correct — nothing was applied).
-  const localRecs = (await Promise.all(SYNC_KINDS.map((k) => local.list(k)))).flat();
-  const remoteRecs = (await Promise.all(SYNC_KINDS.map((k) => remote.list(k)))).flat();
+  const kinds = onReserveCopy() ? SYNC_KINDS.filter((kind) => kind !== 'project') : SYNC_KINDS;
+  const localRecs = (await Promise.all(kinds.map((k) => local.list(k)))).flat();
+  const remoteRecs = (await Promise.all(kinds.map((k) => remote.list(k)))).flat();
+  // What the notes may have lost to an older build (header).
+  let doubted: SyncPending['doubted'];
+  if (onReserveCopy() && meta.version === 0 && localRecs.some((r) => !isSingleton(r.kind))) {
+    const shared = loadSyncMeta(SYNC_NOTES_KEY);
+    if (shared.version === 1) {
+      meta = shared;
+      doubted = new Set([...meta.pendingPush, ...meta.pendingConflict, ...meta.pendingPull, ...Object.keys(meta.pendingLocal)]);
+    }
+  } else if (!onReserveCopy() && damaged(meta, localRecs)) doubted = 'all';
+  const arriving = !arrived(meta);
   // Read after the listing: a version it shows was noted before it was pushed.
   const sent = sentVersions();
   dropOldSent();
@@ -407,6 +432,7 @@ export async function runSync(
     local: new Map(Object.entries(meta.pendingLocal)),
     cloud: new Map(Object.entries(meta.cloud)),
     sent,
+    doubted,
   }, tombstoneCutoff());
   onPlan?.(plan);
   // Before anything is applied: a summary is never written, and a fetch that fails must fail
@@ -743,7 +769,7 @@ export async function runSync(
   // it keeps its copy. The bookmark is dated BEFORE that last read: an edit landing after the read
   // is then newer than the bookmark, and the next pass sees it as changed.
   const bookmark = new Date().toISOString();
-  const after = (await Promise.all(SYNC_KINDS.map((k) => local.list(k)))).flat();
+  const after = (await Promise.all(kinds.map((k) => local.list(k)))).flat();
   // Another tab may have pushed that edit already, so the cloud may hold either version.
   const sentByNow = sentVersions();
   for (const r of after) {
@@ -782,6 +808,7 @@ export async function runSync(
     else kept[key] = version;
   }
   saveSyncMeta({
+    version: 2,
     lastSyncedAt: bookmark,
     pendingPush: [...pendingPush],
     pendingJoined: [...pendingJoined],
@@ -854,6 +881,8 @@ export function makeConflictCopy(r: StoredRecord): StoredRecord {
 // Additive optional fields on one localStorage JSON object — readers default what's missing, so
 // no version/migration is needed (the schema-versioning pattern's additive rule).
 interface SyncMeta {
+  /** 0: nothing is written. 1: an older build's (`damaged`, header). 2: this one's. */
+  version: 0 | 1 | 2;
   lastSyncedAt: string;
   pendingPush: string[];
   /** Of those, the ones that hold a save made elsewhere (header). Without it, from an older build, all do. */
@@ -877,12 +906,14 @@ interface SyncMeta {
 const stringMap = (v: unknown): Record<string, string> =>
   Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).filter(([, s]) => typeof s === 'string'));
 
-function loadSyncMeta(): SyncMeta {
+function loadSyncMeta(name = metaKey()): SyncMeta {
   try {
-    const m = JSON.parse(localStorage.getItem(accountKey(SYNC_META_KEY)) ?? '{}') as Partial<SyncMeta>;
+    const text = localStorage.getItem(accountKey(name));
+    const m = JSON.parse(text ?? '{}') as Partial<SyncMeta>;
     const strings = (v: unknown): string[] =>
       Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : [];
     return {
+      version: text === null ? 0 : m.version === 2 ? 2 : 1,
       lastSyncedAt: typeof m.lastSyncedAt === 'string' && m.lastSyncedAt ? m.lastSyncedAt : EPOCH,
       pendingPush: strings(m.pendingPush),
       pendingJoined: strings(m.pendingJoined ?? m.pendingPush),
@@ -898,18 +929,18 @@ function loadSyncMeta(): SyncMeta {
       cloud: stringMap(m.cloud),
     };
   } catch {
-    return { lastSyncedAt: EPOCH, pendingPush: [], pendingJoined: [], pendingConflict: [], pendingPull: [], pendingLocal: {}, pullsOwed: false, bases: {}, cloud: {} };
+    return { version: 0, lastSyncedAt: EPOCH, pendingPush: [], pendingJoined: [], pendingConflict: [], pendingPull: [], pendingLocal: {}, pullsOwed: false, bases: {}, cloud: {} };
   }
 }
 
 function saveSyncMeta(meta: SyncMeta): void {
   try {
-    localStorage.setItem(accountKey(SYNC_META_KEY), JSON.stringify(meta));
+    localStorage.setItem(accountKey(metaKey()), JSON.stringify(meta));
   } catch {
     // Non-fatal — worst case the next sync re-checks records it already synced. A full store keeps
     // the bookmark and the debts before the per-record cloud versions, which fall back to it.
     try {
-      localStorage.setItem(accountKey(SYNC_META_KEY), JSON.stringify({ ...meta, cloud: {} }));
+      localStorage.setItem(accountKey(metaKey()), JSON.stringify({ ...meta, cloud: {} }));
     } catch {
       // As above.
     }
@@ -942,12 +973,12 @@ function sentKeys(): string[] {
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const name = localStorage.key(i);
-      if (name?.startsWith(`${SENT_KEY}-`) && name === accountKey(name.split('@')[0])) own.push(name);
+      if (name?.startsWith(`${sentKey()}-`) && name === accountKey(name.split('@')[0])) own.push(name);
     }
   } catch {
     // Storage is blocked: no tab has notes.
   }
-  return [accountKey(SENT_KEY), ...own];
+  return [accountKey(sentKey()), ...own];
 }
 
 /** Record key -> the versions any tab of this browser pushed lately. */
@@ -963,9 +994,9 @@ let tabId = uuid();
 function noteSent(key: string, version: string): void {
   // A key whose notes are all old may be dropped by any tab (`dropOldSent`) at any moment, so it is
   // never written again.
-  if (Object.keys(loadSent(accountKey(`${SENT_KEY}-${tabId}`))).length === 0) tabId = uuid();
+  if (Object.keys(loadSent(accountKey(`${sentKey()}-${tabId}`))).length === 0) tabId = uuid();
   // The shared key as well: it is the one a tab still open on an older build reads.
-  for (const name of [accountKey(`${SENT_KEY}-${tabId}`), accountKey(SENT_KEY)]) {
+  for (const name of [accountKey(`${sentKey()}-${tabId}`), accountKey(sentKey())]) {
     const sent = loadSent(name);
     sent[key] = { ...sent[key], [version]: Date.now() };
     try {
@@ -979,6 +1010,19 @@ function noteSent(key: string, version: string): void {
 /** Forget the notes of tabs that pushed nothing for `SENT_KEEP_MS`. */
 function dropOldSent(): void {
   for (const name of sentKeys().slice(1)) if (Object.keys(loadSent(name)).length === 0) localStorage.removeItem(name);
+}
+
+/** Has a pass over the reserve copy, in an older build, written this meta (header)? It owes pulls then,
+ *  or names as left in the cloud a version this library does not hold and owes nothing about. */
+function damaged(meta: SyncMeta, local: StoredRecord[]): boolean {
+  if (meta.version !== 1) return false;
+  if (meta.pendingPull.length > 0) return true;
+  const owed = new Set([...meta.pendingPush, ...meta.pendingConflict, ...Object.keys(meta.pendingLocal)]);
+  return local.some((l) => {
+    const key = recordKey(l), left = meta.cloud[key];
+    return !isSingleton(l.kind) && !l.deleted && l.updatedAt <= meta.lastSyncedAt && left !== undefined
+      && left !== l.updatedAt && !owed.has(key);
+  });
 }
 
 function arrived(meta: SyncMeta): boolean {

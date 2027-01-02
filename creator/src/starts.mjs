@@ -9,7 +9,7 @@ import { showIn } from './backup.mjs';
 import { openBridge } from './bridge.mjs';
 import { asksFor, inLetters, leftOut, READ, sorted, topOf } from './elsewhere.mjs';
 import { fieldsOf, hasBrokenList, withDefault } from './handedit.mjs';
-import { marked } from './layers.mjs';
+import { marked, markedAnew } from './layers.mjs';
 import kits from './shared/kits.json' with { type: 'json' };
 import { toCsv } from './tables.mjs';
 import { OUTSIDE, readZip } from './zip.mjs';
@@ -255,7 +255,8 @@ export async function maker() {
 
 /**
  * Writes graphics as folders of a project. All of them, or none.
- * @param {{ name: string, files?: Map<string, Buffer>, template?: object, type?: string, place?: { set: string, layer: number, shared?: boolean } }[]} graphics `place`: for one of a set
+ * @param {{ name: string, files?: Map<string, Buffer>, template?: object, type?: string, place?: { set: string, layer: number, shared?: boolean }, layer?: number }[]} graphics `place`: for one of a set.
+ *   `layer`: for one of a backup, as its file says it
  * @param {{ make: typeof maker, progress?: (done: number, all: number) => void, used?: string[] }} options `used` as for `freeName`
  * @returns {Promise<string[]>} the folders
  */
@@ -266,7 +267,8 @@ export async function write(project, graphics, { make = maker, progress = () => 
     for (const [i, one] of graphics.entries()) {
       progress(i + 1, graphics.length);
       const folder = await freeName(project, one.name, used);
-      const template = one.place ? { ...one.template, html: marked(one.template.html, one.place, folder) } : one.template;
+      const html = one.place ? marked(one.template.html, one.place, folder) : one.layer !== undefined && one.template ? markedAnew(one.template.html, folder, one.layer) : one.template?.html;
+      const template = one.template && { ...one.template, html };
       const files = one.files ?? await open.files(template ?? await open.scaffold(one));
       // Its page as it came: the mistake is found by the check, and can be repaired there.
       if (template?.html && hasBrokenList(template.html)) for (const at of files.keys()) if (/^[^/]+\.html$/i.test(at) && at !== 'controlpanel.html') files.set(at, Buffer.from(template.html));

@@ -220,7 +220,7 @@ export function setCssVariable(css: string, name: string, value: string): string
     const re = new RegExp(`(--${escapeRe(name)}\\s*:)\\s*[^;}]*`, 'i');
     let newBody: string;
     if (re.test(root.body)) {
-      newBody = root.body.replace(re, `$1 ${value}`);
+      newBody = root.body.replace(re, (_, declared: string) => `${declared} ${value}`);
     } else {
       const trimmed = root.body.replace(/\s*$/, '');
       const sep = trimmed.endsWith(';') || trimmed === '' ? '' : ';';

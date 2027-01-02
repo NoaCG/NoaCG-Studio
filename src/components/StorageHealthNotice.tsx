@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { durableStoreHealth } from '../model/durableStore';
+import { HELD_BY_ANOTHER_PAGE } from '../model/reserveWords';
 import { useNoticeHeight } from './useNoticeHeight';
 
 /**
@@ -42,7 +43,7 @@ export default function StorageHealthNotice() {
           {!degraded
             ? `${unreadable === 1 ? 'One saved item is' : `${unreadable} saved items are`} not shown. Nothing was deleted, and everything else works as usual.`
             : wedged
-            ? 'Browser storage did not respond, so saved graphics are not shown - they are untouched, not lost. Anything you make now may not be here after a reload: export what you want to keep.'
+            ? `Browser storage did not respond, so saved graphics are not shown - they are untouched, not lost. Anything you make now may not be here after a reload: export what you want to keep.${HELD_BY_ANOTHER_PAGE ? ' Then quit this browser and open it again (on iPhone or iPad, swipe it away first).' : ''}`
             : 'This browser blocks its main storage, so saving falls back to a small reserve (about 5 MB). Large graphics may not fit - export what you want to keep.'}
         </p>
         <a href="/app?diag=1" target="_blank" rel="noreferrer">

@@ -39,7 +39,7 @@ import { actionArgsOf, actionSchemaOf, migrateToTyped, nativeOf, readJson, readO
 import type { JsonValue } from './productionData';
 import { findHeld, heldReader, readHeld, readRecords, replaceHeld, sameStored, storedAsRead, storedCopy, writeHeld, type DurableValue } from './heldRecords.ts';
 import { canAuthorAccount, conditionalDurableWrite, durable, rebasedDurableSet, hasPendingShowsRebase, buildApart, isBuildingApart, isDurableStoreActive, type ConditionalWriteResult } from './durableStore';
-import { cueFieldsKey, cueTextKey, rundownSlice, replaceRundown, RUNDOWN_CHANGED, type RundownSlice } from './rundownHistory';
+import { sameValue, cueFieldsKey, cueTextKey, rundownSlice, replaceRundown, RUNDOWN_CHANGED, type RundownSlice } from './rundownHistory';
 import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId } from './cueDraftCommit';
 import type { OwedCueEdit } from './owedCueEdit';
 import type { TeamCueDraftText } from './teamShowMerge';
@@ -47,6 +47,7 @@ import type { DashboardPage } from './dashboardPages';
 import { takeBack, type PagesEdit, type PagesStep } from './dashboardEdit.ts';
 import { comingBack, putBackMade, takeOutMade, type CueStays, type MadeCues, type MadeStep, type NewCue } from './buttonCue.ts';
 import { uuid } from './id';
+import { storageFull } from './reserveWords';
 import { addPoolCopy, alsoInOf, keepAlsoInScenes, pruneAlsoIn, renamePoolGraphic, sceneCueMap, sceneCopyRefusal, sceneRoleOf, sceneSnapshot, separateSceneGraphics, type SceneCopyGuard, type SceneSnapshot } from './obsScenes';
 import { JOIN_PAGE_LIMITS } from './joinPage';
 import { readQuestions, setQuizRevealed, setWordHidden, type ShowQuestion } from './questions';
@@ -94,6 +95,7 @@ import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
 import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyCompanionControl, emptyHttpControl, emptyMidiControl, emptyObsSceneControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, readLocked, readWanted, type ControlRecord, type HeldControlV1, type WantedFileV1, type OscDestination } from './controlCue.ts';
 import { allowedBy, holdControl, shownControl, unlockedBy, type ControlVerb, type HeldTestSent, type SeenCue } from './heldCue.ts';
 import { practised } from './practicePage.ts';
+import { setStaysOn } from './staysOn.ts';
 import { DEFAULT_PLAYOUT_LAYER, graphicLayer, MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, nextFreeLayer, sceneCopyLayer, seedValues } from './poolGraphic.ts';
 export { DEFAULT_PLAYOUT_LAYER, graphicLayer, MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, nextFreeLayer, seedValues };
 import { completePlace, cueSourceOf, OGRAF_NO_LAYER, isOgrafCue, isOgrafItem, carriedCues, landTyped, ografDeclaration, ografManifestRefusal, ografStartValues, sourceMatches, type OgrafItemData, type OgrafPlace } from './ografItem.ts';
@@ -902,7 +904,7 @@ function storePersonal(write: () => DurableValue): string | null {
     notifyDataChanged(teamOnly);
     return null;
   } catch {
-    return 'Browser storage is full — remove a graphic from the show or delete an old show.';
+    return storageFull('Browser storage is full — remove a graphic from the show or delete an old show.');
   }
 }
 
@@ -1198,7 +1200,7 @@ export function upsertShows(shows: Show[]): string | null {
 export function addGraphicToShow(
   showId: string,
   added: SpxTemplate,
-  opts?: { graphicId?: string | null; pick?: { catalog?: string }; into?: string; defaultCue?: true },
+  opts?: { graphicId?: string | null; pick?: { catalog?: string }; into?: string; defaultCue?: true; layer?: number },
 ): { shows: Show[]; cueId: string | null; error: string | null } {
   if (canAuthorAccount() && !readEditable().some((s) => s.id === showId && !s.deleted)) return { shows: loadShows(), cueId: null, error: 'That show no longer exists.' };
   const entries = opts?.graphicId && !opts.pick && !opts.defaultCue ? (graphicById(opts.graphicId)?.entries ?? []) : [];
@@ -1249,6 +1251,8 @@ export function addGraphicToShow(
       ...(existing >= 0 && show.graphics[existing].sceneRole ? { sceneRole: show.graphics[existing].sceneRole } : {}),
       // And the Basics tile it came from, so the tile still finds it (./basics.ts).
       ...(existing >= 0 && show.graphics[existing].basics ? { basics: show.graphics[existing].basics } : {}),
+      // And that its picture stays on when the next one comes (./staysOn.ts).
+      ...(existing >= 0 && show.graphics[existing].staysOn ? { staysOn: true as const } : {}),
       // Which LIBRARY record this copy came from, when the document was a saved graphic - the
       // link the hosted control page follows to publish that graphic's entries.
       ...(opts?.graphicId ? { graphicId: opts.graphicId } : {}),
@@ -1256,7 +1260,8 @@ export function addGraphicToShow(
       // operator chose — re-adding an edited graphic must not silently move it off its layer
       // mid-show. A NEW graphic takes the next free number from 20 up, so no two graphics of a
       // production ever start on one layer: sharing one is the operator's own choice.
-      layer: existing >= 0 ? graphicLayer(show.graphics[existing]) : nextFreeLayer(show.graphics),
+      // `layer` is the caller's own: new pictures under one that stays on (./staysOn.ts).
+      layer: existing >= 0 ? graphicLayer(show.graphics[existing]) : opts?.layer ?? nextFreeLayer(show.graphics),
     };
     if (!seeds.length) show.graphics[existing] = graphic;
     else {
@@ -3023,11 +3028,11 @@ export function setOnlyPressed(showId: string, cueIds: readonly string[], on: bo
 export function setCueShortcut(showId: string, cueId: string, value: string | null, options: { move?: boolean } = {}): { shows: Show[]; error: string | null } {
   return patchShowChecked(showId, show => {
     const cue = show.cues?.find(c => c.id === cueId);
-    if (!cue) throw new Error('This cue was removed.');
+    if (!cue) return 'This cue was removed.';
     const key = value === null ? null : normalizeCueShortcut(value);
-    if (value !== null && !key) throw new Error('That key cannot be a shortcut.');
+    if (value !== null && !key) return 'That key cannot be a shortcut.';
     const holders = key ? cueShortcutHolders(show.cues ?? [], cueId, key) : [];
-    if (holders.length && !options.move) throw new Error(`Used by ${holders[0].label}`);
+    if (holders.length && !options.move) return `Used by ${holders[0].label}`;
     for (const holder of holders) delete holder.hotkey;
     if (key) cue.hotkey = key; else delete cue.hotkey;
     return true;
@@ -3636,9 +3641,9 @@ export function removeDatasetColumn(showId: string, datasetId: string, columnKey
  * binding is by name (`datasetValuesForFields`), so a spreadsheet whose columns are already
  * called "Question" / "Answer A" binds to the quiz boards with no mapping step, and one whose
  * columns are called something else says so instead of pretending. What lands is ORDINARY
- * dataset rows — editable, synced with the production, with no link back to the file. There is
- * deliberately no "re-import from source": a live file dependency would put the show's data
- * somewhere the show does not travel.
+ * dataset rows — editable, synced with the production, with no link back to the file: a live file
+ * dependency would put the show's data somewhere the show does not travel. A newer version of the
+ * file replaces the table instead (`replaceShowDataset`).
  *
  * `kind` stays 'generic' unless the caller says otherwise, because kind only picks starter
  * columns and an import brings its own.
@@ -3677,6 +3682,18 @@ export function importShowDataset(
     return true;
   });
   return { shows, datasetId, error: null };
+}
+
+/** What a replace says when the table is no longer the one that was asked about. */
+export const TABLE_CHANGED = 'The table changed meanwhile.';
+/** One table for another of the same identity (./tableReplace.ts), only while it is still `was`, also where another
+ *  tab saved since. */
+export function replaceShowDataset(showId: string, was: ShowDataset, now: ShowDataset): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    if (!sameValue(datasetOf(show, was.id), was)) return TABLE_CHANGED;
+    show.datasets = show.datasets!.map((ds) => (ds.id === was.id ? structuredClone(now) : ds));
+    return true;
+  }, true);
 }
 
 /**
@@ -4674,6 +4691,12 @@ export function setCueLayer(showId: string, cueId: string, layer: number): { sho
   });
 }
 
+/** Whether an uploaded picture stays on air when the next one is taken (./staysOn.ts), in one write. */
+export function setCueStaysOn(showId: string, cueId: string, on: boolean): { shows: Show[]; error: string | null } {
+  const id = uuid();
+  return patchShowChecked(showId, (show) => setStaysOn(show, cueId, on, { id, onAir: sceneAirCues.get(show.id)?.().has(cueId) ?? false }));
+}
+
 export function moveShowGraphic(showId: string, graphicId: string, dir: -1 | 1): Show[] {
   const all = readEditable();
   const show = all.find((s) => s.id === showId);
@@ -4891,8 +4914,8 @@ export function setShowOutputSetup(showId: string, setup: ProductionOutputSetup)
     return true;
   });
 }
-export function setCueAccentColor(showId: string, cueId: string, color: string | null): Show[] {
-  return patchShow(showId, show => {
+export function setCueAccentColor(showId: string, cueId: string, color: string | null): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, show => {
     const cue = show.cues?.find(c => c.id === cueId);
     if (!cue) return false;
     const value = accentColor(color);

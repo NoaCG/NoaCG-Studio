@@ -123,7 +123,7 @@ reach users: a package an agent made can be shared, reviewed and installed by an
   admin's per-account switch), as the gallery's publish did. All access goes through
   `security definer` functions; the table itself grants nothing to clients.
 - **D10: states.** `in_review`, `live`, `not_accepted`, `withdrawn`, `taken_down`, and `replaced`
-  (a live version an approved update superseded). The maker reads In review, Live, Not accepted
+  (a live version an approved update superseded). The maker reads In review, Published, Not accepted
   (with the reason), Withdrawn, Taken down (with the reason). A refusal by the automatic checks is
   not a state: nothing was sent.
 - **D11: an update is a new version of the same pack.** It is checked and reviewed like a first
@@ -251,13 +251,13 @@ before still playing.
 
 ### AC-10: The maker withdraws a pack at once
 
-Withdraw on a Your packs row takes an In review or Live pack off the review queue or the shelf at
+Withdraw on a Your packs row takes an In review or Published pack off the review queue or the shelf at
 once, with no review, and leaves installs untouched. Scenario: withdraw a live pack, find it gone
 from another account's shelf, and find an install of it still playing.
 
 ### AC-11: The maker submits an update as a new version
 
-Submit an update on a Live row opens the same picker and sheet. The update goes through AC-7 and
+Submit an update on a Published row opens the same picker and sheet. The update goes through AC-7 and
 AC-8; the live version stays on the shelf until the update is approved and is then replaced.
 Installed copies never change (D11). Scenario: update a live pack, see the old card still
 offered, approve the update, see the new card in its place, and find an install of the old

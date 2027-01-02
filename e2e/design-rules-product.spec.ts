@@ -12,6 +12,8 @@
 // covers: src/{model/designRules.ts,validation/{designRulesWarnings,readabilityCheck,tickerCheck}.ts}
 
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { chooseNoacgAgent, openAiSetup } from './_ai-step';
 import { bootstrapGraphic, openExportWindow } from './_create';
 import { settleDurableWrites, awaitDurableReady } from './_durable';
@@ -330,6 +332,23 @@ test('the computed floors scale off the template frame: 16:9 = 9:16, 720p smalle
   // frame is not on a 720 one. Asserting the absence is stronger than asserting a number, because
   // a floor that stopped scaling would keep warning here.
   expect(floors.hd720).toBeNull();
+});
+
+test('an imported drawing is warned about words over bare picture, and not about words on its own bar (#5424)', async ({ page }) => {
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const warned = (file: string) => page.evaluate(async (markup) => {
+    const { importSvgMarkup } = await __noacgImport('/src/assets/svgImport.ts');
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { initialDraft, mergeDraft, buildDraftTemplate } = await __noacgImport('/src/components/wizard/draft.ts');
+    const { svgDraftFromImport } = await __noacgImport('/src/components/wizard/import/draft.ts');
+    const { checkTemplateLegibility } = await __noacgImport('/src/validation/designRulesWarnings.ts');
+    const patch = svgDraftFromImport(importSvgMarkup(markup), { resolution: { width: 1920, height: 1080 }, previous: { name: '', designSvg: null } });
+    const template = buildDraftTemplate(variantsFor('imported-design').find((v) => v.id === 'svg01')!, mergeDraft(initialDraft(), patch));
+    return (await checkTemplateLegibility(template, null)).filter((w) => w.rule === 'legibility-protection').length;
+  }, readFileSync(fileURLToPath(new URL(file, import.meta.url)), 'utf8'));
+  for (const onBar of ['../docs/svg-samples/lower-third.svg', './fixtures/svg-corpus/figma-frame-export-lower-third.svg', './fixtures/svg-corpus/illustrator-owner-quiz-board-rotated.svg']) expect(await warned(onBar), onBar).toBe(0);
+  expect(await warned('./fixtures/svg-corpus/student-unboxed-live-strap.svg')).toBe(2);
 });
 
 test('the size floors are ONE choice with three answers, and each says what it permits', async ({ page }) => {

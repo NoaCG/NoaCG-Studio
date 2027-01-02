@@ -70,21 +70,36 @@ function gifEnds(b: Buffer): boolean {
   return at < b.length;
 }
 
+/** Whether an AVIF holds all of its boxes: a length, a name and what is in it. */
+function avifEnds(b: Buffer): boolean {
+  let at = 0;
+  // A length of 0 means up to the end of the file, and 1 that the real one follows, for files over 4 GB.
+  while (at + 8 <= b.length) {
+    const length = b.readUInt32BE(at);
+    if (length === 0) return true;
+    if (length < 8) return false;
+    at += length;
+  }
+  return at === b.length;
+}
+
 /** The type of a whole picture, read off its bytes, or null. The end counts as well as the start: a
  *  file still being written begins like a picture too. */
-export function pictureType(b: Buffer): 'png' | 'jpg' | 'webp' | 'gif' | null {
+export function pictureType(b: Buffer): 'png' | 'jpg' | 'webp' | 'gif' | 'avif' | null {
   const ascii = (from: number, to: number) => b.toString('latin1', from, to);
   if (ascii(0, 8) === '\x89PNG\r\n\x1a\n') return pngEnds(b) ? 'png' : null;
   if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return jpegEnds(b) ? 'jpg' : null;
   if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return b.length >= b.readUInt32LE(4) + 8 ? 'webp' : null;
   if (/^GIF8[79]a$/.test(ascii(0, 6))) return gifEnds(b) ? 'gif' : null;
+  if (/^ftypavi[fs]$/.test(ascii(4, 12))) return avifEnds(b) ? 'avif' : null;
   return null;
 }
 
-/** The same picture as WebP, transparency kept, or null when it cannot be made or saves nothing. */
+/** The same picture as WebP, transparency kept, or null when it cannot be made or saves nothing. An AVIF
+ *  always becomes one: the package has no place for it, and older playout browsers cannot show it. */
 async function asWebp(bytes: Buffer, type: string): Promise<{ webp: Buffer; scaledTo?: string } | null> {
-  // An animated PNG would keep only its first frame.
-  if (!['png', 'jpg'].includes(type) || (type === 'png' && bytes.includes('acTL'))) return null;
+  // An animated PNG or AVIF would keep only its first frame.
+  if (!['png', 'jpg', 'avif'].includes(type) || (type === 'png' && bytes.includes('acTL')) || bytes.subarray(4, 12).equals(Buffer.from('ftypavis'))) return null;
   const context = await launchBrowser().then((b) => b.newContext({ offline: true, serviceWorkers: 'block' })).catch(() => null);
   if (!context) return null;
   try {
@@ -108,7 +123,7 @@ async function asWebp(bytes: Buffer, type: string): Promise<{ webp: Buffer; scal
     })(), PATIENCE_MS, 'Making the picture smaller');
     // A browser that cannot write WebP answers with a PNG.
     const webp = made.startsWith('data:image/webp;base64,') ? Buffer.from(made.slice(made.indexOf(',') + 1), 'base64') : null;
-    return webp && webp.length < bytes.length && pictureType(webp) ? { webp, scaledTo } : null;
+    return webp && (type === 'avif' || webp.length < bytes.length) && pictureType(webp) ? { webp, scaledTo } : null;
   } catch {
     return null;
   } finally {
@@ -173,8 +188,9 @@ export async function addPicture(file: string, dir: string): Promise<AddedPictur
   if (stat.size > READS) throw tooLarge();
   const original = await fs.readFile(source);
   const kind = pictureType(original);
-  if (!kind) throw new UsageError(`${file} is not a whole PNG, JPEG, WebP or GIF picture.`);
-  const smaller = original.length > LARGE ? await asWebp(original, kind) : null;
+  if (!kind) throw new UsageError(`${file} is not a whole PNG, JPEG, WebP, GIF or AVIF picture. Save it as PNG first.`);
+  const smaller = original.length > LARGE || kind === 'avif' ? await asWebp(original, kind) : null;
+  if (kind === 'avif' && !smaller) throw new UsageError(`${file} is an AVIF picture that cannot be turned into WebP here. Save it as PNG first.`);
   const bytes = smaller?.webp ?? original;
   if (bytes.length > MOST) throw tooLarge();
 

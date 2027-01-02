@@ -3,6 +3,7 @@
 import { dress, load, picture } from './basics.mjs';
 import { creator } from './bridge.mjs';
 import { above, by, fresh, icon, make } from './dom.mjs';
+import { drawScreen, startScreen } from './screen.mjs';
 
 const REFRESH = 'M13 5.5A5.5 5.5 0 1 0 13.5 9M13.5 2.5v3.3h-3.3';
 
@@ -12,13 +13,31 @@ let view = null;
 /** What a person could ask for first. A click writes it into the message, where it can still be changed. */
 const EXAMPLES = ['A lower third for the host and guests of a talk show', 'A score bug with a match clock for ice hockey', 'A starting soon screen with a countdown'];
 
+function write(text) {
+  const message = by('message');
+  // As typed: the program keeps an unsent message, and the person can take this back.
+  message.focus();
+  message.select();
+  document.execCommand('insertText', false, text);
+}
+
 /** The ways to start, beside the message and on an empty canvas. */
 const ways = () => [
   make('button', { type: 'button', onclick: () => { by('add').hidePopover(); void act('files'); } }, 'Files'),
+  make('button', { type: 'button', onclick: () => { by('add').hidePopover(); void fromFile(); } }, 'Make a template from a file or picture'),
   make('button', { type: 'button', onclick: () => { by('add').hidePopover(); void openKits(); } }, 'Templates'),
   make('button', { type: 'button', title: 'A template that was made elsewhere, as a ZIP or an HTML file', onclick: () => { by('add').hidePopover(); void act('files', true); } }, 'SPX, OGraf, CasparCG or HTML'),
   make('button', { type: 'button', onclick: () => { by('add').hidePopover(); by('message').focus(); void act('ask', true); } }, 'Ask me questions first'),
 ];
+
+/** A finished graphic of the person's own: the file, where it stands, and words that can be sent as they are. */
+async function fromFile() {
+  const { id } = view.project;
+  const came = await act('finished');
+  // Words that the person typed stay, and a project opened meanwhile gets none.
+  if (!came || view.project?.id !== id || by('message').value.trim()) return;
+  write(came > 1 ? 'Make these graphics into templates. Keep their look, and let me change their texts.' : 'Make this graphic into a template. Keep its look, and let me change its texts.');
+}
 
 function drawGiven() {
   const { given, ask, dropped, brand, newer, book } = view;
@@ -109,6 +128,7 @@ async function openKits() {
     make('div', { class: 'row' }, make('h2', {}, 'Templates'), make('span', { class: 'space' }), shut()),
     make('div', { class: 'grid' }, kits.map((kit) => make('button', { type: 'button', onclick: () => openKit(kit) }, kit.looks ? make('i', { class: 'four' }, drawn(by('kits'), kit, 'Title', 'Name', 'List', 'Starting soon')) : cover(faceOf(kit)), make('span', {}, kit.name)))),
   );
+  by('kits').closedBy = 'any';
   if (!by('kits').open) by('kits').showModal();
   void show(kits.filter((kit) => !kit.looks).map(faceOf));
 }
@@ -152,7 +172,10 @@ function openKit(kit) {
   const chosen = () => [...form.querySelectorAll('[type=checkbox]:checked')].map((input) => input.value);
   const count = () => { add.textContent = `Add ${chosen().length}`; add.disabled = !chosen().length; };
   form.addEventListener('change', count);
+  // From the first choice on a click outside would throw something away.
+  form.addEventListener('input', () => { by('kits').closedBy = 'closerequest'; });
   count();
+  by('kits').closedBy = 'any';
   by('kits').replaceChildren(form);
   if (!by('kits').open) by('kits').showModal();
   if (!look) void show(kit.set ? [kit.set] : kit.graphics.map((one) => one.design));
@@ -176,15 +199,10 @@ async function drawBasics() {
  *  @param {(files: File[]) => Promise<unknown>} add */
 export function startMaterial(ask, add) {
   act = ask;
+  startScreen(ask);
   by('add').append(...ways());
   by('starts').append(...ways());
-  by('examples').append(...EXAMPLES.map((text) => make('button', { type: 'button', class: 'chip', onclick: () => {
-    const message = by('message');
-    // As typed: the program keeps an unsent message, and the person can take this back.
-    message.focus();
-    message.select();
-    document.execCommand('insertText', false, text);
-  } }, text)));
+  by('examples').append(...EXAMPLES.map((text) => make('button', { type: 'button', class: 'chip', onclick: () => write(text) }, text)));
   above(by('more'), by('add'));
 
   const take = (files) => { if (files.length && view?.project) void add([...files]); };
@@ -215,6 +233,7 @@ export function drawMaterial(next, graphic) {
   }
   by('fields').dataset.of = graphic?.name ?? '';
   drawGiven();
+  drawScreen(view);
   void drawBasics();
   void drawData(graphic);
 }

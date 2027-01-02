@@ -88,8 +88,10 @@ try {
   await pause(700);
   assert.deepEqual([(await view()).graphics.length, await window.locator('#picture iframe').count(), await drawing('sketch')()], [0, 0, true]);
   assert.equal(await moves('sketch'), true);
+  await until(() => window.textContent('#now'), 'Stand-in: checking “Strap”');
   await see('1c still being made');
   step(3);
+  await until(() => window.textContent('#now'), 'Stand-in: changing “Strap”');
   await pause(700);
   assert.equal(await window.locator('#picture iframe').count(), 0);
   step(4);
@@ -189,9 +191,12 @@ try {
   await until(async () => (await view()).state, 'idle');
   await until(nothing, true);
   assert.equal(await window.isVisible('#empty:has-text("Your graphics appear here.")'), true);
+  await window.waitForSelector('#attention:has-text("Stopped"):has-text("Nothing was made yet.")');
   await see('4c stopped');
-  await say('Work step by step on a lower third');
+  // The same message again, with one press.
+  await window.click('#attention button:has-text("Try again")');
   await until(async () => (await view()).building, 'draft');
+  await until(() => window.isVisible('#attention'), false);
   await window.emulateMedia({ reducedMotion: 'reduce' });
   await until(drawing('sketch'), true);
   await pause(1500);

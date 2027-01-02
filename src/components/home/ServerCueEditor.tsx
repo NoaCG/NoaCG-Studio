@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { casparRouted } from '../../model/controlCue';
+import { useKeyCap } from '../playoutKeys';
 import {
   loadShows,
   MAX_PLAYOUT_LAYER,
@@ -134,6 +135,7 @@ export default function ServerCueEditor({
   /** The production's loudness target for Normalize, in LUFS; absent is the default. */
   loudnessTarget?: number;
 }) {
+  const pauseKey = useKeyCap('verb:pause-toggle');
   /** The channel it is set to play on, for the pick. */
   const channel = channelOf(playoutSettings, item);
   const media = item.kind === 'media';
@@ -290,7 +292,7 @@ export default function ServerCueEditor({
       {media && live && (
         <div className="row pd-clip-transport" data-testid="playout-clip-transport">
           <button onClick={() => onTransport('pause')} data-testid="playout-pause">
-            ⏸ Pause <kbd>P</kbd>
+            ⏸ Pause {pauseKey && <kbd>{pauseKey}</kbd>}
           </button>
           <button onClick={() => onTransport('resume')} data-testid="playout-resume">
             ▶ Resume

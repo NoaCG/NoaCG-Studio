@@ -45,7 +45,7 @@ needs except the agents. Run `node scripts/build-shared.mjs` before it. `scripts
 | `src/shell-path.mjs` | On a Mac and Linux, the folders of programs that only the person's shell knows |
 | `src/looks.mjs` | Which graphic the agent saw a picture of |
 | `src/programs.mjs` | Ends every program that an agent left running |
-| `src/brought.mjs` | The settings in a project's folder that would start programs with an agent or with Git |
+| `src/brought.mjs` | The settings in a project's folder that would start programs with an agent or with Git, and its links that lead out of it |
 | `src/log.mjs` | The log that a person can add to a report. It takes single words and numbers only, never a text |
 | `app/place.mjs` | Where the window was, how large, and how large everything in it is |
 | `app/right-click.mjs` | What the right mouse button offers |
@@ -86,6 +86,7 @@ The agent is told about both with its next message.
 ## What a person brings
 
 A Photoshop file stays where it is: its layers, its finished picture and a report come into `material` as a folder.
+An Illustrator file comes as the PDF that it holds.
 Files that are added, dropped or pasted are copied into `material` in the project, so undo and every
 agent know them. A table is kept there as CSV. `material/data.json` says which graphic follows which
 table and row, in the form that `src/material.mjs` tells the agent, so an agent can connect a graphic
@@ -191,6 +192,9 @@ program again after every change, and the Linux package belongs to the computer'
   name for each start, because the person's settings for the same name would be mixed in. What that agent does not name
   does not exist for it: no commands, no tools of other servers or files. OpenCode finds what to ask about a command by
   the names of commands in it, and a line without one, such as `> file`, ran without a question.
+- Since its version 2, OpenCode keeps the answer "always" for later starts, and a person can have given it in OpenCode's
+  own window. Creator's settings turn that off, so there each question is asked anew. That version also takes other
+  arguments (`later` in `src/agents.mjs`), and some of its commands leave a server running unless they say `--standalone`.
 - OpenCode tells of its modes among its settings, not as modes. It leaves the arguments of a NoaCG tool out of its
   question and tells them a moment later, so Creator waits up to two seconds. Outside the project it asks twice: for the
   folder and then for the change. A no ends the turn.

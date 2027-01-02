@@ -215,6 +215,8 @@ export interface ResolvedOptions {
   sizeScale: number;
   typeScale: number;
   zone: Zone9;
+  /** Somebody chose `zone`; otherwise it is the design's default. */
+  zoneChosen: boolean;
   nudge: { x: number; y: number };
   /** How far a bottom zone sits above the frame's edge, as a fraction of its height. */
   bottomInset: number;
@@ -591,6 +593,7 @@ export function resolveOptions(variant: TemplateVariant, options: WizardOptions 
     sizeScale: options.sizeScale ?? 1,
     typeScale: options.typeScale ?? 1,
     zone: options.zone ?? variant.defaultZone,
+    zoneChosen: !!options.zone,
     nudge: options.nudge ?? { x: 0, y: 0 },
     bottomInset: bottomInsetOf(variant),
     animation: {

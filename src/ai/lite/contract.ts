@@ -1475,7 +1475,7 @@ export function liteRepairInstructions(errors: readonly string[]): string[] {
     const detail = separator === -1 ? '' : error.slice(separator + 1);
     const guidance = REPAIR_GUIDANCE[code];
     const text = guidance
-      ? guidance.replace(/\{detail\}/g, detail)
+      ? guidance.replace(/\{detail\}/g, () => detail)
       : `Change the decision so it satisfies the rule "${error}".`;
     if (seen.has(text)) continue;
     seen.add(text);

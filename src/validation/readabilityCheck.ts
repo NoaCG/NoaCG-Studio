@@ -25,7 +25,8 @@
 // HONEST LIMITS, stated rather than papered over:
 // - Contrast is measured against the nearest ancestor's solid background-color, or against a
 //   SLAB PAINTED ON THAT ANCESTOR'S ::before / ::after (resolveBacking below states exactly
-//   which pseudo-layers count and which do not). A url() image, a frosted glass panel, a faint
+//   which pseudo-layers count and which do not), or for a text in an SVG the shape drawn behind
+//   it (shapeBacking). A url() image, a frosted glass panel, a faint
 //   tint or a fully transparent stack (text straight over footage) is UNKNOWABLE here, so no
 //   ratio is reported - instead the PROTECTION rule asks whether such text carries a panel,
 //   gradient scrim, text-shadow or stroke detectable from computed style (WARN in v1: the owner
@@ -380,6 +381,130 @@ function pseudoBacking(
   return quadCoversRect(paintedQuad(box, m, origin), textRect) ? { z, paint } : null;
 }
 
+/** Paint fainter than this does not change the colour under it enough to matter. */
+const FAINTEST = 0.05;
+
+/** What an SVG keeps for use elsewhere and never paints where it stands. */
+const UNPAINTED = 'defs, clipPath, mask, pattern, marker, symbol';
+
+/** What a `url(#id)` in a style points at, in the same drawing. */
+function referenced(value: string, root: Element): Element | null {
+  const id = /url\(["']?[^"')]*#([^"')]+)/.exec(value)?.[1];
+  return id ? root.ownerDocument.getElementById(id) : null;
+}
+
+/** The opacity of a gradient's most opaque stop. The stops can stand in a gradient it refers to. */
+function strongestStop(gradient: SVGGradientElement, win: Window): number {
+  let from: Element | null = gradient;
+  for (let i = 0; from && !from.querySelector('stop') && i < 8; i += 1) {
+    from = referenced(`url(${(from as SVGGradientElement).href?.baseVal ?? ''})`, gradient);
+  }
+  return Math.max(0, ...Array.from(from?.querySelectorAll('stop') ?? []).map((stop) => {
+    const cs = win.getComputedStyle(stop);
+    return (parseColor(cs.stopColor)?.a ?? 1) * parseFloat(cs.stopOpacity);
+  }));
+}
+
+/** Does a filter leave the shape itself as it was painted? A shadow does, the usual filter of a bar. */
+function keepsPaint(filter: string, root: Element): boolean {
+  if (!filter || filter === 'none' || /^drop-shadow\((?:[^()]|\([^()]*\))*\)$/.test(filter)) return true;
+  // Drawing programs write a shadow out in steps, and put the shape over it in the last one.
+  const last = /^url\([^)]*\)$/.test(filter) ? referenced(filter, root)?.lastElementChild : null;
+  const top = last?.localName === 'feMerge' ? last.lastElementChild : last;
+  if (!top || (last?.getAttribute('mode') ?? 'normal') !== 'normal' || (last?.getAttribute('operator') ?? 'over') !== 'over') return false;
+  const input = top.getAttribute('in') ?? (top.previousElementSibling || top !== last ? '' : 'SourceGraphic');
+  return input === 'SourceGraphic' && /^fe(?:Blend|Composite|MergeNode|DropShadow)$/.test(top.localName);
+}
+
+/**
+ * THE DRAWN SHAPE BEHIND AN SVG TEXT, or null (#5424). In a drawing the bar is a sibling of the
+ * text, painted before it, so no ancestor holds it. It is the last shape before the text in the
+ * document whose fill lies behind all of it. A shape with a clip, a mask, a blend or a filter of its
+ * own (a shadow apart) is no panel, because what of it shows is not known here, and neither is a
+ * picture, a pattern or a `use`, which can be see-through anywhere. With one of those, a faint shape,
+ * a line or a shape behind a part
+ * of the text painted over the panel, the panel counts and its colour does not.
+ *
+ * Opacity counts up to what the shape and the text have in common: a group that fades both in says
+ * nothing about one against the other, as it does not for a panel that holds its text.
+ */
+function shapeBacking(text: SVGElement, textRect: DOMRect, win: Window): Backing | null {
+  let root = text.ownerSVGElement;
+  while (root?.ownerSVGElement) root = root.ownerSVGElement;
+  if (!root) return null;
+  // The text's own box, so a turned line is asked about where it stands and not in its upright hull.
+  // It reaches above the capitals and below the baseline, where a close bar need not.
+  const own = (text as SVGGraphicsElement).getBBox?.();
+  const toScreen = own?.width && own.height ? (text as SVGGraphicsElement).getScreenCTM() : null;
+  const box = own && toScreen ? own : textRect;
+  const air = box.height * 0.12;
+  const points: DOMPoint[] = [];
+  for (let i = 0; i <= 4; i += 1) {
+    for (let j = 0; j <= 2; j += 1) {
+      const p = new DOMPoint(box.x + box.width * (0.005 + 0.2475 * i), box.y + air + ((box.height - air * 2) * j) / 2);
+      points.push(toScreen ? p.matrixTransform(toScreen) : p);
+    }
+  }
+  const shapes = Array.from(root.querySelectorAll<SVGGraphicsElement>('rect, path, circle, ellipse, polygon, polyline, line, image, use'));
+  // Something later behind the text that is no panel itself: the colour there is not the panel's alone.
+  let patched = false;
+  let seeThrough: Backing | null = null;
+  for (const shape of shapes.reverse()) {
+    if (!(shape.compareDocumentPosition(text) & 4) || shape.closest(UNPAINTED)) continue; // 4: the text follows
+    const cs = win.getComputedStyle(shape);
+    const drawn = 'isPointInFill' in shape ? (shape as SVGGeometryElement) : null; // null: a picture or a `use`
+    if (cs.visibility === 'hidden') continue;
+    let opacity = 1;
+    let shown = true;
+    let whole = true;
+    for (let n: Element | null = shape; n && !n.contains(text); n = n.parentElement) {
+      const s = win.getComputedStyle(n);
+      opacity *= parseFloat(s.opacity);
+      if (s.display === 'none') shown = false;
+      if (s.clipPath !== 'none' || (s.mask && s.mask !== 'none' && !s.mask.startsWith('none '))) whole = false;
+      if (s.mixBlendMode !== 'normal' || !keepsPaint(s.filter, root)) whole = false;
+      if (n.localName === 'svg' && s.overflow !== 'visible') whole = false; // a drawing inside it cuts at its own edge
+    }
+    const matrix = shown ? shape.getScreenCTM() : null;
+    if (!matrix || !(matrix.a * matrix.d - matrix.b * matrix.c)) continue;
+    const local = matrix.inverse();
+    const here = points.map((p) => p.matrixTransform(local));
+    if (!drawn) {
+      const area = shape.getBBox();
+      const touches = (p: DOMPoint) => p.x >= area.x && p.x <= area.x + area.width && p.y >= area.y && p.y <= area.y + area.height;
+      patched ||= opacity >= FAINTEST && here.some(touches);
+      continue;
+    }
+    const fill = parseColor(cs.fill);
+    const server = cs.fill.startsWith('url(') ? referenced(cs.fill, root) : null;
+    // A gradient hides the footage as a scrim does, where it is strong enough; a pattern can be anything.
+    const solid = !cs.fill.startsWith('url(') || /gradient$/i.test(server?.localName ?? '');
+    const own = server && solid ? strongestStop(server as SVGGradientElement, win) : (fill?.a ?? 1);
+    const alpha = cs.fill === 'none' ? 0 : own * parseFloat(cs.fillOpacity) * opacity;
+    const covered = alpha >= FAINTEST ? here.filter((p) => drawn.isPointInFill(p)).length : 0;
+    const line = parseColor(cs.stroke);
+    const lined = cs.stroke !== 'none' && (line ? line.a : 1) * parseFloat(cs.strokeOpacity) * opacity >= FAINTEST;
+    patched ||= lined && here.some((p) => drawn.isPointInStroke(p));
+    // No `fill` here is a gradient, or a colour of another space.
+    const full = whole && solid && alpha >= 0.5 && covered === points.length;
+    if (full && (seeThrough || alpha >= 0.95)) return { color: patched || seeThrough ? null : fill, shields: true };
+    // A see-through panel over bare picture is measured as if it were solid, like one in HTML. Over
+    // something else that is drawn, its colour is a mix.
+    if (full) seeThrough = { color: patched ? null : fill, shields: true };
+    else patched ||= covered > 0;
+  }
+  return seeThrough && patched ? { ...seeThrough, color: null } : seeThrough;
+}
+
+/** The colour a text is painted in: an SVG's is its fill. Null when it is no single colour. */
+function inkOf(el: Element, cs: CSSStyleDeclaration): ReturnType<typeof parseColor> {
+  const color = parseColor(isSvgText(el) ? cs.fill : cs.color);
+  return color && isSvgText(el) ? { ...color, a: color.a * parseFloat(cs.fillOpacity) } : color;
+}
+
+/** Text drawn by an SVG, not HTML that stands inside one (`foreignObject`). */
+const isSvgText = (el: Element): el is SVGElement => el.namespaceURI === 'http://www.w3.org/2000/svg';
+
 /** The nearest ancestor (or self) painting a solid-enough background behind `textRect` -
  *  either on the element itself, or on a ::before / ::after slab it paints (pseudoBacking
  *  above holds the rules for those). The pseudo-layers are asked FIRST at each step, because
@@ -390,6 +515,8 @@ function resolveBacking(el: Element, textRect: DOMRect, win: Window): Backing {
   // surface further out is still the colour to measure against.
   let glass = false;
   const found = (paint: Backing): Backing => (glass && !paint.shields ? { ...paint, shields: true } : paint);
+  const drawn = isSvgText(el) ? shapeBacking(el, textRect, win) : null;
+  if (drawn) return drawn;
   let node: Element | null = el;
   while (node && node !== el.ownerDocument.documentElement) {
     // ::after is asked second so that, on an equal layer, it wins - it paints last.
@@ -543,7 +670,7 @@ export function measureReadability(doc: Document, options: ReadabilityOptions = 
 
   for (const c of candidates) {
     const role = roleFor(c);
-    const ink = parseColor(c.cs.color);
+    const ink = inkOf(c.el, c.cs);
     const backing = ink && ink.a >= 0.1 ? resolveBacking(c.el, c.rect, win) : BARE;
     let contrast: number | null = null;
     if (ink && backing.color) {

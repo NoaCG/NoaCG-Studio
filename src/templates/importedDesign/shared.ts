@@ -30,6 +30,7 @@ import {
   type ResolvedOptions,
   type TemplateVariant,
   type WizardOptions,
+  type Zone9,
 } from '../../model/wizard';
 import {
   baseSettings,
@@ -51,6 +52,12 @@ export const PREFIX = 'imported-design';
 
 /** Stand-in size used only when a preview renders the variant before artwork exists. */
 const NO_ART: DesignArt = { path: '', width: 960, height: 270 };
+
+/** The anchor for artwork of this width on screen. Where nobody chose one, what is too wide for the side
+ *  insets, such as a strip across the whole frame, is centred: on either side it could run out of the picture. */
+export function zoneWithRoom({ zone, zoneChosen, resolution }: Pick<ResolvedOptions, 'zone' | 'zoneChosen' | 'resolution'>, width: number): Zone9 {
+  return !zoneChosen && width > resolution.width * 0.875 ? (zone.replace(/-(left|right)$/, '-center') as Zone9) : zone;
+}
 
 export function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -248,16 +255,16 @@ export function assembleImportedDesign(o: ResolvedOptions): SpxTemplate {
   // Steps are off: the whole design is one unit, so there is no sequence of lines to reveal
   // on a » press. A layer can still be given its own press later, from the timeline.
   const settings = baseSettings({ name, uicolor: '7' }, o, { steps: '1' });
-  const scale = computeScale(o);
-
   // A frame-sized design covers the canvas, so it anchors at the origin: zone insets exist to
   // keep a house panel inside the text safe area, and applying them here would push the user's
   // own artwork off its own frame. A cropped design is a free-floating object and gets a zone.
   const fullFrame = art.width === o.resolution.width && art.height === o.resolution.height;
+  // It is in this frame's own px already, so only the author's size applies.
+  const scale = fullFrame ? o.sizeScale : computeScale(o);
   const rootPosition = fullFrame
     ? `  left: 0;                         /* the artwork is frame-sized — it covers the canvas as drawn */
   top: 0;`
-    : zoneCssText(o.zone, o.nudge, o.resolution);
+    : zoneCssText(zoneWithRoom(o, art.width * scale), o.nudge, o.resolution);
 
   const html = documentHtml({
     title: name,
@@ -356,3 +363,13 @@ export const IMPORTED_DESIGN: TemplateVariant = {
 };
 
 export const IMPORTED_DESIGNS: TemplateVariant[] = [IMPORTED_DESIGN];
+
+/** THE DESIGNER'S NAMES OF THE TEXT LAYERS, on the artwork's root: `f0=name|f1=role|=badge`, each
+ *  with the field it was bound to, or none for a text that stayed drawing. A reimport reads it to
+ *  find a restyled layer again (reimport.ts). */
+export const LAYER_NAMES_ATTR = 'data-noacg-names';
+
+export const writeLayerNames = (names: { id: string; name: string }[]): string => names.map((n) => `${n.id}=${n.name}`).join('|');
+
+export const readLayerNames = (list: string): { id: string; name: string }[] =>
+  list.split('|').filter((l) => l.includes('=')).map((l) => ({ id: l.slice(0, l.indexOf('=')), name: l.slice(l.indexOf('=') + 1).replace(/\s+/g, ' ') }));

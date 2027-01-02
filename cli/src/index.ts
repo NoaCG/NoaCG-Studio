@@ -78,7 +78,7 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  whether the graphic looks the same. Nothing leaves this computer.
   psd <file.psd> --list          Its size, colours, layers and artboards.
   picture <file> <dir>           Copy a picture you made into the graphic's images/ folder and print the
-                                 path to use. PNG, JPEG, WebP or GIF; never replaces a file. A PNG or
+                                 path to use. PNG, JPEG, WebP, GIF or AVIF; never replaces a file. A PNG or
                                  JPEG over 500 kB is written as WebP, a tenth of the size.
   validate <dir|zip> [--no-bench] [--no-house-contract] [--screenshots <dir> [--background <bg>]]
                                  [--zip <file.zip>], the checked package as one file: an OGraf Graphic
@@ -102,6 +102,9 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  name, take, next, out, field=value (an update, e.g. "f1=Popcorn")
                                  or wait:<time>; --at is how long after the last one: 1.5s, 800ms,
                                  2m or 1:30.
+  screenshot <dir|zip> --against <picture> --out <png>
+                                 The frame under the picture it was made from, at the same size, with
+                                 the share of pixels that differ and the places where most of them are.
   screenshot <dir|zip> --event <op>... --screenshots <dir>
                                  A settled frame after EVERY op, all from one Take (for a moment
                                  part way through a move, use --at): presses.jpg shows them side

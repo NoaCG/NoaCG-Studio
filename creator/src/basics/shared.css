@@ -23,6 +23,7 @@
 .G-mask > span {
   display: block;
   overflow-wrap: anywhere;
+  word-break: break-word;          /* for CasparCG 2.3, which does not know the line above */
   padding-right: 0.05em;           /* the tight letters lean out a little at the end */
   text-wrap: balance;
 }

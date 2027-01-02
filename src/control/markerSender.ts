@@ -60,6 +60,8 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
   const heardAfter = new Map<string, number>();
   /** Per graphic, the cues whose Take got no answer, by their press, until something newer is known to be there. */
   const lost = new Map<string, Map<string, number>>();
+  /** Those who wait for presses to be answered, by what of them is still out. */
+  const watchers = new Set<{ graphic: string; left: Set<number>; done: () => void }>();
   const overtake = (graphic: string, n: number) => {
     const cues = lost.get(graphic);
     if (cues) for (const [cue, press] of cues) if (press <= n) cues.delete(cue);
@@ -86,6 +88,12 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
       const step = answerMarker(markers, deps.live(), m.graphic, m.n, reached, ordered);
       markers = step.book;
       if (step.write !== undefined) deps.mark(m.graphic, step.write);
+    }
+    for (const w of watchers) {
+      for (const m of sent) if (m.graphic === w.graphic) w.left.delete(m.n);
+      if (w.left.size > 0) continue;
+      watchers.delete(w);
+      w.done();
     }
   };
 
@@ -213,6 +221,13 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
     mayBeUp: (graphic: string, cue: string): boolean => !!lost.get(graphic)?.has(cue),
     /** The graphics a marker press of this page is out on, its answer not back yet. */
     out: (): string[] => [...waiting.keys()],
+    /** What this page's presses out there name, the newest last; null for an Out. */
+    outOn: (graphic: string): (string | null)[] => [...(waiting.get(graphic)?.values() ?? [])],
+    /** Once every press out there now is answered and the marker stands as that left it. */
+    answered: (graphic: string): Promise<void> => {
+      const left = new Set(waiting.get(graphic)?.keys());
+      return left.size ? new Promise((done) => { watchers.add({ graphic, left, done }); }) : Promise.resolve();
+    },
     /** Those of them where one of the presses is a Take, also with an Out of it out behind. */
     takesOut: (): string[] => [...waiting].filter(([, presses]) => [...presses.values()].some((cue) => cue !== null)).map(([graphic]) => graphic),
   };

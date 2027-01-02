@@ -350,6 +350,7 @@ test('only named modules use the browser\'s storage, locks and channels directly
     'src/model/folderCollapse.ts': LOOKS,
     'src/model/generationSpec.ts': ACCOUNT,
     'src/model/owedCueEdit.ts': 'typed text not saved yet, which is an edit of the show',
+    'src/model/myKeys.ts': 'the person\'s own keys, the same in practice, so that what is rehearsed is what acts on air',
     'src/model/ownReaderHolds.ts': PUBLISHED,
     'src/model/pictureChoice.ts': LOOKS,
     'src/model/practicePage.ts': 'the module that chooses',

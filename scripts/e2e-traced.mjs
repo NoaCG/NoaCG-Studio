@@ -273,7 +273,7 @@ export function readTracedMap({ file = process.env.NOACG_E2E_TRACED_MAP || path.
 }
 
 /** The browser tests, the config that loads the recorder, and the recorder itself. */
-const RECORDER_INPUTS = [/^e2e\/(?!configured\/|catalog\/).*\.ts$/, /^e2e\/tsconfig\.trace\.json$/, /^playwright\.config\.ts$/, /^scripts\/e2e-(trace-reporter|traced|build-sources)\.mjs$/];
+const RECORDER_INPUTS = [/^e2e\/(?!configured\/|catalog\/).*\.ts$/, /^e2e\/tsconfig\.trace\.json$/, /^playwright\.config\.ts$/, /^scripts\/e2e-(trace-reporter|trace-freeze|traced|build-sources)\.mjs$/];
 
 /**
  * Whether a pull request's browser tests run with the recorder on. Main always records, so a test

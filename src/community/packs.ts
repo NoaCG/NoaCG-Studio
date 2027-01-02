@@ -12,7 +12,7 @@ export type PackState = 'in_review' | 'live' | 'not_accepted' | 'withdrawn' | 't
 /** What a pack's state is CALLED where the maker reads it (spec D10). */
 export const PACK_STATE_LABEL: Record<PackState, string> = {
   in_review: 'In review',
-  live: 'Live',
+  live: 'Published',
   not_accepted: 'Not accepted',
   withdrawn: 'Withdrawn',
   taken_down: 'Taken down',

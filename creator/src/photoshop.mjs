@@ -65,6 +65,8 @@ const JUDGED = {
   differs: 'The graphic made of it DIFFERS from Photoshop\'s own picture',
   'not compared': 'It was NOT compared with Photoshop\'s own picture',
 };
+/** What an import leaves that found no text: the docs tell how its words become fields all the same. */
+export const NO_TEXTS = 'If that finds no operator fields and the person wants to change the words, follow the docs, topic "skill", under "Operator fields: none"';
 /** For the agent: what this folder is, and what to do with it.
  *  @param {{ use: string, about: object, says: string }} one `says` what a picture with that use is for */
 export function layersNote(folder, { use, about, says }) {
@@ -75,7 +77,7 @@ export function layersNote(folder, { use, about, says }) {
     return `- ${at(PICTURE)}, the finished picture of a Photoshop file, ${says}.${box && use !== 'example' ? ' It is see-through nowhere, so over video it stands in a box: say so to the person.' : ''} ${strange}`;
   }
   return [
-    `- "${folder}" is the person's own Photoshop file, made into layers. Import ${at(DRAWING)} with the "noacg" tool, command "scaffold" with this file as "svg", and never redraw it.${picture ? ` ${at(PICTURE)} is how it looks in Photoshop: compare the graphic with it.` : ''} Read ${at(REPORT)}. To give fields better names, change a copy of the drawing and leave this folder as it is. ${strange}`,
+    `- "${folder}" is the person's own Photoshop file, made into layers. Import ${at(DRAWING)} with the "noacg" tool, command "scaffold" with this file as "svg", and never redraw it. ${NO_TEXTS}.${picture ? ` ${at(PICTURE)} is how it looks in Photoshop: compare the graphic with it.` : ''} Read ${at(REPORT)}. To give fields better names, change a copy of the drawing and leave this folder as it is. ${strange}`,
     `  ${JUDGED[result] ?? JUDGED['not compared']}${result === 'differs' && differs.first.length ? `, most in ${list(differs)}.` : result === 'agrees' ? '' : '.'}${why ? ` The command says: ${quoted(why, 200)}.` : ''}`,
     changed.first.length && `  Not as in Photoshop: ${list(changed, ({ name, kept, notes }) => `${quoted(name)} (${kept ? '' : 'not kept: '}${quoted(notes, 200)})`)}.`,
     unchecked.first.length && `  Not checked, because hidden or covered: ${list(unchecked)}.`,
@@ -138,8 +140,9 @@ export class Photoshop {
     return one ? { name: one.label, plain: true, templates: one.boards.map((title, at) => ({ at: String(at), title: plain(title) || 'Without a name' })) } : null;
   }
 
-  /** @param {boolean} passing whether the file is only there for now */
-  add(project, file, passing) { return this.#during(this.#add(project, file, passing)); }
+  /** @param {boolean} passing whether the file is only there for now
+   *  @param {string|null} [use] what the person chose it for */
+  add(project, file, passing, use) { return this.#during(this.#add(project, file, passing, use)); }
 
   /** Known until it is done. */
   async #during(work) {
@@ -147,8 +150,8 @@ export class Photoshop {
     try { return await work; } finally { this.#going.delete(work); }
   }
 
-  async #add(project, file, passing) {
-    const one = { id: `reading ${randomUUID()}`, label: path.basename(file), project: project.id, file, stop: new AbortController(), tries: 0 };
+  async #add(project, file, passing, use) {
+    const one = { id: `reading ${randomUUID()}`, label: path.basename(file), project: project.id, file, stop: new AbortController(), tries: 0, use };
     // At once, so that taking it out or leaving the project ends it from here on.
     this.#all.push(one);
     this.changed();
@@ -236,7 +239,7 @@ export class Photoshop {
       if (listed?.away) return lost(listed.away);
       const boards = answer(listed?.said)?.artboards ?? [];
       if (boards.length > 1) { one.boards = boards; this.changed(); return null; }
-      const why = (answer(said)?.error ?? 'It could not be read.').replaceAll(one.file, one.label);
+      const why = (answer(said)?.error ?? 'It could not be read.').replaceAll(one.file, () => one.label);
       return why.startsWith(one.label) ? why : `${one.label}: ${why}`;
     }
     const about = aboutOf(JSON.parse(await fs.readFile(path.join(made, REPORT), 'utf8')), (await fs.readdir(made)).includes(PICTURE));

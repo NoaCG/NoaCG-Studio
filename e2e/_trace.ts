@@ -12,11 +12,12 @@
 //
 // Tracing never fails a test: a page that closed or crashed before its coverage was read just
 // contributes nothing, and the merge keeps the previous entry for any spec that did not finish.
-import { test as base, type CDPSession, type Page } from 'playwright/test';
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { test as base, type CDPSession, type Page, type TestInfo } from 'playwright/test';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { componentsOf, sourcesOf } from '../scripts/e2e-build-sources.mjs';
+import { describeFreeze, readyToSample } from '../scripts/e2e-trace-freeze.mjs';
 
 export * from 'playwright/test';
 
@@ -36,6 +37,22 @@ const crashOf = (page: Page): Promise<null> => new Promise((resolve) => { page.o
 
 async function takeCoverage(session: CDPSession) {
   return (await session.send('Profiler.takePreciseCoverage')).result;
+}
+
+/** A page that answers does so in well under a second, also on a slow machine. */
+const FROZEN_AFTER_MS = 10_000;
+
+/** When `page` does not answer, the log and the test's results say what it was running (#5433). The
+ *  test's outcome stays what it was: nothing waits for this. Answers how to call it off. */
+function watchForFreeze(page: Page, testInfo: TestInfo): () => void {
+  const timer = setTimeout(async () => {
+    const browser = page.context().browser();
+    if (!browser) return;
+    const said = await describeFreeze(browser, ROOT, page.url());
+    console.log(said);
+    try { writeFileSync(testInfo.outputPath('frozen-page.txt'), `${said}\n`); } catch { /* The log has it. */ }
+  }, FROZEN_AFTER_MS);
+  return () => clearTimeout(timer);
 }
 
 /** Script URLs with at least one function, beyond the module body itself, that ran. On the e2e
@@ -71,23 +88,29 @@ export const test = base.extend<{ noacgTrace: void }>({
   noacgTrace: [
     async ({ page }, use, testInfo) => {
       if (!dir) return use();
-      const traced: { crashed: Promise<null>; session: Promise<CDPSession | null> }[] = [];
+      const traced: { page: Page; crashed: Promise<null>; session: Promise<CDPSession | null> }[] = [];
       const onPage = (other: Page) => {
         const crashed = crashOf(other);
-        traced.push({ crashed, session: Promise.race([crashed, startCoverage(other).catch(() => null)]) });
+        traced.push({ page: other, crashed, session: Promise.race([crashed, startCoverage(other).catch(() => null)]) });
       };
       onPage(page);
       await traced[0].session;
+      await readyToSample(page.context().browser());
       page.context().on('page', onPage);
       await use();
       page.context().off('page', onPage);
       const urls = new Set<string>();
-      for (const { crashed, session: started } of traced) {
+      for (const { page: other, crashed, session: started } of traced) {
         const session = await started;
         if (!session) continue;
         // Unguarded: a page that closed answers nothing inside, but a chunk the build map cannot
         // read fails the test, so a broken build map never quietly records too little.
-        for (const url of await executedUrls(session, crashed)) urls.add(url);
+        const answered = watchForFreeze(other, testInfo);
+        try {
+          for (const url of await executedUrls(session, crashed)) urls.add(url);
+        } finally {
+          answered();
+        }
       }
       const spec = path.relative(testInfo.project.testDir, testInfo.file).replaceAll('\\', '/');
       mkdirSync(dir, { recursive: true });

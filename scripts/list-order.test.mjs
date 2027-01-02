@@ -72,6 +72,9 @@ test('points taken from a team stay taken, and points typed by hand stay as type
   assert.equal(counted(oak, 'Oak | 5 | 0 | 1 | 8 | 4 | 20', LEAGUE, league), 'Oak | 5 | 0 | 1 | 8 | 4 | 20');
   assert.equal(counted(oak, oak.replace('Oak', 'Oaks'), LEAGUE, league), 'Oaks | 4 | 0 | 1 | 8 | 4 | 9');
   assert.equal(counted('', 'New | 2 | 1', LEAGUE, league), 'New | 2 | 1 |  |  |  | 7');
+  // Two decimals stay two, one counts as before (#5378).
+  assert.equal(counted(`${oak}.50`, `${oak}.50`.replace('Oak | 4', 'Oak | 5'), LEAGUE, league), 'Oak | 5 | 0 | 1 | 8 | 4 | 12.50');
+  assert.equal(counted(`${oak}.5`, `${oak}.5`.replace('Oak | 4', 'Oak | 5'), LEAGUE, league), 'Oak | 5 | 0 | 1 | 8 | 4 | 12.5');
   assert.equal(counted(oak, oak.replace('Oak | 4', 'Oak | x'), LEAGUE, league), 'Oak | x | 0 | 1 | 8 | 4 | 9');
 });
 

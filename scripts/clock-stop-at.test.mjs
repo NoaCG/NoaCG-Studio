@@ -247,8 +247,12 @@ test('an update whose instant decides something near the stop waits for the serv
   assert.equal(slow({ f5: '19:50' }, 10), false, 'a resend');
   assert.equal(slow({ f1: '1' }, 10), false);
   assert.equal(slow({ f5: '25:00' }, 10, RUNS_ON), false);
-  const pen = (match) => needsServerInstantAtZero(match, PEN, update({ f6: '2:00' }), held, `1:00@${T}/0:00/1:00`, T + 10_000);
-  assert.deepEqual([pen(STOPS), pen(RUNS_ON)], [true, false]);
+  // A clock the match clock starts runs by what the match clock does, so its typed time always waits
+  // (#5375); one with its own start waits only near the stop.
+  const timed = (match, clock) => needsServerInstantAtZero(match, clock, update({ [clock.field]: '2:00' }), held, `1:00@${T}/0:00/1:00`, T + 10_000);
+  const ownStart = { ...PEN, on: { ...PEN.on, start: ['penStart'] } };
+  assert.deepEqual([timed(STOPS, ownStart), timed(RUNS_ON, ownStart)], [true, false]);
+  assert.deepEqual([timed(STOPS, PEN), timed(RUNS_ON, PEN)], [true, true]);
 });
 
 // ── A real graphic: what the picture shows against what the controls hold. ──

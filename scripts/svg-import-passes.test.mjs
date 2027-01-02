@@ -96,6 +96,8 @@ export const SPECS = [
   ['templates/behaviours/naming.ts', 'NOACG_NAMING'],
   ['components/wizard/import/draft.ts', 'NOACG_DRAFT'],
   ['templates/importedDesign/svg.ts', 'NOACG_IMPORTED'],
+  ['templates/importedDesign/shared.ts', 'NOACG_PICTURES'],
+  ['blocks/baseEdits.ts', 'NOACG_BASE'],
   ['preview/composeDocument.ts', 'NOACG_COMPOSE'],
   ['components/wizard/import/stageMeasure.ts', 'NOACG_STAGE'],
   ['components/wizard/import/fieldAutoMap.ts', 'NOACG_FILL'],
@@ -278,6 +280,61 @@ const NAMING = () => {
       D.svgDraftCleared({ name: 'Quiz board', designSvg: quiz }),
       D.svgDraftCleared({ name: 'Final', designSvg: quiz }),
     ],
+  };
+};
+
+/** Runs in the browser: how large a drawing is on the frame, and where the template puts it. */
+const PLACES = () => {
+  const D = window.NOACG_DRAFT;
+  const where = ({ css }) => {
+    const root = css.slice(css.indexOf('.imported-design {'));
+    return ['left', 'top', 'right', 'bottom'].map((side) => new RegExp(`\\n  ${side}: ([^;]+)`).exec(root.slice(0, root.indexOf('}')))?.[1]).join(' ');
+  };
+  const picture = (width, height, resolution, zone) => {
+    const made = window.NOACG_PICTURES.IMPORTED_DESIGN.create({ designArt: { path: 'images/a.png', width, height }, lines: [], zone, resolution: { ...resolution, label: '' } });
+    return `${/--scale: ([\d.]+)/.exec(made.css)[1]} ${where(made)}`;
+  };
+  const size = (width, height, resolution = { width: 1920, height: 1080 }, zone = undefined) => {
+    const read = window.NOACG_SVG.importSvgMarkup(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}"><text x="10" y="50">Hello</text></svg>`);
+    const draft = { ...window.__importDraft(read), ...D.svgDraftFromImport(read, { resolution, previous: { name: '', designSvg: null } }) };
+    return `${draft.designSvg.width}x${draft.designSvg.height} ${where(window.NOACG_IMPORTED.IMPORTED_SVG.create({ designSvg: D.svgDesignOptions(draft), zone, resolution: { ...resolution, label: '' } }))}`;
+  };
+  // A graphic saved earlier, in the size and place it has, and a newer file imported over it.
+  const over = (was, now, change = (one) => one) => {
+    const made = ({ width, height, as = [width, height] }) => {
+      const read = window.NOACG_SVG.importSvgMarkup(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}"><text id="name" x="10" y="50">Hello</text></svg>`);
+      const draft = { ...window.__importDraft(read), ...D.svgDraftFromImport(read, { resolution: { width: 1920, height: 1080 }, previous: { name: '', designSvg: null } }) };
+      draft.designSvg = { ...draft.designSvg, width: as[0], height: as[1] };
+      return window.NOACG_IMPORTED.IMPORTED_SVG.create({ designSvg: D.svgDesignOptions(draft) });
+    };
+    const saved = made(was);
+    const prior = change(saved);
+    const { template } = D.svgReimported({ template: prior, baseline: saved }, made(now));
+    // The size on the screen, the place, and how far the editor moved the artwork from there.
+    const width = Number(/-box \{[^}]*?width: calc\((\d+)px/.exec(template.css)[1]);
+    const scale = Number(/--scale: ([\d.]+)/.exec(template.css)[1]);
+    const by = (name) => Number(new RegExp(`--layout-${name}: (-?[\\d.]+)px`).exec(template.css)?.[1] ?? 0) * scale;
+    return `${width} ${Math.round(width * scale)} ${where(template)} ${Math.round(by('x'))} ${Math.round(by('y'))}`;
+  };
+  const moved = (one) => ({ ...one, css: one.css.replace('left: 120px', 'left: 300px').replace(/--scale: 1\b/, '--scale: 0.8') });
+  const dragged = (one) => window.NOACG_BASE.editBase(one, '.imported-design-box', { x: 200, y: -50 });
+  const byHand = (one) => ({ ...moved(one), css: moved(one).css.replace(/width: calc\(940px[^;]*/, 'width: min(50%, 700px)') });
+  const frame = { as: [1920, 1080] };
+  return {
+    overSmall: [[1280, 720], [1920, 1080]].map(([width, height]) => over({ width: 1280, height: 720 }, { width, height, ...frame })),
+    overMoved: [158, 200].map((height) => over({ width: 940, height: 158 }, { width: 940, height }, moved)),
+    overDragged: [940, 1880].map((width) => over({ width: 940, height: 158 }, { width, height: (width * 158) / 940 }, dragged)),
+    overByHand: over({ width: 940, height: 158 }, { width: 940, height: 158 }, byHand),
+    overOther: over({ width: 940, height: 158 }, { width: 1920, height: 1080 }, moved),
+    whole: [[1280, 720], [1920, 1080], [3840, 2160], [7680, 4320]].map((one) => size(...one)),
+    upright: [[720, 1280], [1080, 1920]].map((one) => size(...one, { width: 1080, height: 1920 })),
+    on720: size(3840, 2160, { width: 1280, height: 720 }),
+    on4K: [[1280, 720], [1920, 1080]].map((one) => size(...one, { width: 3840, height: 2160 })),
+    strap: size(940, 158),
+    across: size(1920, 100),
+    chosen: ['bottom-left', 'top-right'].map((zone) => size(1750, 100, undefined, zone)),
+    pictures: [[1280, 720], [3840, 2160], [1080, 1920]].map(([width, height]) => picture(width, height, { width, height })),
+    picturesAcross: [undefined, 'bottom-right'].map((zone) => picture(1750, 100, { width: 1920, height: 1080 }, zone)),
   };
 };
 
@@ -517,10 +574,12 @@ const LIBRARY = new URL(import.meta.url).searchParams.has('library');
 if (!LIBRARY) {
   const started = Date.now();
   let naming = null;
+  let places = null;
   let readings = null;
   let unmeasurableOutline = null;
   const raws = await recordInPage(corpus, LADDER_VALUES, async (page) => {
     naming = await page.evaluate(NAMING);
+    places = await page.evaluate(PLACES);
     readings = {};
     for (const r of READINGS) {
       readings[r.name] = await page.evaluate(RECORD, { markup: r.markup, origin: ORIGIN, ladder: {} })
@@ -614,6 +673,25 @@ if (!LIBRARY) {
     assert.deepEqual(naming.drops, ['Quiz board', 'Quiz board', 'Final', 'Scoreboard', '']);
     const empty = { designSvg: null, svgFields: [], svgImages: [], svgOutlines: [], svgBehaviour: null, svgExtras: [], svgStretch: { on: false, shapeId: null }, svgSmallest: undefined, svgFonts: [], variantId: null, category: null };
     assert.deepEqual(naming.clears, [{ ...empty, name: '' }, { ...empty, name: 'Final' }]);
+  });
+
+  test('a drawing of the whole frame covers it at any size, a strap stands low on the left, a wide strip stays inside, a chosen place is kept, and so are those of a saved graphic', () => {
+    assert.deepEqual(places, {
+      overSmall: Array(2).fill('1920 1280 120px   119px 0 0'),
+      overMoved: Array(2).fill('940 752 300px   119px 0 0'),
+      overDragged: ['940 940 120px   119px 200 -50', '1880 940 120px   119px 200 -50'],
+      overByHand: '940 940 300px   119px 0 0',
+      overOther: '1920 1920 0 0   0 0',
+      whole: Array(4).fill('1920x1080 0 0  '),
+      upright: Array(2).fill('1080x1920 0 0  '),
+      on720: '1280x720 0 0  ',
+      on4K: Array(2).fill('3840x2160 0 0  '),
+      strap: '940x158 120px   119px',
+      across: '1920x100 calc(50% + 0px)   119px',
+      chosen: ['1750x100 120px   119px', '1750x100  86px 120px '],
+      pictures: Array(3).fill('1 0 0  '),
+      picturesAcross: ['1 calc(50% + 0px)   119px', '1   120px 119px'],
+    });
   });
 
   for (const { name, retired, expect } of READINGS) {

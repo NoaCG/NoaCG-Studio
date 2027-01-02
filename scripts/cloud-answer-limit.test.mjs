@@ -136,7 +136,7 @@ function syncEngine() {
     './assets': { hasStorageSentinel: (body) => JSON.stringify(body).includes('spx-storage:') },
     './storage': { isPutDenied: () => false, isPutStale: () => false, isSingleton: () => false },
     '../model/id': { uuid: () => crypto.randomUUID() },
-    '../model/accountScope': { accountKey: (key) => key },
+    '../model/accountScope': { accountKey: (key) => key, onReserveCopy: () => false, SYNC_NOTES_KEY: 'spx-gfx-sync', RESERVE_SYNC_NOTES_KEY: 'spx-gfx-reserve-sync' },
     // The send-time settle (live-publishing W2) is copy-settle.test.mjs's; these records hold no production.
     '../model/copySettle': { needsSettle: () => false, settleGraphics: (graphics) => ({ graphics, changed: false }) },
   };

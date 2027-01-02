@@ -2521,6 +2521,36 @@ export async function query(ref, token, sql) {
 }
 
 /**
+ * CAN THE POOLER'S ADDRESS BE READ? `link` asks for it, ignores every failure without a word and
+ * still says "Finished"; on a machine without IPv6, such as a GitHub runner, the push then stops
+ * with "IPv6 is not supported" (2027-01-01). So the same lookup is made here and its outcome said:
+ * the HTTP status or the kind of failure, never the answer's own text, because the log is public.
+ * Advisory: it never decides whether anything is pushed.
+ */
+export async function poolerLookup(ref, token, ask = fetch) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+  try {
+    const response = await ask(`https://api.supabase.com/v1/projects/${ref}/config/database/pooler`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    });
+    if (!response.ok) return `NOT readable, HTTP ${response.status}`;
+    const body = await response.json().catch(() => null);
+    return Array.isArray(body) && body.some((c) => c?.database_type === 'PRIMARY' && c.connection_string)
+      ? 'readable'
+      : 'NOT usable, the answer names no primary database';
+  } catch (error) {
+    return `NOT readable, ${error?.name === 'AbortError' ? 'no answer in time' : 'the request failed'}`;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Where `link` saves that address, which is all the push reads. */
+const POOLER_URL_FILE = join('supabase', '.temp', 'pooler-url');
+
+/**
  * Everything worth diffing, in ONE round trip, as sorted arrays of flat strings so a before/after
  * comparison is a set difference rather than a tree walk.
  *
@@ -3060,6 +3090,8 @@ async function main(argv) {
 
   console.log(`Pending on ${ref}: ${decision.migrations.length} migration(s)\n`);
   for (const m of decision.migrations) console.log(describe(m));
+  // Said for a held file too, so a lookup that fails is known before the quiet window comes.
+  console.log(`\nPooler address: ${await poolerLookup(ref, token)}.`);
   for (const version of allow) {
     const m = decision.migrations.find((x) => x.version === version);
     // Say when an --allow did nothing. A typo (`--allow 052`) would otherwise read as an accepted
@@ -3163,6 +3195,9 @@ async function push({ ref, token, dryRun, asJson, decision, apply, cwd, producti
     console.error(`\nsupabase link failed (exit ${linked}). Nothing was pushed.`);
     sayRetry({ ref, why: 'unreachable' });
     return linked;
+  }
+  if (!existsSync(join(cwd, POOLER_URL_FILE))) {
+    console.log('supabase link saved no pooler address, so the push needs IPv6 (see "Pooler address" above).');
   }
   // A LOCK OR ACCEPTED TAIL TIMEOUT IS RETRIED. Every migration from 0068 on gives up on a
   // lock after a couple of seconds rather than queueing Takes behind it, so "could not get the

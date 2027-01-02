@@ -64,8 +64,8 @@ test('one cue that shows the name is enough: the other is of that row, unless it
   assert.deepEqual(said([cue('x', north), turnout('60')]), ['North', 'Changed', null]);
   assert.equal(said([cue('x', north), turnout('58')])[0], 'Different rows');
   // On air, the graphic with the name says which row it is.
-  assert.deepEqual([...state([up('x', north, north), turnout('61', { live: true, aired: { f2: '58' } })]).air], ['a']);
-  assert.deepEqual([...state([cue('x', north), turnout('61', { live: true, aired: { f2: '58' } })]).air], ['b']);
+  assert.deepEqual([...state([up('x', north, north), turnout('61', { live: true, aired: { f2: '58' } })]).air.keys()], ['a']);
+  assert.deepEqual([...state([cue('x', north), turnout('61', { live: true, aired: { f2: '58' } })]).air.keys()], ['b']);
 });
 
 test('without a column that names it, only a whole match is a choice', () => {
@@ -79,7 +79,7 @@ test('what waits is only the list’s own fields that differ, of the cues on air
   assert.deepEqual(s.waits, [{ graphic: 'G-x', cueId: 'x', label: 'X', texts: { f0: 'South', f1: '90' }, same: [] }]);
   const even = state([up('x', { f0: 'South', f1: '40' }, north), up('y', { f1: '40' }, { f1: '40' }, { fields: [VOTES] }), cue('z', north)]);
   assert.deepEqual([even.waits.map((w) => [w.texts, w.same]), even.beside.map((w) => [w.graphic, w.texts, w.same])], [[[{ f0: 'South' }, ['f1']]], [['G-y', {}, ['f1']]]]);
-  assert.deepEqual([s.count, s.refused, s.question, [...s.air]], [1, null, null, ['a', 'b']]);
+  assert.deepEqual([s.count, s.refused, s.question, [...s.air.keys()]], [1, null, null, ['a', 'b']]);
 });
 
 test('why a press does nothing', () => {
@@ -103,11 +103,51 @@ test('another computer’s point on air is asked about; the row chosen here is n
   assert.match(state([up('x', north, { ...north, f1: '42' })], { choice }).question, /42 on air/);
 });
 
+test('what another computer moved on air last does not wait here (#5463)', () => {
+  const newer = (...keys) => ({ newer: new Set(keys) });
+  const counted = state([up('x', north, { ...north, f1: '41' }, newer('f1'))]);
+  assert.deepEqual([counted.count, counted.question, counted.refused, counted.beside[0].same], [0, null, 'Nothing waits to be sent.', ['f0']]);
+  // A whole row that it just sent.
+  assert.equal(state([up('x', north, south, newer('f0', 'f1'))]).count, 0);
+  // A name put right here goes alone.
+  // A figure typed here under a row that another computer sent, and a name that is no longer held: half a row never goes.
+  assert.equal(state([up('x', { ...north, f1: '45' }, south, newer('f0'))]).count, 0);
+  assert.equal(state([up('x', north, south, newer('f1'))]).count, 0);
+  const named = state([up('x', { f0: 'Norht', f1: '40' }, { ...north, f1: '41' }, newer('f1'))]);
+  assert.deepEqual(named.waits.map((w) => [w.texts, w.same]), [[{ f0: 'Norht' }, []]]);
+  assert.equal(named.question, 'X: Norht is not in the table. Press again to send it instead of North.');
+  // One of two figures.
+  const two = state([up('x', { f1: '40', f2: '61' }, { f1: '41', f2: '60' }, { fields: [VOTES, TURNOUT], figures: new Set(['f1', 'f2']), ...newer('f1') })]);
+  assert.deepEqual(two.waits.map((w) => w.texts), [{ f2: '61' }]);
+});
+
+test('a question names every figure that would go over another one, whatever it asks about (#5463)', () => {
+  const score = (values, aired) => up('s', values, aired, { label: 'Score', fields: [VOTES, TURNOUT], figures: new Set(['f1', 'f2']) });
+  const asks = (...cues) => state(cues).question;
+  assert.equal(asks(up('x', north, north), score({ f1: '96', f2: '60' }, { f1: '98', f2: '61' })),
+    'Score does not hold what the table has for North. Score: Votes is 98 on air and 96 in the cue, Turnout is 61 on air and 60 in the cue. Press again to send it as it is.');
+  assert.equal(asks(up('x', north, north), score({ f1: '40', f2: '61' }, { f1: '98', f2: '62' })),
+    'Score: Votes is 98 on air and 40 in the cue, Turnout is 62 on air and 61 in the cue. Press again to send 40 and 61.');
+  assert.equal(asks(up('x', north, north), score({ f1: '90', f2: '58' }, { f1: '98', f2: '58' })),
+    'These hold different rows. Score: Votes is 98 on air and 90 in the cue. Press again to send them as they are.');
+  assert.equal(asks(up('y', north, null), score({ f1: '40', f2: '61' }, { f1: '98', f2: '61' })),
+    'This page has not seen what Y shows. Score: Votes is 98 on air and 40 in the cue. Press again to send it.');
+  const many = state(['a', 'b', 'c', 'd', 'e'].map((id) => up(id, north, { ...north, f1: '98' }))).question;
+  assert.match(many, /D: Votes is 98 on air and 40 in the cue, and 1 more\. Press again to send what the cues hold\.$/);
+  // One more point between the two presses is another question.
+  const ask = createListAsk();
+  const at98 = state([up('x', north, { ...north, f1: '98' })]), at99 = state([up('x', north, { ...north, f1: '99' })]);
+  assert.ok(ask.press('l', at98, 0));
+  assert.ok(ask.press('l', at99, 1000));
+  assert.equal(ask.press('l', at99, 2000), null);
+});
+
 test('a corrected name keeps the question; another row of the table needs none', () => {
   const anne = table([row('a', 'Anne', '40'), row('b', 'South', '90')]);
   assert.match(state([up('x', { f0: 'Anne', f1: '40' }, { f0: 'Anna', f1: '41' })], { t: anne }).question, /Votes is 41/);
   // Corrected by hand, the table still has the old one.
-  assert.equal(state([up('x', { f0: 'Norht', f1: '40' }, { f0: 'North', f1: '41' })]).question, 'X: Norht is not in the table. Press again to send it instead of North.');
+  assert.equal(state([up('x', { f0: 'Norht', f1: '40' }, north)]).question, 'X: Norht is not in the table. Press again to send it instead of North.');
+  assert.equal(state([up('x', { f0: 'Norht', f1: '40' }, { f0: 'North', f1: '41' })]).question, 'X: Norht is not in the table. X: Votes is 41 on air and 40 in the cue. Press again to send them.');
   assert.equal(state([up('x', south, { ...north, f1: '41' })]).question, null);
 });
 
@@ -175,6 +215,42 @@ test('a name put right by hand stays the same row through a point, only where no
   assert.equal(staged({ f0: 'West', f1: '90' }, north, new Map()), true);
 });
 
+test('a candidate put right by hand leaves the counts coming, and waits itself (#5407)', () => {
+  const labels = ['Name', 'Name 1', 'Party 1', 'Points 1', 'Name 2', 'Party 2', 'Points 2'];
+  const t = table([['North', 'Aino', 'SDP', '31', 'Mia', 'KOK', '38'], ['South', 'Hugo', 'SDP', '31', 'Ella', 'KOK', '11'], ['East', 'Hugo', 'VAS', '5', 'Noa', 'SDP', '1']]
+    .map((cells, i) => ({ id: `r${i}`, values: Object.fromEntries(cells.map((v, c) => [`c${c + 1}`, v])) })), labels);
+  const score = (one, points1, two, points2 = '38', [party1, party2] = ['SDP', 'KOK']) => ({ f1: one, f2: party1, f3: points1, f4: two, f5: party2, f6: points2 });
+  const aired = score('Aino', '31', 'Mia');
+  const staged = (values, { air = aired, choice, alone, district } = {}) => {
+    const names = (v, name) => (district ? { ...v, f0: name } : v);
+    const s = up('s', names(values, district), names(air, 'North'), { fields: labels.map((label, i) => ({ key: `f${i}`, label })).slice(district ? 0 : 1), figures: new Set(['f3', 'f6']) });
+    return stagedFields(t, [...(alone || district ? [] : [cue('y', { f0: 'North' }, { fields: [NAME] })]), s], undefined, 's', choice, new Map());
+  };
+  const all = ['f1', 'f2', 'f3', 'f4', 'f5', 'f6'];
+  // The score alone in its list, or beside a graphic that names the district: the votes go on, the text waits for its Update.
+  for (const alone of [false, true]) {
+    assert.deepEqual(staged(score('Aino Edit', '31', 'Mia'), { alone }), ['f1']);
+    assert.deepEqual(staged(score('Aino Edit', '31', 'Mia'), { alone, air: score('Aino', '33', 'Mia') }), ['f1'], 'a vote in the same moment');
+    assert.deepEqual(staged(score('Aino', '31', 'Mia Edit'), { alone, air: score('Aino', '33', 'Mia') }), ['f4']);
+    assert.deepEqual(staged(score('Aino Edit', '31', 'Mia Edit'), { alone, air: score('Aino Edit', '33', 'Mia') }), all, 'one corrected and sent, then the other: no text of the row is left');
+    assert.deepEqual(staged(score('Aino E', '31', 'Mia'), { alone, air: score('Aino Edit', '33', 'Mia') }), ['f1'], 'sent, and corrected again');
+    assert.deepEqual(staged(score('Hugo', '31', 'Mia'), { alone }), all, 'a candidate of other rows');
+    assert.deepEqual(staged(score('Hugo', '31', 'Ella', '11'), { alone }), all, 'another row');
+    assert.deepEqual(staged(score('Olli', '31', 'Ida'), { alone }), all, 'two others: the next ones, whose parties are those of every row');
+  }
+  // The district stands in the cue: both may be put right.
+  assert.deepEqual(staged(score('Aino Edit', '31', 'Mia Edit'), { district: 'North', air: score('Aino', '33', 'Mia') }), ['f1', 'f4']);
+  assert.deepEqual(staged(score('Aino Edit', '31', 'Mia'), { district: 'South' }), ['f0', ...all]);
+  // The same correction made in the table too.
+  const fixed = { ...t, rows: t.rows.map((x, i) => (i ? x : { ...x, values: { ...x.values, c2: 'Aino Edit' } })) };
+  assert.deepEqual(stagedFields(fixed, [up('s', score('Aino Edit', '31', 'Mia'), score('Aino', '33', 'Mia'), { fields: labels.map((label, i) => ({ key: `f${i}`, label })).slice(1), figures: new Set(['f3', 'f6']) })], undefined, 's', undefined), ['f1']);
+  // This page chose another row, and then put its name right.
+  const east = score('Hugo', '5', 'Noa', '1', ['VAS', 'SDP']);
+  const choice = { was: new Map(), wrote: new Map([['s', east]]), aired: new Map([['s', aired]]) };
+  assert.deepEqual(staged(east, { choice }), all);
+  assert.deepEqual(staged(score('Aino Edit', '31', 'Mia'), { choice }), all);
+});
+
 test('a graphic without the name that holds a counted figure is asked about before it stands beside another name (second look, 2)', () => {
   const votes = (values, aired) => up('v', values, aired, { fields: [VOTES] });
   const cues = [up('x', south, north), votes({ f1: '41' }, { f1: '41' })];
@@ -239,4 +315,21 @@ test('a question is answered by the same press within ten seconds, and by nothin
   assert.equal(ask.press('l2', other, 20_002), 'Sure?', 'another figure');
   assert.equal(ask.press('l2', { ...other, question: null }, 20_003), null, 'nothing is unsure');
   assert.equal(ask.press('l2', other, 20_004), 'Sure?');
+});
+
+test('a row whose table changed while it is on air says what is on air (#5422)', () => {
+  const marks = (cues, t) => Object.fromEntries(state(cues, { t }).air);
+  assert.deepEqual(marks([up('x', north, north)]), { a: '' });
+  assert.deepEqual(marks([up('x', north, { ...north, f1: '38' })]), { a: '38' });
+  assert.deepEqual(marks([up('x', north, { f0: 'North', f1: '' })]), { a: 'empty' });
+  // Only what a graphic with the name shows: another one can be of another row.
+  const turnout = up('t', { f2: '61' }, { f2: '58' }, { fields: [TURNOUT], figures: new Set() });
+  assert.deepEqual(marks([up('x', north, north), turnout]), { a: '' });
+  assert.deepEqual(marks([turnout]), { b: '' });
+  // Two graphics on two rows: each row is compared with its own.
+  assert.deepEqual(marks([up('x', north, { ...north, f1: '38' }), up('y', south, south)]), { a: '38', b: '' });
+  // Two graphics that show two things: both are said.
+  assert.deepEqual(marks([up('x', north, { ...north, f1: '38' }), up('y', north, { ...north, f1: '39' })]), { a: '38 · 39' });
+  const twins = table([row('a', 'North', '40'), row('b', 'North', '50')]);
+  assert.deepEqual(marks([up('x', north, north)], twins), { a: '', b: '40' });
 });

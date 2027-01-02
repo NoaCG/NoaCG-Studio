@@ -85,6 +85,8 @@ on:
       - 'src/model/deliveredCues.ts'
       - 'src/model/deliveredData.ts'
       - 'src/model/deliveryPlan.ts'
+      - 'src/model/fieldDescriptors.ts'
+      - 'src/model/figureWithin.ts'
       - 'src/model/graphicDoc.ts'
       - 'src/model/htmlText.ts'
       - 'src/model/liveDataMark.ts'
@@ -179,12 +181,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows takes 11 to 14 of the 15 minutes for all of it, and a slow machine did not finish. So it has two.
-        include:
-          - { os: ubuntu-latest, part: all }
-          - { os: macos-latest, part: all }
-          - { os: windows-latest, part: rules }
-          - { os: windows-latest, part: programs }
+        # All of it takes 11 to 15 of the 15 minutes, and a slow machine did not finish. So each system has two.
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        part: [rules, programs]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -217,7 +216,7 @@ jobs:
       - run: npm test
         if: ${{ matrix.part != 'programs' }}
       - name: The check without noacg.studio finds the same
-        if: ${{ runner.os == 'Linux' }}
+        if: ${{ runner.os == 'Linux' && matrix.part == 'rules' }}
         run: node test/page.mjs
       - name: Many jobs in a row, with stops, undo and power cuts
         if: ${{ matrix.part != 'rules' }}
@@ -228,6 +227,18 @@ jobs:
       - name: The real programs with a pretend model
         if: ${{ matrix.part != 'rules' }}
         run: npm run test:programs
+      # What it asks about a file depends on how Windows writes a place, and where it listens on the system.
+      - name: OpenCode with a pretend model, in both of its versions
+        if: ${{ matrix.part != 'rules' }}
+        # Windows' own shell goes on after a program that failed.
+        shell: bash
+        run: |
+          npm install -g --no-audit --no-fund opencode-ai@1.19.6
+          node test/programs.mjs opencode
+          # Version 2 comes in another package, and npm does not put its command over the one of the first.
+          npm uninstall -g opencode-ai
+          npm install -g --no-audit --no-fund @opencode/cli@2.7.0
+          node test/programs.mjs opencode
       # The real Claude Code with a made-up key and a stand-in for Anthropic: it reaches nobody and costs nothing.
       - name: Claude Code, paid with a key
         if: ${{ matrix.part != 'rules' }}
@@ -240,7 +251,7 @@ jobs:
         if: ${{ matrix.part != 'rules' }}
         run: npm run test:stranger
       - name: The folder for Windows starts, and says that nobody is signed in
-        if: ${{ !cancelled() && matrix.part == 'programs' }}
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.part == 'programs' }}
         run: |
           node scripts/package-windows.mjs "$RUNNER_TEMP/NoaCG agent test"
           (cd "$RUNNER_TEMP/NoaCG agent test" && cmd //c "1 Check setup.cmd" < /dev/null) | tee "$RUNNER_TEMP/check.txt"

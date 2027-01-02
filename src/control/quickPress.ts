@@ -57,13 +57,16 @@ export interface QuickPressIo {
   part: (id: string) => QuickPart | null;
   /** The status line. */
   note: (text: string) => void;
+  /** A press that was to put something on PREVIEW did nothing: what was there before still is. */
+  missed?: () => void;
 }
 
 export interface QuickPresses {
   marks: StorePart<Readonly<Record<string, QuickMark>>>;
   /** `at`: the event's own time. `by`: the finger or the key. Each is held by itself. */
   down: (id: string, at: number, by?: number | string) => void;
-  up: (id: string | null, by?: number | string) => void;
+  /** `stayed`: the finger is where it went down, so a button that is not under it any more has gone or moved. */
+  up: (id: string | null, by?: number | string, stayed?: boolean) => void;
   cancel: () => void;
   /** A finger is down on a cue that goes to PREVIEW: a Take now would be about the one before. */
   picking: () => boolean;
@@ -140,11 +143,17 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
     const part = io.part(id);
     held.set(by, part && { id, at, key: part.key, name: part.name, about: part.about, set: part.set, picks: part.picks, refused: !!part.refused });
   };
-  const up: QuickPresses['up'] = (id, by = 0) => {
+  const up: QuickPresses['up'] = (id, by = 0, stayed = false) => {
     const h = held.get(by);
     held.delete(by);
-    if (!h || h.id !== id) return;
+    if (!h) return;
+    if (h.id !== id) {
+      if (!h.picks || (!stayed && io.part(h.id))) return;
+      io.missed?.();
+      return say(h, `${h.name} changed while you pressed, so nothing was sent.`);
+    }
     const part = io.part(id);
+    if (h.picks && (!part || part.key !== h.key || part.about !== h.about || part.set !== h.set || part.refused)) io.missed?.();
     if (!part || part.key !== h.key || part.about !== h.about || part.set !== h.set) return say(h, `${h.name} changed while you pressed, so nothing was sent.`);
     if (part.takes && picking()) return say(part, STILL_DOWN);
     if (part.refused) return say(part, part.refused);
@@ -157,7 +166,10 @@ export function createQuickPresses(io: QuickPressIo): QuickPresses {
     marks,
     down,
     up,
-    cancel: () => held.clear(),
+    cancel: () => {
+      if (picking()) io.missed?.();
+      held.clear();
+    },
     picking,
     click(id, at) {
       down(id, at, 'click');

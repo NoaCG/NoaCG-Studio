@@ -1371,6 +1371,21 @@ function createActionButtons(words2) {
 var actionButtons = createActionButtons({ controlName, labelCarriesDelta });
 var ACTION_BUTTONS_PAGE_JS = `var actionButtons = (${String(createActionButtons)})({ controlName: (${String(controlName)}), labelCarriesDelta: (${String(labelCarriesDelta)}) });`;
 
+// src/model/figureWithin.ts
+function figureWithin(text2, min, max, typed2) {
+  const from = Number(text2);
+  let figure = from;
+  if (typeof min === "number") figure = Math.max(min, figure);
+  if (typeof max === "number") figure = Math.min(max, figure);
+  const written = /^[+-]?(\d*)\.(\d+)$/.exec(text2.trim());
+  if (typed2 && written && figure === from && !(typed2.counted && written[2].length > 2)) {
+    if (typed2.time && /^0\d\.[0-5]\d$/.test(text2.trim())) return text2.trim();
+    return (figure < 0 ? "-" : "") + (written[1].replace(/^0+(?=\d)/, "") || "0") + "." + written[2];
+  }
+  const shown = figure.toFixed(2);
+  return /\.\d\d$/.test(text2.trim()) && Number(shown) === figure ? shown : String(figure);
+}
+
 // src/control/adjustedValue.ts
 function adjustedValue(current, delta, min) {
   const read = (value) => {
@@ -1379,14 +1394,17 @@ function adjustedValue(current, delta, min) {
     const part = found && (found[2] || found[3]) || "";
     const power = Number(found && found[4] || 0);
     const sized = /\d/.test(whole + part) ? (/\d/.test(whole) ? whole : whole + "0") + "." + (part || "0") + "e" + power : "0";
-    return { figure: Number(sized), places: Math.max(0, part.length - power) };
+    return { figure: Number(sized), places: Math.max(0, part.length - power), two: part.length === 2 && !(found && found[4]) };
   };
   const from = read(current === null || current === void 0 ? "" : String(current));
   const by = read(String(delta));
-  if (delta < 0 && typeof min === "number" && from.figure + delta < min) return String(Math.min(from.figure, min));
-  return String(Number((from.figure + delta).toFixed(Math.min(20, Math.max(from.places, by.places)))));
+  const sum = Number((from.figure + delta).toFixed(Math.min(20, Math.max(from.places, by.places))));
+  const figure = delta < 0 && typeof min === "number" && from.figure + delta < min ? Math.min(from.figure, min) : sum;
+  const shown = figure.toFixed(2);
+  return typeof current === "string" && from.two && Number(shown) === figure ? shown : String(figure);
 }
-var ADJUSTED_VALUE_PAGE_JS = `var adjustedValue = (${String(adjustedValue)});`;
+var ADJUSTED_VALUE_PAGE_JS = `var adjustedValue = (${String(adjustedValue)});
+var figureWithin = (${String(figureWithin)});`;
 
 // src/control/countdownField.ts
 var countdownField = (js) => /function clockFieldSignature\(\) \{\s*return clockFieldText\('(\w+)'\)/.exec(js)?.[1] ?? null;
@@ -1471,6 +1489,7 @@ function endsCard(main, cur, event) {
   });
 }
 function turnedNote(name, now) {
+  if (now === "pressed") return `${name} had just been pressed on the dashboard, so this press did nothing. Press again if you mean it.`;
   if (now === "moved") return `The selection had just moved to ${name} by itself, so that press did nothing. Press again to use it.`;
   if (now === "on") return `${name} had just gone on air, so that press did nothing. Press Out, or press again, to take it off.`;
   if (now === "off") return `The button for ${name} had just changed back to Take, so that press did nothing. Press again to take it.`;
@@ -1480,7 +1499,7 @@ var TAKE_TURNED_PAGE_JS = `var takeTurned = (${String(takeTurned)});
 var turnedNote = (${String(turnedNote)});
 var endsCard = (${String(endsCard)});`;
 
-// src/control/controlModel.ts
+// src/model/fieldDescriptors.ts
 function kindForField(f) {
   switch (f.ftype) {
     case "textfield":
@@ -1523,6 +1542,8 @@ function fieldDescriptors(fields, { includeHidden = false } = {}) {
   }
   return out;
 }
+
+// src/control/controlModel.ts
 function eventButtons(js) {
   const machine = parseAnimData(js)?.machine;
   if (!machine) return [];
@@ -2086,7 +2107,7 @@ function xmlText(raw) {
 }
 var attrs = (text2) => {
   const out = {};
-  for (const m of text2.matchAll(/([\w:]+)\s*=\s*"([^"]*)"/g)) out[/:id$/.test(m[1]) ? "r:id" : m[1]] = m[2];
+  for (const m of text2.matchAll(/([\w:]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) out[/:id$/.test(m[1]) ? "r:id" : m[1]] = m[2] ?? m[3];
   return out;
 };
 var runs = (xml2) => xmlText(
@@ -2149,7 +2170,7 @@ async function openXlsx(bytes) {
   const part = async (path) => await zip.file(path)?.async("string") ?? null;
   const workbook = await part("xl/workbook.xml");
   if (!workbook) return NOT_A_WORKBOOK;
-  const date1904 = /<(?:\w+:)?workbookPr\b[^>]*\bdate1904\s*=\s*"(1|true)"/.test(workbook);
+  const date1904 = /<(?:\w+:)?workbookPr\b[^>]*\bdate1904\s*=\s*["'](1|true)["']/.test(workbook);
   const parts = /* @__PURE__ */ new Map();
   for (const m of (await part("xl/_rels/workbook.xml.rels") ?? "").matchAll(/<(?:\w+:)?Relationship\b([^>]*?)\/?>/g)) {
     const a = attrs(m[1]);

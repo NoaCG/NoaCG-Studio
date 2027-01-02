@@ -51,6 +51,8 @@ export interface FirstPress {
 /** What a panel's key is told, and an agent. */
 export const PANEL_ASKS = 'Asks first: answer on the page';
 export const AGENT_ASKS = 'A person takes this cue.';
+/** The same where its list would show two rows (./mixedRows.ts). It names no row: an agent's answers are recorded. */
+export const AGENT_MIX = 'It would show another row than the other graphics of its list. A person takes this cue.';
 export const CHANGED_HELD = 'Nothing was sent: it changed while you held.';
 export const CHANGED_ASKED = 'Nothing was sent: it changed since the question. Press again to take it.';
 

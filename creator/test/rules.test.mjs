@@ -6,15 +6,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, mock, test } from 'node:test';
 import { askShell, askWindows, findPath } from '../src/shell-path.mjs';
-import { AGENTS, agentEnv, codexProtection, findAgent, fits, hasKey, keepSignInIn, launch, noLibrary, readSignedIn, startable } from '../src/agents.mjs';
-import { brought, broughtForGit } from '../src/brought.mjs';
+import { AGENTS, agentEnv, codexProtection, findAgent, fits, hasKey, keepSignInIn, launch, noLibrary, ofVersion, readSignedIn, startable } from '../src/agents.mjs';
+import { brought, broughtForGit, leadsToAnother, linksOut } from '../src/brought.mjs';
 import { hasBrowser, inWords, noacg, wentWrong } from '../src/check.mjs';
 import { onlyLabel } from '../src/files.mjs';
 import { warning } from '../src/trouble.mjs';
 import { corrections, formsOf, gotPicture, madeAt, openedPicture, savedPicture } from '../src/pictures.mjs';
 import { explain } from '../src/explain.mjs';
 import { Looks, placeOf } from '../src/looks.mjs';
-import { decide, insideProject, webCall } from '../src/policy.mjs';
+import { decide, insideProject, webCall, withDrive } from '../src/policy.mjs';
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'creator-rules-')));
 after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -26,9 +26,11 @@ const link = (name, target) => fs.symlinkSync(target, path.join(project, name), 
 link('way-out', elsewhere);
 link('nowhere', path.join(elsewhere, 'later'));
 
+const put = (...name) => { const file = path.join(...name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '{}'); return file; };
+
 test('inside means inside, links included', () => {
-  for (const file of ['a.html', 'new/deep/b.css', path.join(project, 'a.html'), 'x/../a.html', 'agents/a', '_agents.md', '_agents-2/a', 'my_agents/a', '_agentx']) assert.equal(insideProject(project, file), true, file);
-  for (const file of ['../a', '../project-2/a', path.join(elsewhere, 'a'), 'way-out/a', 'nowhere/a', 'nowhere', '.claude/settings.json', '.mcp.json', 'x/.git/hooks/y', '_agents', '_agent/rules.md', '_agents/a.json', 'strap/_Agents/a', '_AGENT./a', '_agents /a', '_agents. ./a', 'a.html:stream', '', undefined]) assert.equal(insideProject(project, file), false, String(file));
+  for (const file of ['a.html', 'new/deep/b.css', path.join(project, 'a.html'), 'x/../a.html', 'agents/a', '.gitkeep', 'strap/fonts/.gitkeep', '_agents.md', '_agents-2/a', 'my_agents/a', '_agentx']) assert.equal(insideProject(project, file), true, file);
+  for (const file of ['../a', '../project-2/a', path.join(elsewhere, 'a'), 'way-out/a', 'nowhere/a', 'nowhere', '.claude/settings.json', '.mcp.json', 'x/.git/hooks/y', '.git/.gitkeep', '.gitkeep/a', '.gitkeep2', '_agents', '_agent/rules.md', '_agents/a.json', 'strap/_Agents/a', '_AGENT./a', '_agents /a', '_agents. ./a', 'a.html:stream', '', undefined]) assert.equal(insideProject(project, file), false, String(file));
 });
 
 const edit = (file) => ({ kind: 'edit', locations: [{ path: file }] });
@@ -41,6 +43,9 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
     edit(path.join(project, 'a.html')),
     { kind: 'read', rawInput: { file_path: 'a.html' } },
     codex({ command: 'scaffold', out: path.join(project, 'x') }),
+    // These write nothing there, and the tool tells the agent so.
+    codex({ command: 'screenshot', path: 'x', out: path.join(elsewhere, 'x.png') }),
+    antigravity({ command: 'docs skill' }),
     claude({ command: 'validate', path: 'x', background: 'checker' }),
     claude({ command: 'docs', topic: 'skill' }),
     { ...claude({ command: 'docs', topic: 'skill' }), _meta: { claudeCode: { toolName: 'mcp__plugin_noacg-mcp_noacg__noacg' } } },
@@ -92,6 +97,14 @@ test('project edits and NoaCG tools go ahead, the rest is asked', () => {
   ];
   for (const call of allowed) assert.equal(decide(call, project).allow, true, JSON.stringify(call));
   for (const call of asked) assert.equal(decide(call, project).allow, false, JSON.stringify(call));
+});
+
+test('a question about a NoaCG command names the place outside, and not the graphic', () => {
+  const asks = (call) => { const rule = decide(call, project); const { text, places } = explain('OpenCode', rule, call, project); return [text, places]; };
+  const real = fs.realpathSync.native(elsewhere);
+  assert.deepEqual(asks(codex({ command: 'screenshot', path: 'x', background: path.join(elsewhere, 'a.png') })), ['OpenCode wants to use the NoaCG tools on a place outside this project', [path.join(real, 'a.png')]]);
+  assert.deepEqual(asks(codex({ command: 'scaffold', out: path.join(elsewhere, 'x') }))[1], [path.join(real, 'x')]);
+  assert.deepEqual(asks(codex({ command: 'something-new', path: 'x' })), ['OpenCode wants to use the NoaCG tools for a step that Creator does not know', []]);
 });
 
 test('a picture comes from the folder of the running conversation only', () => {
@@ -423,7 +436,6 @@ test('a check that could not run is told apart from a fault', async () => {
 test('what a folder would start with an agent is named, up to the top of its repository', () => {
   const top = path.join(fs.realpathSync.native(root), 'repository');
   const inner = path.join(top, 'shows', 'evening');
-  const put = (...name) => { const file = path.join(...name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '{}'); return file; };
   fs.mkdirSync(inner, { recursive: true });
   put(root, '.agents', 'hooks.json');
   put(inner, '.agents', 'skills', 'a', 'SKILL.md');
@@ -445,7 +457,6 @@ test('what a folder would start with an agent is named, up to the top of its rep
 test('what a folder brings for OpenCode is named up to the top of the disk, whatever it is', () => {
   const top = path.join(fs.realpathSync.native(root), 'for-opencode');
   const inner = path.join(top, 'shows', 'evening');
-  const put = (...name) => { const file = path.join(...name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '{}'); return file; };
   fs.mkdirSync(inner, { recursive: true });
   put(inner, '.agents', 'plugins', 'x', 'run.sh');
   assert.equal(brought(inner, 'opencode'), null);
@@ -472,6 +483,132 @@ test('what a folder brings for OpenCode is named up to the top of the disk, what
   assert.equal(insideProject(inner, 'opencode.html'), true);
 });
 
+test('links that lead out of the project are named, those in it are not, and a yes counts for these links alone', () => {
+  const top = fs.realpathSync.native(fs.mkdtempSync(path.join(root, 'links-')));
+  const away = path.join(top, 'away');
+  const project = path.join(top, 'show');
+  put(away, 'a.txt');
+  put(project, 'strap', 'index.html');
+  put(project, 'deep', 'in', 'b.txt');
+  const link = (to, ...at) => { const from = path.join(project, ...at); fs.mkdirSync(path.dirname(from), { recursive: true }); fs.symlinkSync(to, from, fs.statSync(path.resolve(path.dirname(from), to), { throwIfNoEntry: false })?.isDirectory() ? 'junction' : 'file'); };
+  const names = (of = project) => linksOut(of)?.files.map((one) => one.split(' → ')[0].replaceAll('\\', '/')).sort() ?? null;
+  const without = (...at) => fs.rmSync(path.join(project, ...at));
+  assert.equal(names(), null);
+  // One that stays in the project, by both ways to write it, and one that leads to nothing yet.
+  link(path.join('..', 'strap', 'index.html'), 'deep', 'same.html');
+  link(path.join(project, 'strap'), 'whole');
+  link('not-there-yet.txt', 'later.txt');
+  assert.equal(names(), null);
+  // The project itself is reached by a link.
+  fs.symlinkSync(project, path.join(top, 'other way'), 'junction');
+  assert.equal(names(path.join(top, 'other way')), null);
+  link(path.join('..', 'away', 'a.txt'), 'file.txt');
+  const first = linksOut(project);
+  assert.equal(first.files[0], `file.txt → ${path.join('..', 'away', 'a.txt')}`);
+  // On Windows no other link is followed then, so each of them is named after it.
+  assert.deepEqual(names(), ['file.txt', ...process.platform === 'win32' ? ['deep/same.html', 'later.txt', 'whole'] : []].sort());
+  assert.equal(linksOut(project).mark, first.mark);
+  without('file.txt');
+  link(path.join('..', 'away', 'b.txt'), 'file.txt');
+  assert.notEqual(linksOut(project).mark, first.mark);
+  without('file.txt');
+  link(away, '.hidden', 'folder');
+  link(away, '.git', 'x');
+  link(path.join(top, 'nowhere'), 'gone');
+  assert.deepEqual(names(), ['.git/x', '.hidden/folder', 'gone']);
+  for (const one of ['.hidden', '.git', 'gone']) fs.rmSync(path.join(project, one), { recursive: true });
+  // It goes in, and out again behind another link.
+  link(path.join(project), 'deep', 'in', 'top');
+  assert.equal(names(), null);
+  link('deep/in/top/../away/a.txt', 'around');
+  assert.ok(names().includes('around'));
+  without('around');
+  // A loop leads nowhere, and a name can be in any letters.
+  link('b', 'a'); link('a', 'b');
+  assert.equal(names(), null);
+  link(path.join('..', 'away'), 'Jyväskylä →');
+  assert.match(linksOut(project).files[0], /^Jyväskylä → → /);
+  without('Jyväskylä →');
+  for (let i = 0; i < 9; i += 1) link(path.join('..', 'away'), `n${i}`);
+  assert.equal(linksOut(project).files.filter((one) => /^n\d/.test(one)).length, 9);
+  for (let i = 0; i < 9; i += 1) without(`n${i}`);
+  // Not everything was looked at: that is said, and asked once.
+  const some = linksOut(project, 3);
+  assert.deepEqual([some.files.at(-1), linksOut(project, 3).mark], ['This folder holds more than Creator looked through', some.mark]);
+  // Nobody can write into the line of a question, or make it long.
+  link(path.join('..', 'away', `\u202e${'x'.repeat(200)}`), 'long');
+  assert.ok(linksOut(project).files.every((one) => one.length < 220 && !one.includes('\u202e')));
+  without('long');
+  // Skills are found above the project too, where only these folders are looked at.
+  fs.mkdirSync(path.join(top, '.claude', 'skills'), { recursive: true });
+  fs.mkdirSync(path.join(top, '.claude', 'skills', 'own'));
+  fs.symlinkSync(path.join(top, '.claude', 'skills', 'own'), path.join(top, '.claude', 'skills', 'same'), 'junction');
+  fs.symlinkSync(root, path.join(top, 'beside'), 'junction');
+  assert.equal(names(), null);
+  fs.symlinkSync(root, path.join(top, '.claude', 'skills', 'far'), 'junction');
+  assert.ok(names().includes('../.claude/skills/far'));
+  // What lies beside the skills does not count, and nothing in the person's own folder, also where a link leads to that one.
+  const home = mock.method(os, 'homedir', () => path.join(root, 'home by a link'));
+  fs.symlinkSync(top, path.join(root, 'home by a link'), 'junction');
+  assert.equal(names(), null);
+  home.mock.restore();
+  fs.renameSync(path.join(top, '.claude', 'skills', 'far'), path.join(top, '.claude', 'far'));
+  assert.equal(names(), null);
+  // What a link there leads to is not looked at itself, so every one that leaves the skills counts.
+  for (const at of ['.claude/skills/near', '.claude/skills', '.claude']) {
+    fs.rmSync(path.join(top, at), { recursive: true, force: true });
+    fs.symlinkSync(away, path.join(top, at), 'junction');
+    assert.deepEqual(names().filter((one) => one.startsWith('..')), [`../${at}`]);
+  }
+  fs.rmSync(path.join(top, '.claude'), { recursive: true });
+  fs.rmSync(path.join(top, 'beside'));
+  // An agent takes the whole repository for its folder, and a link in the rest of it may lead anywhere in it.
+  fs.symlinkSync(project, path.join(top, 'to the show'), 'junction');
+  fs.mkdirSync(path.join(top, '.git'));
+  assert.equal(names(), null);
+  fs.symlinkSync(root, path.join(top, 'far'), 'junction');
+  assert.ok(names().includes('../far'));
+});
+
+test('a folder that does not tell what it holds is named', { skip: (process.platform === 'win32' || process.getuid() === 0) && 'this person can open every folder' }, () => {
+  const project = fs.realpathSync.native(fs.mkdtempSync(path.join(root, 'shut-')));
+  put(project, 'shut', 'a.txt');
+  fs.chmodSync(path.join(project, 'shut'), 0o111);
+  try { assert.deepEqual(linksOut(project).files, ['shut → ?']); } finally { fs.chmodSync(path.join(project, 'shut'), 0o755); }
+});
+
+test('a link to another computer is known by its text, and none is followed then', { skip: process.platform !== 'win32' && 'only on Windows' }, () => {
+  const project = fs.realpathSync.native(fs.mkdtempSync(path.join(root, 'share-')));
+  put(project, 'strap', 'index.html');
+  fs.symlinkSync('\\\\192.0.2.1\\share\\x', path.join(project, 'far'), 'dir');
+  fs.symlinkSync(path.join(project, 'strap'), path.join(project, 'near'), 'junction');
+  const began = Date.now();
+  assert.deepEqual(linksOut(project).files.map((one) => one.split(' → ')[0]), ['far', 'near']);
+  fs.symlinkSync('\\\\192.0.2.1\\share\\git', path.join(project, '.git'), 'dir');
+  assert.ok(linksOut(project).files.some((one) => one.startsWith('.git → ')));
+  assert.ok(Date.now() - began < 2000);
+});
+
+test('two slashes lead to another computer, except in the long way to write a drive', () => {
+  for (const one of ['\\??\\UNC\\server\\share', '\\\\server\\share', '//server/share', '\\/server/share', '\\\\?\\UNC\\server\\share', '\\\\.\\pipe\\x']) assert.equal(leadsToAnother(one, 'win32'), true, one);
+  for (const one of ['\\\\?\\C:\\shows', 'C:\\shows', '..\\x', '\\x']) assert.equal(leadsToAnother(one, 'win32'), false, one);
+  assert.equal(leadsToAnother('//server/share', 'linux'), false);
+});
+
+test('the second version of OpenCode is started in its own way, and asks again what it was once allowed for always', async () => {
+  const agent = AGENTS.opencode;
+  assert.deepEqual(['1.19.6', '1.99.0', null].map((version) => ofVersion(agent, version)), [agent, agent, agent]);
+  const two = ofVersion(agent, '2.7.0');
+  const settings = (one) => JSON.parse(launch(one, '/bin/opencode', root).env.OPENCODE_CONFIG_CONTENT);
+  assert.deepEqual([launch(agent, '/bin/opencode', root).args, launch(two, '/bin/opencode', root).args], [['acp', '--hostname=127.0.0.1', '--port=0', '--no-mdns'], ['acp']]);
+  assert.deepEqual([settings(agent).policies, settings(two).policies], [undefined, ['experimental.permission.save', 'plugin.use'].map((action) => ({ action, resource: '*', effect: 'deny' }))]);
+  assert.deepEqual([two.id, two.installsParts, typeof agent.installsParts], ['opencode', null, 'function']);
+  assert.equal(ofVersion(AGENTS.codex, '2.7.0'), AGENTS.codex);
+  // The older one is asked in another way whether a provider is connected, and answers in other words.
+  const says = (text, since) => readSignedIn({ signedIn: { ...agent.signedIn, args: ['-e', `console.log(${JSON.stringify(text)})`], before: ['-e', 'console.log("2 credentials")'], since } }, process.execPath);
+  assert.deepEqual(await Promise.all([says('OpenRouter  API key                     stored', '1.0.0'), says('No authenticated integrations', '1.0.0'), says('', '999.0.0')]), [true, null, true]);
+});
+
 test('OpenCode gets an agent that asks, new for each start, and nothing that could change it', () => {
   const agent = AGENTS.opencode;
   const [one, two] = [launch(agent, '/bin/opencode', root), launch(agent, '/bin/opencode', root)];
@@ -493,6 +630,19 @@ test('OpenCode gets an agent that asks, new for each start, and nothing that cou
   assert.equal(agentEnv(keys, null, AGENTS.codex).env.GITHUB_TOKEN, 'a');
 });
 
+test('a place where the system lets nobody look is asked about, and the question still comes', (t) => {
+  t.mock.method(fs, 'lstatSync', () => { throw Object.assign(new Error('closed'), { code: 'EACCES' }); });
+  const closed = path.join(project, 'closed', 'new.css');
+  const edits = { kind: 'edit', rawInput: { file_path: closed } };
+  const tool = { noacgTool: 'mcp.noacg.noacg', kind: 'other', title: 'mcp.noacg.noacg', rawInput: { command: 'validate', path: closed, file: closed } };
+  for (const call of [edits, { ...edits, kind: 'read' }, AGENTS.opencode.noacgTool && { ...tool, noacgTool: AGENTS.opencode.noacgTool, title: 'noacg_noacg' }]) {
+    const about = decide(call, project, elsewhere, () => ({ names: [], elsewhere: { theirs: { format: 'spx' } } }));
+    assert.equal(about.allow, false);
+    assert.match(explain('Codex', about, call, project).text, /outside this project/);
+  }
+  assert.ok(placeOf(project, closed));
+});
+
 test('of OpenCode only our own tool counts as ours, and it says where it goes', () => {
   const project = fs.mkdtempSync(path.join(root, 'opencode-'));
   const call = (title, rawInput, more = {}) => ({ noacgTool: AGENTS.opencode.noacgTool, kind: 'other', title, rawInput, ...more });
@@ -507,6 +657,32 @@ test('of OpenCode only our own tool counts as ours, and it says where it goes', 
   assert.equal(decide(away, project, null, undefined, path.resolve(project, '/other/a.txt')).allow, true);
   const env = { kind: 'read', title: 'read', rawInput: { filePath: 'prod.env' }, locations: [{ path: path.join(project, 'prod.env') }] };
   assert.match(explain('OpenCode', decide(env, project), env).text, /can hold keys/);
+  // A question about a file says truly where it is. The name that the agent writes stays in the details.
+  const write = (...files) => { const one = { kind: 'edit', title: 'write', rawInput: { filepath: files[0], diff: '' }, locations: files.map((at) => ({ path: at })) }; const { text, places } = explain('OpenCode', decide(one, project), one, project); return [decide(one, project).allow, text, places]; };
+  const own = path.join(project, 'strap', '.npmrc');
+  assert.deepEqual(write(own), [false, 'OpenCode wants to change a settings file of this project', ['strap/.npmrc']]);
+  assert.deepEqual(write('/other/a.txt', own).slice(0, 2), [false, 'OpenCode wants to change a file outside this project']);
+  // Through a link the real place counts, and is the one to read.
+  fs.symlinkSync(elsewhere, path.join(project, 'way-out'), 'junction');
+  assert.deepEqual(write('way-out/a.css').slice(1), ['OpenCode wants to change a file outside this project', [path.join(fs.realpathSync.native(elsewhere), 'a.css')]]);
+  assert.match(write('strap/a.css:x')[1], /a hidden part of a file of this project/);
+  const said = (one) => explain('Claude', decide(one, project), one, project).text;
+  assert.equal(said({ kind: 'search', rawInput: { pattern: '0..9', path: 'strap' } }), 'Claude wants to search for files, maybe outside this project');
+  assert.equal(said({ kind: 'search', rawInput: { pattern: 'KEY=..*', path: 'strap/.env' } }), 'Claude wants to read a file that can hold keys or passwords, and maybe search outside this project');
+  assert.equal(said({ kind: 'search', rawInput: { pattern: '../../**', path: '.claude' } }), 'Claude wants to read a settings file of this project, and maybe search outside this project');
+  assert.equal(said({ kind: 'search', rawInput: { pattern: '0..9', path: elsewhere } }), 'Claude wants to read a file outside this project');
+  // Small models write a place on Windows like this. It is the same place, in the project or not.
+  assert.deepEqual(['/C:/a/b.css', '\\c:\\a', '/c/a', '/C:', '//C:/a', 'C:/a'].map((file) => withDrive(file, 'win32')), ['C:/a/b.css', 'c:\\a', '/c/a', '/C:', '//C:/a', 'C:/a']);
+  assert.equal(withDrive('/C:/a', 'linux'), '/C:/a');
+  if (process.platform === 'win32') {
+    const slashed = (file) => `/${file.replaceAll('\\', '/')}`;
+    assert.equal(write(slashed(path.join(project, 'strap', 'css', 'template.css')))[0], true);
+    assert.deepEqual(write(slashed(own)), [false, 'OpenCode wants to change a settings file of this project', ['strap/.npmrc']]);
+    for (const two of ['//', '\\\\']) assert.equal(write(two + path.join(project, 'strap', 'css', 'template.css'))[0], false);
+    assert.equal(write(slashed(path.join(project, 'way-out', 'a.css')))[0], false);
+    assert.deepEqual(write(slashed(path.join(elsewhere, 'a.css'))).slice(0, 2), [false, 'OpenCode wants to change a file outside this project']);
+  }
+  assert.deepEqual([write(path.join(project, 'strap', 'fonts', '.gitkeep'))[0], write(path.join(project, 'strap', 'css', 'template.css'))[0]], [true, true]);
 });
 
 test('settings of Git that can start a program are named, and those of an ordinary clone are not', () => {

@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { guardKey, wipeForGood, wipeKey } from '../src/wipe.mjs';
 import { AGENTS } from '../src/agents.mjs';
-import { claudeEnv, claudeSession, inPlainWords, notedCost, readyClaude, readyFolder, wipeKey } from '../src/claude.mjs';
+import { claudeEnv, claudeSession, inPlainWords, notedCost, readyClaude, readyFolder, tidyClaude } from '../src/claude.mjs';
 import { companySettings, harmless, STOPS } from '../src/company.mjs';
 import { connect, toolServer } from '../src/connect.mjs';
 import { OwnKey } from '../src/own-key.mjs';
@@ -205,6 +206,100 @@ test('the folder of Claude holds no sign-in, and a key that a command printed go
   assert.equal(now.trim().split('\n').map(JSON.parse).length, 2);
   wipeKey(path.join(at, 'none'), KEY);
   wipeKey(at, null);
+});
+
+const soon = async (what) => { for (let left = 60; left && !what(); left -= 1) await new Promise((resolve) => { setTimeout(resolve, 25); }); assert.ok(what()); };
+
+test('the key goes from what is new in its files while it works, however it came there', async () => {
+  const at = folder();
+  const [notes, file] = [path.join(at, 'notes.jsonl'), path.join(at, 'deep', 'a.output')];
+  fs.mkdirSync(path.dirname(file));
+  // What stood there before it began was looked through then.
+  fs.writeFileSync(notes, `${KEY}\n`);
+  const end = guardKey([at, path.join(at, 'none')], KEY, { every: 20 });
+  const has = (name, kind = 'utf8') => fs.readFileSync(name).includes(Buffer.from(KEY, kind));
+  const big = 'x'.repeat(1024 * 1024 - 9);
+  // Across two parts of a long file, twice, and by Windows' own shell.
+  fs.writeFileSync(file, `${big}${KEY}${big}${KEY}${KEY}`);
+  await soon(() => !has(file));
+  assert.equal(fs.statSync(file).size, 2 * big.length + 3 * KEY.length);
+  fs.appendFileSync(file, KEY.slice(0, 20));
+  await new Promise((resolve) => { setTimeout(resolve, 80); });
+  fs.appendFileSync(file, KEY.slice(20));
+  await soon(() => !has(file));
+  fs.appendFileSync(file, Buffer.from(`é${KEY}`, 'utf16le'));
+  await soon(() => !has(file, 'utf16le'));
+  // It became shorter.
+  fs.writeFileSync(file, `short ${KEY} end`);
+  await soon(() => !has(file));
+  assert.match(fs.readFileSync(file, 'utf8'), /^short \[your API key\]-+ end$/);
+  // As long as before, and another text.
+  fs.writeFileSync(file, `${'y'.repeat(fs.statSync(file).size - KEY.length)}${KEY}`);
+  await soon(() => !has(file));
+  end();
+  assert.ok(has(notes));
+  fs.appendFileSync(file, KEY);
+  await new Promise((resolve) => { setTimeout(resolve, 80); });
+  assert.ok(has(file), 'it ended');
+});
+
+test('what a program of Creator that was ended by force left goes when Creator starts', () => {
+  const at = folder();
+  const left = path.join(at, 'tmp', 'abc', 'x.output');
+  const talk = path.join(at, 'claude', 'projects', 'a', 'talk.jsonl');
+  for (const file of [left, talk]) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, KEY); }
+  tidyClaude({ key: { secret: KEY }, folder: at });
+  assert.deepEqual(fs.readdirSync(path.join(at, 'tmp')), []);
+  assert.ok(!fs.readFileSync(talk, 'utf8').includes(KEY));
+  // After an end as it should be there is nothing to look for, and the key is not asked for.
+  tidyClaude({ get key() { return { get secret() { throw new Error('asked'); } }; }, folder: at });
+  tidyClaude({ key: { secret: null }, folder: path.join(at, 'none') });
+});
+
+/** As Windows does it with a file or a folder that another program has open. */
+function held(t, name) {
+  const error = () => Object.assign(new Error('held'), { code: 'EBUSY' });
+  let on = true;
+  const guarded = (owner, which, late) => { const own = owner[which].bind(owner); t.mock.method(owner, which, (at, ...rest) => { if (!on || !String(at).endsWith(name)) return own(at, ...rest); if (late) return Promise.reject(error()); throw error(); }); };
+  for (const which of ['openSync', 'rmSync', 'readdirSync']) guarded(fs, which);
+  guarded(fs.promises, 'rm', true);
+  return () => { on = false; };
+}
+
+test('a file and a folder that are held keep their turn until the key is out of them', async (t) => {
+  for (const name of ['talk.jsonl', 'held']) {
+    const at = folder();
+    const talk = path.join(at, 'held', 'talk.jsonl');
+    fs.mkdirSync(path.dirname(talk));
+    fs.writeFileSync(talk, KEY);
+    const free = held(t, name);
+    assert.deepEqual(wipeKey(at, KEY), [name === 'held' ? path.dirname(talk) : talk]);
+    const done = wipeForGood(at, KEY, null, { every: 20 });
+    await new Promise((resolve) => { setTimeout(resolve, 60); });
+    assert.equal(fs.readFileSync(talk, 'utf8'), KEY);
+    free();
+    assert.equal(await done, true);
+    assert.doesNotMatch(fs.readFileSync(talk, 'utf8'), /sk-ant/);
+    // What was held at the start is looked through as soon as it can be.
+    fs.writeFileSync(talk, KEY);
+    const end = guardKey([at], KEY, { every: 20, unread: [talk] });
+    await soon(() => fs.readFileSync(talk, 'utf8') !== KEY);
+    end();
+    t.mock.restoreAll();
+  }
+});
+
+test('a folder that is to go is tried again, and not for ever', async (t) => {
+  const at = folder();
+  const going = path.join(at, 'going');
+  fs.mkdirSync(going);
+  fs.writeFileSync(path.join(going, 'a.output'), KEY);
+  const free = held(t, 'going');
+  assert.equal(await wipeForGood(at, KEY, going, { every: 5, times: 3 }), false);
+  const done = wipeForGood(at, KEY, going, { every: 20 });
+  free();
+  assert.equal(await done, true);
+  assert.equal(fs.existsSync(going), false);
 });
 
 test('its troubles have words of their own', () => {

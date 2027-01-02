@@ -31,6 +31,10 @@
       "count": 5,
       "last": "2026-12-31"
     },
+    "e2e/configured/all-out-from-heads.spec.ts": {
+      "count": 1,
+      "last": "2027-01-02"
+    },
     "e2e/configured/audience-live.spec.ts": {
       "count": 2,
       "last": "2026-12-22"
@@ -54,6 +58,10 @@
     "e2e/configured/dashboard-hosted-walk.spec.ts": {
       "count": 6,
       "last": "2026-10-22"
+    },
+    "e2e/configured/dashboard-live.spec.ts": {
+      "count": 1,
+      "last": "2027-01-02"
     },
     "e2e/configured/deep-link-boot.spec.ts": {
       "count": 1,
@@ -280,8 +288,8 @@
       "last": "2026-11-13"
     },
     "e2e/playout-adjust.spec.ts": {
-      "count": 1,
-      "last": "2026-12-31"
+      "count": 2,
+      "last": "2027-01-01"
     },
     "e2e/playout-cues.spec.ts": {
       "count": 7,
@@ -332,8 +340,8 @@
       "last": "2026-12-06"
     },
     "e2e/template-insert.spec.ts": {
-      "count": 1,
-      "last": "2026-12-27"
+      "count": 2,
+      "last": "2027-01-02"
     },
     "e2e/ticker-linked-update.spec.ts": {
       "count": 1,

@@ -433,10 +433,11 @@ async function machineState(page: Page): Promise<MachineState | null> {
 
 /** Move the document's time on by `ms`: Playwright's clock for the template's timers, frames and
  *  GSAP, and the same amount for the CSS animations and transitions, which that clock does not
- *  drive. Those are HELD (paused by us) between advances and moved by hand, so real time spent
- *  in round trips never reaches them. One that starts during a step joins the held set at its end,
- *  from its beginning. So a step stops first after one frame, where a press lands, and then every
- *  100 ms for two seconds, where a timer starts the next fade: each then runs for the rest of it. */
+ *  drive. Their own timeline stands still (`openPaused`), so real time never reaches them: they
+ *  are HELD (paused by us) between advances and moved by hand. One that starts during a step joins
+ *  the held set at its end, from where the graphic put it. So a step stops first after one frame,
+ *  where a press lands, and then every 100 ms for two seconds, where a timer starts the next fade:
+ *  each then runs for the rest of it. */
 async function advance(page: Page, ms: number): Promise<void> {
   for (let at = 0; at < ms; ) {
     const slice = Math.min(ms - at, at === 0 ? FIRST_FRAME_MS : at < 2000 ? SLICE_MS : Infinity);
@@ -450,23 +451,16 @@ export async function step(page: Page, ms: number): Promise<void> {
   // has run, every held animation moves by the step and any that started during it is held.
   const hold = (step: number) =>
     page.evaluate((step) => {
-      // The document's own timeline: real time, which the paused clock does not hold.
-      const w = window as unknown as { __noacgHeld?: WeakSet<Animation>; __noacgHeldAt?: number };
-      const now = Number(document.timeline.currentTime ?? 0);
+      const w = window as unknown as { __noacgHeld?: WeakSet<Animation> };
       const held = (w.__noacgHeld ??= new WeakSet<Animation>());
       const all = document.getAnimations?.() ?? [];
       for (const a of all) if (step && held.has(a) && a.playState === 'paused' && typeof a.currentTime === 'number') a.currentTime += step;
       for (const a of all) {
         if (a.playState === 'running') {
           a.pause();
-          // What real time a new one ran since the last hold is no part of the run's own time. One
-          // further along than that was put there by the graphic (a ring that resumes half way).
-          const css = a instanceof CSSTransition || a instanceof CSSAnimation;
-          if (css && !held.has(a) && typeof a.currentTime === 'number' && a.currentTime > 0 && a.currentTime <= now - (w.__noacgHeldAt ?? 0) + 1) a.currentTime = 0;
           held.add(a);
         }
       }
-      w.__noacgHeldAt = now;
     }, step);
   await hold(0);
   await page.clock.runFor(ms);
@@ -542,6 +536,11 @@ export async function openPaused(own: BenchContext, appOrigin: string, html: str
   // clock's and time moves only when the run moves it.
   const start = Math.ceil(Date.now() / 1000 + 1) * 1000;
   await page.clock.pauseAt(start);
+  // CSS animations run on the browser's timeline, which that clock does not hold. One that the
+  // graphic puts half way went on in real time until the end of its step, further on a busy machine.
+  const session = await page.context().newCDPSession(page);
+  await session.send('Animation.enable');
+  await session.send('Animation.setPlaybackRate', { playbackRate: 0 });
   await openDocument(page, appOrigin, html, opts, async () => {
     // The clock can count some real time on the empty page before it holds, and it draws a frame
     // at every 16 ms of its own count. The graphic starts on such a mark, and on a whole second:

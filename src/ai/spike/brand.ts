@@ -363,7 +363,7 @@ export function fillBrandMark(
       hadOwnSrc = true;
       tag = tag.replace(/\s*\bsrc\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/, '');
     }
-    return tag.replace(/^<img\b/, `<img src="${path}"`);
+    return tag.replace(/^<img\b/, () => `<img src="${path}"`);
   });
 
   const stamped = stampHasImage(html);

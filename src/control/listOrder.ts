@@ -299,7 +299,12 @@ export function listOrdering(words = false) {
       if (to === null || to === from) continue;
       const old = valueOf(stood);
       if (stood === '') row = written(row, columns.length, col, String(to));
-      else if (old !== null && from !== null && !(old > 0 && nothing(before, columns, parts))) row = written(row, columns.length, col, String(Number((old + to - from).toFixed(6))));
+      else if (old !== null && from !== null && !(old > 0 && nothing(before, columns, parts))) {
+        const figure = Number((old + to - from).toFixed(6));
+        // 12.50 keeps its two decimals, as a press does (./adjustedValue.ts).
+        const two = /^[^:]*[.,]\d\d$/.test(stood.trim()) && Number(figure.toFixed(2)) === figure;
+        row = written(row, columns.length, col, two ? figure.toFixed(2) : String(figure));
+      }
     }
     return row;
   }

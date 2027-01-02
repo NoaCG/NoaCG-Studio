@@ -11,7 +11,7 @@
 /* The chip. One component (components/teams/TeamChip.tsx) renders it everywhere, so the amber
    outline reads as "this belongs to a team" wherever it appears - a production card, the
    production header, the dialog. A TINT and a hairline, never a fill: amber is the on-air
-   accent (Brand Manual §3) and a solid amber badge on a card would out-shout the ● Live badge
+   accent (Brand Manual §3) and a solid amber badge on a card would out-shout the Published badge
    that actually means something is airing. */
 .team-chip {
   display: inline-flex;
@@ -309,6 +309,17 @@
   font-size: 13px;
 }
 .pd-team-note .spacer { flex: 1; }
+/* Over the header's left part, and as high as it: nothing on the page moves as it comes or goes. It ends
+   where the statuses begin, because a failed save is tried again there. The fixed widths are for a browser
+   without anchors. */
+.pd-header > .spacer { anchor-name: --pd-statuses; }
+.pd-save-note { position: absolute; z-index: 2; inset: 0 400px 0 0; right: anchor(--pd-statuses right, 400px); padding: 0 14px 0 16px; border-right: 1px solid var(--accent-line); background: linear-gradient(var(--accent-bg), var(--accent-bg)), var(--bg-2, #14161c); }
+.pd-save-note > span { flex: 1; min-width: 0; max-height: 100%; overflow-y: auto; line-height: 1.35; }
+.pd-save-note > button { flex: none; }
+@media (max-width: 900px) {
+  .pd-save-note { right: 128px; padding: 0 8px; font-size: 12px; }
+  .pd-save-note > span { line-height: 1.2; }
+}
 
 /* PRACTICE (home/PracticePage.tsx): across the page while it practises, unlike any other line there. */
 .pd-practice {

@@ -230,8 +230,9 @@ test('actual wizard exposes nested artwork and independent trim handles', async 
   await imported(page);
   const original = await source(page);
   // The baseline was recorded before G01 changed the emitted interpreter and before the field
-  // writer gained its picture address guard. Everything else must match byte for byte; each of
-  // the two must be exactly the recorded one's upgrade.
+  // writer gained its picture address guard, and before the artwork kept its designer's names for
+  // the next import (#5434). Everything else must match byte for byte; each of the three must be
+  // exactly the recorded one's upgrade.
   const { interpreter, writer } = await page.evaluate(async () => ({
     interpreter: (await __noacgImport('/src/templates/shared/animRuntime.ts')).ANIM_INTERPRETER_JS,
     writer: (await __noacgImport('/src/templates/shared/base.ts')).setFieldValueJs,
@@ -240,7 +241,8 @@ test('actual wizard exposes nested artwork and independent trim handles', async 
   const recordedWriter = readFileSync(new URL('./fixtures/field-writer-pre-bh.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   for (const ext of ['html', 'css', 'js'] as const) {
     expect(original[ext].replace(/\r\n/g, '\n')).toBe(readFileSync(baseline + '/wizard.' + ext, 'utf8').replace(/\r\n/g, '\n')
-      .replace(recorded, () => interpreter).replace(recordedWriter, () => writer));
+      .replace(recorded, () => interpreter).replace(recordedWriter, () => writer)
+      .replace(/^( *)class="imported-design-art"$/m, '$&\n$1data-noacg-names="f0=headline"'));
   }
   await page.screenshot({ path: out('wizard.png') });
   const frame = (await (await page.locator('iframe[title="Foundation graphic preview"]').elementHandle())!.contentFrame())!;

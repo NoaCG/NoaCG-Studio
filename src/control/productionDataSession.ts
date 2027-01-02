@@ -63,7 +63,7 @@ export type BoundPress =
 
 const isList = (press: BoundPress): press is { path: string; add: string } | { path: string; remove: string } => 'add' in press || 'remove' in press;
 
-/** One press as the tree write it makes on `tree`, as the server folds it (migrations 0125, 0137, 0180):
+/** One press as the tree write it makes on `tree`, as the server folds it (migrations 0125, 0137, 0180, 0211):
  *  `adjustedValue`'s arithmetic, `addedValue` and `removedValue` on the list's lines, and
  *  `retypeLeaf`'s types. A list press answers null when the lines do not change (it writes nothing)
  *  and 'not a list' when the leaf holds something other than plain values. */

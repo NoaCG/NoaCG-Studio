@@ -383,7 +383,7 @@ export default function PictureEditor({ template, fields, values, onUpdate, view
         if (field.descriptor.kind === 'lines') return <ListBoxes key={field.orderKey} field={field} placed={placed} onDrawn={onDrawn} onKey={onKey} />;
         const place = placed({ row: 0, col: 0, value: field.value });
         return place && (
-          <FieldControl key={field.orderKey} descriptor={{ ...field.descriptor, label: `${field.descriptor.label}, on the picture` }} value={field.value} onChange={(value) => field.onChange(String(value))} onEmpty={() => field.onChange('')}
+          <FieldControl key={field.orderKey} descriptor={{ ...field.descriptor, label: `${field.descriptor.label}, on the picture` }} value={field.value} onChange={(value) => field.onChange(String(value))} asText onEmpty={() => field.onChange('')}
             box={{ style: place.style, onKeyDown: onKey, 'data-on': `${id}.0.0` }} />
         );
       })}

@@ -212,13 +212,16 @@ test('a time typed for such a clock near the zero takes the slow road, and nothi
   const match = `0:12@${T}/20:00/0:12`;
   const slow = (msg, s, held = `0:20@${T}/0:00/0:20`, clock = PEN, over = MATCH) => needsServerInstantAtZero(over, clock, msg, match, held, T + s * 1000);
   const typed = update({ ...CUE, f6: '2:00' });
-  assert.deepEqual([1, 3, 12, 21, 23].map((s) => slow(typed, s)), [false, true, true, true, false]);
+  // A time typed for a shot clock only near the zero; one for a penalty, which it can start, always (#5375).
+  const shotTyped = update({ ...CUE, f7: '0:14' });
+  assert.deepEqual([1, 3, 12, 21, 23].map((s) => slow(shotTyped, s, `0:24@${T}/0:24/0:24`, SHOT)), [false, true, true, true, false]);
+  assert.deepEqual([1, 3, 12, 21, 23].map((s) => slow(typed, s)), [true, true, true, true, true]);
   assert.equal(slow(typed, 14, AT_ZERO), true, 'held here already, another output may not know yet');
   assert.equal(slow(update(CUE), 12), false, 'a resend');
   assert.equal(slow(update({ f1: '1' }), 12), false);
   assert.equal(slow({ t: 'play' }, 12), false);
   assert.equal(slow(typed, 12, undefined, { ...PEN, on: { ...PEN.on, stop: ['nextPeriod'] } }), false);
-  assert.equal(slow(typed, 12, undefined, PEN, { ...MATCH, countsDown: false }), false);
+  assert.equal(slow(shotTyped, 12, `0:24@${T}/0:24/0:24`, SHOT, { ...MATCH, countsDown: false }), false, 'a match clock with no zero');
 });
 
 test('unchanged: a match clock counting up, a clock that does not name clockStop, an imported match clock', () => {
@@ -311,7 +314,7 @@ test('the exported pages decide as an output does, and an untouched box is a res
   assert.equal(staged({ f7: '0:14' }, event('clockStop')).values.f7, '0:14@/0:24/0:14', 'a verb takes the typed time, as before');
   // A new penalty as the first press after the zero is the button's time.
   const given = staged({ f6: '2:00' }, event('pen1', { f6: '2:00' }));
-  assert.deepEqual([given.values.f6, given.stopped], [undefined, { f7: '0:12@/0:24/0:24' }]);
+  assert.deepEqual([given.values.f6, given.stopped], ['2:00@/0:00/2:00', { f7: '0:12@/0:24/0:24' }]);
   assert.deepEqual(exported().press(event('nextPeriod'), 40).stopped, { f6: AT_ZERO, f7: '0:12@/0:24/0:24' });
 });
 

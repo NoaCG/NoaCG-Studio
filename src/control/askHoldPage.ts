@@ -24,6 +24,10 @@ export function pageHold(io: PageHoldIo) {
   let held: Held | null = null;
   let through: { id: string; state: string | null } | null = null;
   let spent = false;
+  let late = 0;
+  const wait = function (left: number) {
+    late = io.page.setTimeout(function () { if (left > 1) wait(left - 1); else spent = false; }, 50);
+  };
   const takesOf = function (at: EventTarget | null): HTMLElement | null {
     return at && (at as Element).closest ? (at as Element).closest('[data-takes]') : null;
   };
@@ -56,6 +60,7 @@ export function pageHold(io: PageHoldIo) {
   };
   const on = function (type: string, run: (e: PointerEvent & KeyboardEvent) => void) { io.page.addEventListener(type, run as unknown as EventListener, true); };
   on('pointerdown', function (e) {
+    io.page.clearTimeout(late);
     spent = false;
     const el = takesOf(e.target);
     if (!el || !e.isPrimary || e.button !== 0 || (el as HTMLButtonElement).disabled || io.stateOf(el.getAttribute('data-takes')!) === null) return;
@@ -67,7 +72,8 @@ export function pageHold(io: PageHoldIo) {
   const up = function (e: PointerEvent) {
     if (held && held.by === e.pointerId) end();
     // A release off the button brings no click, and must not cost the next one. On a phone the click comes late.
-    if (spent) io.page.setTimeout(function () { spent = false; }, 500);
+    // Half a second in which the page was free, as in components/home/ownClick.ts: a busy one hears the click late.
+    if (spent) { io.page.clearTimeout(late); wait(10); }
   };
   on('pointerup', up);
   on('pointercancel', up);

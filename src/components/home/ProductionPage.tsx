@@ -44,6 +44,7 @@ import {
   recordCueTest,
   setCueDelay,
   setCueAuto,
+  setCueStaysOn,
   type PlayoutItem,
   type SheetShowSource,
   type FeedShowSource,
@@ -217,6 +218,8 @@ import {
   type PlayoutVerb,
   type SpaceMode,
   type VerbPress,
+  inKeys,
+  useKeyCap,
 } from '../playoutKeys';
 import { useProductionOpen } from './useProductionOpen';
 import { useRundownHistory } from './useRundownHistory';
@@ -235,7 +238,7 @@ import { PREVIEW_EMPTY_LABEL } from '../../control/spaceMode';
 import { cueDataRows, hasSideFields, rowsForSide } from '../../control/cueData';
 import { groupCueFields } from '../../control/cueFieldGroups';
 import { PROFILE_VERSION, pinnedGraphicsOf, pinnedItemsOf, profileIsEmpty, readPublishedProfile, readShowProfile, serializeShowProfile, withGraphicArrange, withPinnedGraphic, withPinnedItem, withPins, type ArrangeEntry, type PinnedItem, type ShowProfile } from '../../model/profile';
-import ProductionDataWorkspace from './ProductionDataWorkspace';
+import ProductionDataWorkspace, { type TableSwap } from './ProductionDataWorkspace';
 import { useGraphicsOnAir } from './useGraphicsOnAir';
 import { DataIndicator, DataWaitingNote, OldValuesNote, ownSheetReader, ownSheetReaders } from './SourcesLine';
 import ProductionAudienceWorkspace, { useMessageSources } from './ProductionAudienceWorkspace';
@@ -290,6 +293,7 @@ import {
   openerOf,
   fieldDescriptors,
   withPressMins,
+  withTypedFigures,
   formatMachineState,
   isEventLegal,
   isShowing,
@@ -447,7 +451,11 @@ import BrandLogo from '../BrandLogo';
 import { publishActions, publishFacts, publishedFacts, useProductionPublish } from './useProductionPublish';
 import { rundownActions, useRundownAuthoring } from './useRundownAuthoring';
 import RemovalQuestion from './RemovalQuestion';
-import SampleNameQuestion, { PressQuestion } from './SampleNameQuestion';
+import SampleNameQuestion, { DrawnQuestion, PressQuestion } from './SampleNameQuestion';
+import { createChoiceNotice } from '../../control/choiceNotice';
+import { rowChosen, rowsRead, asAired, rowsTurned } from '../../model/rowChoice';
+import { mixesOf } from '../../control/mixedRows';
+import { answerHeld, createMixGate, type HeldPress, type MixAsk, type MixFacts, type MixGateIo } from '../../control/mixGate';
 import { createSampleAsks, pressMade, sampleAired, outEndsAsk, sampleMark, sampleNameOf, sampleStands, type SampleAsk, type SampleGateIo, type SampleTarget } from '../../control/sampleName';
 import { removalCues } from '../../control/removalAir';
 import { partOut } from '../../control/removalRun';
@@ -455,6 +463,7 @@ import { useFolderCollapse } from './useFolderCollapse';
 import { withCollapse } from '../../model/folderCollapse';
 import PlayoutSettingsDialog from '../PlayoutSettingsDialog';
 import CueBookDialog from './CueBookDialog';
+import KeysDialog from './KeysDialog';
 import ViewSettingsDialog from './ViewSettingsDialog';
 import { offerPicture, pictureOffered } from '../../model/pictureChoice';
 import { PanelDialog, usePanelAnswer } from '../control/PanelControl';
@@ -1131,6 +1140,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
    *  `playoutSettingsRev`, which re-reads the settings for the connection poll below. */
   const [playoutSettingsOpen, setPlayoutSettingsOpen] = useState(false);
   const [viewOpen, setViewOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const caps = { take: useKeyCap('verb:take'), retake: useKeyCap('verb:retake'), update: useKeyCap('verb:update'), next: useKeyCap('verb:next'), out: useKeyCap('verb:out') };
   const [cueBookOpen, setCueBookOpen] = useState(false);
   /** What is on air and which folders run, for the cues in a spreadsheet, asked right before the write. */
   const bookAirRef = useRef<() => BookAir>(() => ({ cues: null, folders: new Set() }));
@@ -1172,6 +1183,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const [sampleAsk, setSampleAsk] = useState<SampleAsk | null>(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production
   const sampleAsks = useMemo(() => createSampleAsks(), [id]);
+  /** The press that would leave two rows of one table on air, until it is answered (control/mixGate.ts, #5387). */
+  const [mixAsk, setMixAsk] = useState<MixAsk | null>(null);
+  const [mixGate] = useState(createMixGate);
   /** The line of a cue that asks first (control/askFirst.ts), until it is answered. */
   const [firstAsk, setFirstAsk] = useState<FirstAsk | null>(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- one per production
@@ -1202,6 +1216,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const [editTarget, setEditTarget] = useState<'preview' | 'air'>('preview');
   /** Per cue, the last data row loaded into it (`datasetId:rowId`) — what Load next row advances from. */
   const [lastLoaded, setLastLoaded] = useState<Record<string, string>>({});
+  /** The table a file last replaced on the Data tab, for its Undo (#5421). */
+  const [tableSwap, setTableSwap] = useState<TableSwap | null>(null);
   /** Which side of a two-team board the next data-row load fills. */
   const [loadSide, setLoadSide] = useState<'A' | 'B'>('A');
 
@@ -2761,8 +2777,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const history = useRundownHistory(
     show ?? null,
     setShows,
-    (said) => {
-      const dropped = typedDropped.current;
+    (said, lost) => {
+      const gone = lost !== undefined && cueDraft.part.get()?.cueId !== lost;
+      const dropped = typedDropped.current ?? (gone ? cuesRef.current.find((c) => c.id === lost)?.label ?? null : null);
       typedDropped.current = null;
       if (said !== RUNDOWN_CHANGED) setRundownNote(said);
       else if (operate) setRundownNote(dropped === null ? null : 'This text was changed on another page, so what you typed was not kept.');
@@ -3924,7 +3941,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       out.set(g.name, {
         buttons,
         js: tpl.js,
-        descriptors: withPressMins(fieldDescriptors(tpl.fields), buttons),
+        descriptors: withTypedFigures(withPressMins(fieldDescriptors(tpl.fields), buttons), tpl.js),
         path: continueEvents(tpl.js),
         legality: eventLegality(tpl.js),
         openers: eventOpeners(tpl.js),
@@ -4270,17 +4287,22 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   if (sub === null) ownsPlayout.current = true;
   const keepPlayout = ownsPlayout.current;
 
+  /** The operator picked a row, which is then on PREVIEW too unless SPACE previews first. */
+  const pickedRow = useCallback(() => {
+    turned.picked();
+    if (spaceMode === 'take') onBoard.put();
+  }, [turned, onBoard, spaceMode]);
   const selectCue = useCallback(
     (cueId: string, keepTyped?: 'keep typed') => {
       void flushDraft(); void historyRef.current?.closeGroup();
       if (!keepTyped) cancelDraft();
-      turned.picked();
+      pickedRow();
       setSelectedCueId(cueId);
       setSelectedFolderRow(null);
       setRangeIds([]);
       setEditTarget('preview');
     },
-    [flushDraft, cancelDraft, setRangeIds, turned],
+    [flushDraft, cancelDraft, setRangeIds, pickedRow],
   );
   /** Hold a folder's header: its panel opens, and SPACE, TAKE and Out act on the folder. Its first cue
    *  becomes the selected cue behind it, so if the folder goes the cursor stays where it stood. */
@@ -4288,14 +4310,14 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     (folderId: string, rowId: string) => {
       void flushDraft(); void historyRef.current?.closeGroup();
       cancelDraft();
-      turned.picked();
+      pickedRow();
       const first = rundown.members.get(folderId)?.[0];
       if (first) setSelectedCueId(first.id);
       setSelectedFolderRow({ folderId, rowId });
       setRangeIds([]);
       setEditTarget('preview');
     },
-    [flushDraft, rundown, cancelDraft, setRangeIds, turned],
+    [flushDraft, rundown, cancelDraft, setRangeIds, pickedRow],
   );
   /** A row clicked in the rundown. With shift, the range runs from the cursor to it and nothing else
    *  moves: not the cursor, not PREVIEW, not what SPACE takes. */
@@ -4446,8 +4468,37 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     [phonePresses, verbs, session, dock],
   );
   useEffect(() => verbs.cuesRead(cues), [verbs, cues]);
+  /** What was counted or typed here and is gone with a row that another computer chose (control/choiceNotice.ts). */
+  const [choiceNotice] = useState(createChoiceNotice);
+  useEffect(() => {
+    if (!show) return;
+    rowsRead(show);
+    const air = session.air.get();
+    const gone = choiceNotice.read(show, (cueId, field) => {
+      const graphic = Object.keys(air.liveCue).find((g) => air.liveCue[g] === cueId);
+      return graphic === undefined ? undefined : air.aired[graphic]?.[field];
+    });
+    if (gone) setNote(gone);
+  }, [choiceNotice, session, show]);
+  // A row chosen for a cue is newer than what was counted on air before it (#5468): one that a save brings, and on
+  // a page that just read what is on air, one that the cue holds already.
+  const rowsRef = useRef<{ show: Show; air: boolean } | null>(null);
+  useEffect(() => {
+    if (!show) return;
+    const { liveCue, aired } = session.air.get();
+    const last = rowsRef.current?.show.id === show.id ? rowsRef.current : null;
+    rowsRef.current = { show, air: liveRecovered };
+    const onAir = new Map(Object.entries(liveCue).flatMap(([graphic, cueId]) => (cueId && aired[graphic] ? [[cueId, aired[graphic]] as const] : [])));
+    const was = liveRecovered && !last?.air ? asAired(show, onAir) : last?.show;
+    if (was) for (const [cueId, fields] of rowsTurned(was, show)) verbs.rowCame(cueId, fields);
+  }, [liveRecovered, session, show, verbs]);
   // Two people's saves of one field: the figure pressed last stands (#4187).
   useEffect(() => answerFromAir(id, verbs.airedFirst, verbs.countHeard), [id, verbs]);
+  // A yes to two rows ends with the rows it was about.
+  useEffect(() => mixGate.settle((listId) => {
+    const list = show?.dashboardPages?.flatMap((p) => p.groups).flatMap((g) => g.buttons).find((b) => b.id === listId);
+    return list ? listNow.current(list) : null;
+  }), [mixGate, show]);
   rundownEdited.current = verbs.cuesEdited;
 
   /** A RUNNING VOTE'S COUNTS FOLLOW IT (control/resultFollow.ts, #3423), read here rather than on
@@ -5244,16 +5295,30 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       onAir: editingIsLive,
       fixed: (key) => !!(selectedGraphic && boundFields(selectedGraphic)[key]) || candidateFields(editingCue).includes(key),
     });
-    if (values && by !== 'undone' && practised === null && canAuthorAccount()) verbs.cueTyped(cueId, values, by === 'filled');
+    if (values && by !== 'undone' && practised === null && canAuthorAccount()) {
+      verbs.cueTyped(cueId, values, by === 'filled');
+      if (by === 'filled') choseRow([[cueId, values]]);
+      else choiceNotice.wrote(cueId, values);
+    }
     cueDraft.edit(editingCue, values ? { ...patch, values } : patch);
     clearedCues.wrote(cueId, Object.keys(values ?? {}));
   };
   editingCueIdRef.current = editingCue?.id ?? null;
+  /** A row chosen on this page for these cues, from a list, *Load row* or a spreadsheet (model/rowChoice.ts). */
+  const choseRow = (values: readonly (readonly [cueId: string, values: Record<string, string>])[]) => {
+    rowChosen(id, values, show?.cues);
+    for (const [cueId, own] of values) choiceNotice.chose(cueId, own);
+  };
   /** What a press on air writes into its cue: no edit of the rundown, so Undo never takes it back (#4592). */
   const pressIntoCue = (cueId: string, values: Record<string, string>) => {
     phoneWrote.current = phone;
+    choiceNotice.wrote(cueId, values);
     history.cuePress([{ cueId, values }], () => {
-      setShows(updateShowCueChecked(id, cueId, { values }).shows);
+      const { shows } = updateShowCueChecked(id, cueId, { values });
+      setShows(shows);
+      // Read at once by an Update that waited for this write (graphicVerbs.ts `update`), before the page is drawn.
+      const wrote = shows.find((s) => s.id === id)?.cues?.find((c) => c.id === cueId);
+      if (wrote) cuesRef.current = cuesRef.current.map((c) => (c.id === cueId ? wrote : c));
     });
   };
   /** The choice to order a list by hand, kept with its cue. What is typed is saved before it, so Undo takes
@@ -5612,7 +5677,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   // what each sends, waits on and reads after the wait. ✎ Update sends the cue's whole value set;
   // ± bumps one number field on air (a bound field moves the production tree instead).
   const takeCue = verbs.take;
-  const updateLive = async () => { await verbs.update(view); };
+  const updateLive = async () => { if (mixGate.update(mixIo) !== 'held') await verbs.update(view); };
   const bumpLive = (fieldKey: string, delta: number) => verbs.bump(view, fieldKey, delta);
   /** An imported package's step row, from what the outputs last said of it. */
   const stepsOf = (graphic: string, sel: VerbSelection): OgrafStepsView | null => {
@@ -5655,6 +5720,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   /** An All out ends every hold and every question of a press, whoever pressed it. */
   const endAsks = () => {
     setSampleAsk(null);
+    setMixAsk(null);
     setFirstAsk(null);
     askHold.end();
   };
@@ -5733,9 +5799,12 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       values: cueDraft.view(cue).values,
       live,
       aired: live ? (air.aired[graphic] ?? null) : null,
+      ...(live ? { newer: verbs.newerOnAir(graphic, cue.id) } : {}),
     };
   };
   const listCuesOf = (b: Pick<DashboardButton, 'cues'>) => cuesRef.current.flatMap((c) => (b.cues?.includes(c.id) ? (listCue(c) ?? []) : []));
+  const listFacts = (b: Pick<DashboardButton, 'id' | 'target' | 'option' | 'cues'>) =>
+    [show.datasets?.find((t) => t.id === b.target), listCuesOf(b), b.option] as const;
   const listStaged = (cue: ShowCue, aired: Readonly<Record<string, string>> | undefined): string[] =>
     (show.dashboardPages ?? []).flatMap((p) => p.groups).flatMap((g) => g.buttons).filter((b) => b.kind === 'list' && b.cues?.includes(cue.id)).flatMap((b) =>
       stagedFields(show.datasets?.find((t) => t.id === b.target), listCuesOf(b).map((c) => (c.id === cue.id ? { ...c, aired: aired ?? null } : c)), b.option, cue.id, listChoices.get(b.id), sameRow, !verbs.sendOut(cueGraphicName(cue) ?? '')));
@@ -5826,6 +5895,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       return machine ? eventMoves(machine.buttons.filter((b) => b.event === event), machine) : [];
     },
     selectionFor: (cue, graphic) => selectionTake(cue, graphic, selectionFacts()),
+    fieldLabel: (graphic, key) => poolMachines.get(graphic)?.descriptors.find((d) => d.key === key)?.label,
     unreadFor: (cue, graphic) => {
       const unread = unreadOf(cue, graphic, cueDraft.view(cue).values);
       const reason = unreadWords(unread, graphic);
@@ -5897,6 +5967,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
           });
         });
         if (error) return { note: `Nothing was counted: ${error}` };
+        choiceNotice.wrote(cueId, values);
       }
       return { kept };
     },
@@ -5942,7 +6013,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     bridgeWatch.current?.wake();
   };
 
-  const descriptors = editorTemplate ? withListShapes(withPressMins(fieldDescriptors(editorTemplate.fields), events), editorTemplate) : [];
+  const descriptors = editorTemplate ? withListShapes(withTypedFigures(withPressMins(fieldDescriptors(editorTemplate.fields), events), editorTemplate.js), editorTemplate) : [];
   /** The edited graphic's layer, and who else is on it when two graphics share it. */
   const editedLayer = poolGraphic ? graphicLayer(poolGraphic) : 0;
   // NEWER DESIGN IN LIBRARY, AND UPDATE (live-publishing O4, designs/G1.md section 2): the copy is
@@ -6146,7 +6217,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     judgeOut: verbs.judgeOut,
     pressed: verbs.pressed,
     takenAfter: verbs.takenAfter,
-    unanswered: verbs.markersOut,
+    liveCueNow: () => session.air.get().liveCue,
+    outOver: verbs.outOver,
+    answered: verbs.answered,
+    inOrder: verbs.inOrder,
     outOf: verbs.outOf,
     ...(hostedSlug ? { others: { graphics: show.graphics.map((g) => g.name).filter((g) => !sceneGraphicNames(show).has(g)), readLog: () => readLogNow(hostedSlug), sendsOf: verbs.sendsOf } } : {}),
     controlTake: (cue) => controlTake(cue, `Take of ${cue.label}`),
@@ -6174,10 +6248,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   // ── AUTHORING THE RUNDOWN (home/useRundownAuthoring.ts): its edits, the clipboard, the pictures and
   // the refresh. Nothing there airs; a removal takes its graphic or server cue off through these verbs. ──
   const {
-    refreshRundown, uploadPictures, removeCue, removeGraphic, removalAsks, confirmRemoval, writeRundown, savedShow, editIds, removeCues, cutIds,
+    refreshRundown, uploadPictures, removeCue, removeGraphic, removalAsks, confirmRemoval, writeRundown, writeNow, savedShow, editIds, removeCues, cutIds,
     newFolder, newEmptyFolder, duplicateCues, importSheet, takeOutOfFolders, removeFolderOf, moveRundown, toggleFolder, editVerb,
   } = rundownActions(authoring, {
-    id, show, setShows, setOwnShows, setNote, setDraft: dropDraft, library, graphicByPoolId, rundown, range,
+    id, show, setShows, setOwnShows, typingOwed: () => !!cueDraft.part.get() || [...typedFlushers.current.values()].some((typing) => typing()), setNote, setDraft: dropDraft, library, graphicByPoolId, rundown, range,
     cursorRow, selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
     backendConfigured, user, openSignIn,
     removalAir: () => ({
@@ -6236,16 +6310,32 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     ? sampleStands(sampleAsk, sampleNamed(sampleAsk.named.map((n) => n.cueId))) : [];
   const asksSample = askStands.length > 0 ? sampleAsk : null;
   if (sampleAsk && !asksSample) setSampleAsk(null);
+  const listButtons = () => (practised !== null ? [] : (show.dashboardPages ?? []).flatMap((p) => p.groups).flatMap((g) => g.buttons).filter((b) => b.kind === 'list'));
+  /** The lists that would show two rows once these are sent, and nobody said yes to. */
+  const mixesIn = (cueIds: readonly string[]) => {
+    const sent = cues.flatMap((c) => (cueIds.includes(c.id) ? cueGraphicName(c) ?? [] : []));
+    const replaced = new Set(sent.flatMap((graphic) => [graphic, ...layerPeersOf(graphic)]));
+    return mixesOf(listButtons(), listFacts, (listId) => listChoices.get(listId), cueIds, replaced).filter((m) => mixGate.unanswered(m.list, m.held));
+  };
+  const mixNamed = (cueIds: readonly string[]) => mixesIn(cueIds).map((m) => ({ cueId: m.list, name: m.held }));
+  const mixFacts: MixFacts = {
+    show: show.id, named: mixNamed, folder: (folderId) => folders.some((f) => f.id === folderId),
+    up: (cueId) => { const cue = cues.find((c) => c.id === cueId); return cue ? cueOnAirNow(cue) : null; },
+    edited: editingCue && editingIsLive ? editingCue.id : null, quiet: !!removal || (phone && phoneState.locked),
+  };
+  const asksMix = mixGate.stands(mixAsk, mixFacts);
+  if (mixAsk && !asksMix) setMixAsk(null);
   /** Why somebody's own hiding of this cue stands back (new-button-rules.md S3), as far as only the page knows: its Take is
    *  under way, an Out is owed, a clip on air goes on to it, or a question here is about it. */
   const mustShowCue = (cueId: string): boolean =>
-    takingCue(cueId) || folderPlayout.owedOuts.get().has(cueId) || !!asksSample?.cueIds.includes(cueId) || !!asksFirstNow?.cueIds.includes(cueId)
+    takingCue(cueId) || folderPlayout.owedOuts.get().has(cueId) || !!asksSample?.cueIds.includes(cueId) || !!asksMix?.cueIds.includes(cueId) || !!asksFirstNow?.cueIds.includes(cueId)
     || (!!removal && removalCues(removal, cues).some((c) => c.id === cueId))
     || Object.values(serverPlayout.ownership.get().onAir).some((up) => {
       const next = up.cueId ? playNextFor(cues.find((c) => c.id === up.cueId) ?? null) : null;
       return !!next?.ok && next.next.cue.id === cueId;
     });
-  const sampleIo: SampleGateIo = { show: show.id, standing: asksSample, named: sampleNamed, set: setSampleAsk, alone: () => { authoring.setRemovalAsk(null); setFirstAsk(null); } };
+  const sampleIo: SampleGateIo = { show: show.id, standing: asksSample, named: sampleNamed, set: setSampleAsk, alone: () => { authoring.setRemovalAsk(null); setFirstAsk(null); setMixAsk(null); } };
+  const mixIo: MixGateIo = { ...mixFacts, standing: asksMix, set: setMixAsk, passed: firstAsks.passed, alone: () => { authoring.setRemovalAsk(null); setFirstAsk(null); setSampleAsk(null); } };
   const cueTarget = <K extends FirstTarget['kind']>(cue: ShowCue, kind: K) => ({ kind, id: cue.id, cueIds: [cue.id] });
   /** The cues a folder's Take would take, or the one of its next step. */
   const folderTakes = (folder: ShowFolder, kind: 'folder' | 'step'): string[] => {
@@ -6254,7 +6344,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     return next.kind === 'take' ? [next.cueId] : [];
   };
   /** The same as a press asks about it; null for one that is refused, which says why itself. */
-  const folderTarget = (folder: ShowFolder, kind: 'folder' | 'step'): SampleTarget | null => {
+  const folderTarget = (folder: ShowFolder, kind: 'folder' | 'step'): (FirstTarget & SampleTarget) | null => {
     const cueIds = folderTakes(folder, kind);
     const cue = kind === 'step' ? cues.find((c) => c.id === cueIds[0]) : undefined;
     return (kind === 'folder' ? takeBlockerFor(folder) : !cue || stepBlocker(cue)) ? null : { kind, id: folder.id, cueIds };
@@ -6279,14 +6369,17 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     ids: cues.filter(asksFirst).map((c) => c.id),
     key: (cueId) => (asking.current.ids.includes(cueId) ? firstKey({ id: cueId, cueIds: [cueId] }, firstFacts) ?? undefined : undefined),
   };
-  const firstIo: FirstIo = { show: show.id, ...firstFacts, hold: askHold.key, set: setFirstAsk, note: setNote, alone: () => { authoring.setRemovalAsk(null); setSampleAsk(null); } };
-  /** THE GATE of every Take and Re-take that a person starts: a cue that asks first, then our own sample name. */
+  const firstIo: FirstIo = { show: show.id, ...firstFacts, hold: askHold.key, set: setFirstAsk, note: setNote, alone: () => { authoring.setRemovalAsk(null); setSampleAsk(null); setMixAsk(null); } };
+  /** THE GATE of every Take and Re-take that a person starts: a cue that asks first, then two rows of one table, then
+   *  our own sample name. */
   const gateTake = (target: FirstTarget | null, at?: number, by?: FirstPress): 'go' | 'held' | 'yes' => {
     if (firstAsks.press(firstIo, target, by) === 'held') return 'held';
-    if (target?.kind === 'retake' || target?.kind === 'test' || by?.panel) return 'go';
-    const asked = sampleAsks.press(sampleIo, target as SampleTarget | null, at);
+    if (!target || target.kind === 'test') return 'go';
+    const mixed = mixGate.press(mixIo, target as SampleTarget, at);
+    if (mixed === 'held' || target.kind === 'retake' || by?.panel) return mixed;
+    const asked = sampleAsks.press(sampleIo, target as SampleTarget, at);
     if (asked === 'held') sampleFirst.current = firstAsks.passed();
-    return asked;
+    return asked === 'go' ? mixed : asked;
   };
   /** A device cue's edit: its Send test waits for it, and is not sent when it was not saved. */
   const writeDeviceCue: typeof writeRundown = (...edit) => {
@@ -6521,6 +6614,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const outEndsSample = (of: TakeParty) => {
     const graphicOf = (cueId: string) => { const cue = cues.find((c) => c.id === cueId); return cue && isGraphicCue(cue) ? cueGraphicName(cue) : null; };
     if (asksSample && outEndsAsk(asksSample, of, graphicOf)) setSampleAsk(null);
+    if (asksMix && outEndsAsk({ ...asksMix, named: asksMix.cueIds.map((cueId) => ({ cueId })) }, of, graphicOf)) setMixAsk(null);
     if (asksFirstNow && outEndsAsk({ ...asksFirstNow, named: asksFirstNow.cueIds.map((cueId) => ({ cueId })) }, of, graphicOf)) setFirstAsk(null);
     askHold.end();
   };
@@ -6615,7 +6709,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       ownership: serverPlayout.ownership.get,
       timing: serverPlayout.timing.get,
       justTook: bounce.justTook,
-      turned: (target, at) => turned.held(target, at) ?? (onBoard.held(target, at, takeDrawn.current?.meaning === 'on') ? 'pressed' : null),
+      turned: (target, at) => turned.held(target, at) ?? (onBoard.held(target, at, takeDrawn.current?.meaning === 'on') ? 'pressed' : onBoard.afterMiss(at) ? 'missed' : null),
       taking: serverTakes.has,
     });
     const target = decision.do === 'take' ? cueTarget(decision.cue, key === 'retake' ? 'retake' : 'take')
@@ -6695,20 +6789,25 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         return;
       case 'out-and-stage':
         void outLive();
+        onBoard.put();
         setStaged({ kind: 'cue', id: decision.cueId });
         return;
       case 'stage':
+        onBoard.put();
         setStaged({ kind: 'cue', id: decision.cueId });
         return;
       case 'folder-out-and-stage':
         void outFolder(rundown.folders.get(decision.folderId)!);
+        onBoard.put();
         setStaged({ kind: 'folder', id: decision.folderId });
         return;
       case 'stage-folder':
+        onBoard.put();
         setStaged({ kind: 'folder', id: decision.folderId });
         return;
       case 'update':
-        void updateLive();
+        if (mixGate.update(mixIo, press?.at) === 'held') return press?.panel ? PANEL_ASKS : undefined;
+        void verbs.update(view);
         return;
       case 'next':
         void nextLive(!!press?.panel);
@@ -6880,6 +6979,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       return draft?.cueId === cueId && Object.keys(draft.values).length > 0;
     },
     sampleOf: (cue) => samplesIn([cue.id])[0]?.name ?? null,
+    mixes: (cue) => mixesIn([cue.id]).length > 0,
     offer: panelOffer(),
     allOutKeeps: sceneGraphicNames(show),
     endAsks,
@@ -7420,8 +7520,6 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     return what.is === 'next' ? verbs.next(sel) : pressHere(sel, what.button, limit);
   };
   /** LISTS (docs/work-specs/dashboard-pages/list-rules.md): what one shows is control/listButton.ts, on these facts. */
-  const listFacts = (b: Pick<DashboardButton, 'id' | 'target' | 'option' | 'cues'>) =>
-    [show.datasets?.find((t) => t.id === b.target), listCuesOf(b), b.option] as const;
   const stateOfList = (b: DashboardButton) => listState(...listFacts(b), airKnown.current, listChoices.get(b.id));
   /** The same values into every cue of a list, in one write, drawn before anything else can be pressed. */
   const fillCues = (values: ReadonlyMap<string, Record<string, string>>, undone = false): boolean => {
@@ -7432,6 +7530,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         const written = keptWrite(() => updateShowCuesChecked(show.id, values));
         ({ error } = written);
         if (error) return;
+        // Before the page is drawn with it: the line about another computer's choice reads what is drawn.
+        choseRow([...values]);
         setShows(written.shows);
         void written.kept.then((failure) => failure && setNote(`Chosen on this page, but not saved: ${failure}`));
       }, true);
@@ -7632,9 +7732,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       if (row) revealCue(rowTestId(row));
     },
     turned: (target, at) => {
-      const now = (spaceMode === 'take' ? turned : previewTurned).held(target, at);
+      const now = (spaceMode === 'take' ? turned : previewTurned).held(target, at) ?? (onBoard.afterMiss(at) ? 'missed' : null);
       return now && turnedNote(previewFolder ? folderName(previewFolder) : (previewCue?.label ?? ''), now);
     },
+    missed: onBoard.missed,
     facts: { view, folder: selectedFolder ? { id: selectedFolder.id, label: folderName(selectedFolder) } : null },
     run: (verb, at) => void (verb === 'all-out' ? pressAllOut() : onVerb(verb, { repeat: false, pointer: true, at })),
   };
@@ -7661,6 +7762,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         colorOf={boardColor}
         readOnly={!authoringAllowed}
         live={started && practised === null}
+        olderPage={livePresence.olderBoard}
         shown={!sub}
         onEditCue={(cueId) => { selectCue(cueId); dashboard.setSide('arrange-cue'); }}
         handle={boardHandle}
@@ -7750,29 +7852,36 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     if (note) setNote(note);
   };
   /** Yes to the question: the Take it asked about, judged as it stands now (control/sampleName.ts). */
-  const answerSample = () => {
-    const { kind, id: of } = asksSample ?? {};
-    const folder = kind === 'folder' || kind === 'step' ? folders.find((f) => f.id === of) : undefined;
-    const cue = cues.find((c) => c.id === of);
-    if (folder && (kind === 'folder' || kind === 'step')) {
+  const answerSample = () => answerHeld(heldPress(asksSample), (now) => sampleAsks.answer(sampleIo, now), firstAsks, firstIo, sampleFirst.current);
+  const answerMix = () => answerHeld(heldPress(asksMix), (now) => mixGate.answer(mixIo, now), firstAsks, firstIo, asksMix?.first ?? null);
+  const heldPress = (ask: SampleAsk | MixAsk | null): HeldPress | null => {
+    if (!ask) return null;
+    const { kind, id: of } = ask;
+    if (kind === 'folder' || kind === 'step') {
+      const folder = folders.find((f) => f.id === of);
+      if (!folder) return null;
       const takes = folderTakes(folder, kind);
       const next = cues.find((c) => c.id === takes[0]);
-      const { send, note } = sampleAsks.answer(sampleIo, { what: folderName(folder), takes, refused: kind === 'folder' ? takeBlockerFor(folder) : next ? stepBlocker(next) : null });
-      if (note) setNote(note);
-      if (send) firstAsks.resume(firstIo, sampleFirst.current, { kind, id: folder.id, cueIds: takes }, () => void (kind === 'step' ? stepFolder(folder) : takeFolder(folder)));
-      return;
+      return {
+        kind, takes, what: folderName(folder), target: { kind, id: folder.id, cueIds: takes },
+        refused: () => (kind === 'folder' ? takeBlockerFor(folder) : next ? stepBlocker(next) : null),
+        run: () => {
+          if (gateTake(folderTarget(folder, kind)) !== 'held') void (kind === 'step' ? stepFolder(folder) : takeFolder(folder));
+        },
+      };
     }
-    if (!cue) return;
-    const refused = (phone || kind === 'play' ? cuePlayRefusal(cue) : ownTakeRefusal(cue)) || (phone && phoneHeldFor(cueGraphicName(cue) ?? '') ? 'its graphic still waits for the last press.' : null);
-    const { send, note } = sampleAsks.answer(sampleIo, { what: cue.label, takes: [cue.id], refused });
-    if (note) setNote(note);
-    if (!send) return;
-    // It asked first before the name was asked about, so this yes is the second.
-    firstAsks.resume(firstIo, sampleFirst.current, cueTarget(cue, 'take'), () => {
-      if (phone) phonePlay(cue.id);
-      else if (dock || operate) pressBoundCue(cue.id, 'take');
-      else void onVerb(kind === 'play' ? 'trigger-cue' : 'take-cue', { repeat: false, cue: cue.id }, true);
-    });
+    const cue = cues.find((c) => c.id === of);
+    return cue ? {
+      kind, takes: [cue.id], what: cue.label, target: cueTarget(cue, kind === 'retake' ? 'retake' : 'take'),
+      refused: () => (phone || kind === 'play' ? cuePlayRefusal(cue) : ownTakeRefusal(cue)) || (phone && phoneHeldFor(cueGraphicName(cue) ?? '') ? 'its graphic still waits for the last press.' : null),
+      run: () => {
+        if (kind === 'update') ('again' in ask && ask.again ? ask.again : updateLive)();
+        else if (kind === 'retake') pressRetake(cue);
+        else if (phone) phonePlay(cue.id);
+        else if (dock || operate) pressBoundCue(cue.id, 'take');
+        else void onVerb(kind === 'play' ? 'trigger-cue' : 'take-cue', { repeat: false, cue: cue.id }, true);
+      },
+    } : null;
   };
   /** *Take* in the line of a cue that asks first: the press it stands for, the way that press goes here. */
   const answerFirst = (ask: FirstAsk) => firstAsks.answer(firstIo, ask, firstNow(ask), () => {
@@ -7794,6 +7903,11 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   });
   const firstLine = asksFirstNow && <PressQuestion text={firstQuestion(asksFirstNow, firstNames(asksFirstNow, cueById), firstFolder ? folderName(firstFolder) : null)} yes={asksFirstNow.kind === 'test' ? 'Send' : 'Take'} onYes={() => answerFirst(asksFirstNow)} onNo={() => setFirstAsk(null)} testId="first" />;
   const sampleQuestion = asksSample && <SampleNameQuestion name={askStands[0].name} onDrawn={sampleAsks.drew} onYes={answerSample} onNo={() => setSampleAsk(null)} />;
+  // A yes is for every list it was asked about, so each is named.
+  const mixNow = asksMix && [...new Set(mixesIn(asksMix.cueIds).map((m) => m.text))].join(' ');
+  const mixVerb = asksMix?.kind === 'update' ? 'Update anyway' : 'Take anyway';
+  const mixQuestion = mixNow && <DrawnQuestion text={`${mixNow} ${mixVerb}?`} yes={mixVerb} onDrawn={mixGate.drew} onYes={answerMix} onNo={() => setMixAsk(null)} testId="mix" />;
+  const pressAsks = mixQuestion || sampleQuestion || firstLine;
   const airAsks = airAsk
     ? <PressQuestion text={airQuestion(airAsk, airKnown.current)} yes="Send" onYes={airAsk.yes} onNo={() => setAirAsk(null)} testId="air" />
     : null;
@@ -7946,7 +8060,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         // What the selection keys act on: the page's own selection, its first cue until one is picked.
         selected={selectedFolder ? folderName(selectedFolder) : (selectedCue?.label ?? null)}
         note={note ?? publication.note}
-        question={sampleQuestion || firstLine}
+        question={pressAsks}
         stillSending={stillSending}
         onStopSending={stopEverySend}
         now={now}
@@ -7954,8 +8068,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         scenes={obsSceneList}
         update={offered && { ...offered, can: offered.can && !compactCard.startOff }}
         noUpdate={noOfferWords(airKnown.current ? waiting : null, airWords ?? (opening ? 'checking what is on air' : null))}
-        onUpdate={(offer) =>
-          phoneVerbs.bump(
+        onUpdate={(offer) => {
+          const press = () => phoneVerbs.bump(
             offer.graphic,
             async () => {
               // Only the cue and the texts the button named; the verb judges both again as they leave.
@@ -7964,8 +8078,9 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             },
             `Update, ${offer.label}`,
             'update',
-          )
-        }
+          );
+          if (mixGate.press(mixIo, { kind: 'update', id: offer.cueId, cueIds: [offer.cueId] }, undefined, press) !== 'held') press();
+        }}
         cards={blockViews}
         cardLine={(blockViews.length > 0 || offered) && ((!publication.refusal && phoneAway) || airChecking) || (phonePressLine(phoneState.marks) ?? cardNote ?? airUnseen)}
         cardQuestion={airAsks}
@@ -8035,7 +8150,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         onAllOut={phoneVerbs.allOut}
         allOutOff={compactCard.outOff || !view.allOutEnabled}
         clearing={clearing}
-        question={sampleQuestion || firstLine || airAsks}
+        question={pressAsks || airAsks}
         waiting={hostedSlug && (show.sources ?? []).some((s) => (s.kind === 'sheet' || s.kind === 'file') && fillsByName(s) && sourcePaths(show.bindings, s.id).length > 0) && (
           <PhoneWaiting
             slug={hostedSlug}
@@ -8115,7 +8230,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       emptyHint={
         previewFolder && !previewCue && previewStep
           ? previewStep.kind === 'top'
-            ? `${folderName(previewFolder)} has no cue left to take: SPACE goes back to its first cue.`
+            ? `${folderName(previewFolder)} has no cue left to take: ${caps.take ?? 'Take'} goes back to its first cue.`
             : said(`Everything in ${folderName(previewFolder)} is on air.`)
           : undefined
       }
@@ -8227,7 +8342,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         onReady={sendSceneReadyNow}
         now={now}
         note={[rundownNote, note].filter(Boolean).join(' · ') || null}
-        question={sampleQuestion || firstLine}
+        question={pressAsks}
         stillSending={stillSending}
         onStopSending={stopEverySend}
         onAllOut={pressAllOut}
@@ -8425,6 +8540,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       onAgents={backendConfigured && authStatus === 'signed-in' ? () => setAgentsOpen(true) : undefined}
       panelDialog={agentsOpen ? <PanelBoundary name="agents"><AgentRecordDialog production={show.id} name={show.name} onClose={() => setAgentsOpen(false)} /></PanelBoundary> : panelOpen && <PanelBoundary name="panel-dialog"><PanelDialog slug={hostedSlug} answer={panel} onClose={() => setPanelOpen(false)} /></PanelBoundary>}
       onView={() => setViewOpen(true)}
+      onKeys={() => setKeysOpen(true)}
       onPlayoutSettings={playoutSystemOn && inStudio ? () => setPlayoutSettingsOpen(true) : undefined}
       onNormalize={casparOn && inStudio ? () => setNormalizeOpen(true) : undefined}
       // A build that cannot publish has no links to show, unless the record already holds some.
@@ -8477,6 +8593,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         <PanelBoundary name="data">
         <AccountAuthoringGate>
         <ProductionDataWorkspace
+          replaced={tableSwap}
+          setReplaced={setTableSwap}
           show={show}
           setShows={setShows}
           liveData={liveData}
@@ -8582,12 +8700,12 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             className={`${takeButton.face.className}${rehearsing && takeButton.space !== 'preview' ? ' pd-verb-rehearsal' : ''}`}
             disabled={takeButton.disabled}
             onClick={(e) => onVerb('take', { repeat: false, pointer: true, at: e.timeStamp })}
-            title={takeButton.title && said(takeButton.title, namesInNotes)}
+            title={takeButton.title && inKeys(said(takeButton.title, namesInNotes), caps.take)}
             data-takes={takeButton.space === 'take' && !selectedFolder ? selectedCue?.id : undefined}
             data-testid="verb-take"
             data-sends-first
           >
-            {takeButton.face.text} <kbd>SPACE</kbd>
+            {takeButton.face.text} {caps.take && <kbd>{caps.take}</kbd>}
           </button>
           {/* RE-TAKE is secondary: replaying the entrance of a cue that is already on air. It
               never becomes the primary button. It is always PRESENT and greys out when it does
@@ -8603,7 +8721,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             data-testid="verb-retake"
             data-sends-first
           >
-            ⟳ Re-take <kbd>R</kbd>
+            ⟳ Re-take {caps.retake && <kbd>{caps.retake}</kbd>}
           </button>
           <button
             className={`pd-verb pd-verb-update${hasUnsent ? ' pd-unsent' : ''}`}
@@ -8618,7 +8736,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             }
             data-testid="verb-update"
           >
-            ✎ Update <kbd>U</kbd>
+            ✎ Update {caps.update && <kbd>{caps.update}</kbd>}
             {/* The DOT is the whole point of §3c: nothing here airs by itself, so the only way
                 an operator learns that air is behind their screen is if the surface says so. */}
             {hasUnsent && <span className="pd-unsent-dot" aria-hidden="true" />}
@@ -8653,14 +8771,14 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             {/* Unnamed, the button is drawn exactly as it always was. */}
             {nextLabel ? (
               <>
-                <span className="pd-verb-main">» Next <kbd>N</kbd></span>
+                <span className="pd-verb-main">» Next {caps.next && <kbd>{caps.next}</kbd>}</span>
                 <span className="pd-verb-target" data-testid="verb-next-target">
                   {nextLabel}
                 </span>
               </>
             ) : (
               <>
-                » Next <kbd>N</kbd>
+                » Next {caps.next && <kbd>{caps.next}</kbd>}
               </>
             )}
           </button>
@@ -8673,7 +8791,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
           >
             {/* SPACE belongs to the toggle above, and only there. This button is about the
                 selected LAYER, which is not always the selected cue's. */}
-            ■ Out <kbd>0</kbd>
+            ■ Out {caps.out && <kbd>{caps.out}</kbd>}
           </button>
           {selectedPlayoutItem && !selectedVmix && !isOgrafItem(selectedPlayoutItem) && <button className="pd-verb pd-verb-secondary" data-testid="verb-clear-slot" disabled={vmixOn} onClick={() => void clearSlot(serverOnAir[selectedPlayoutItem.id]?.slot ?? itemSlot(playoutSettings, selectedPlayoutItem))} title={vmixOn ? 'This production uses vMix.' : 'Immediately clear this CasparCG slot, including queued media. Other slots keep playing.'}>Stop/Clear slot</button>}
           {/* The bar's small print, as ONE block: the on-air chip and, under it, THE OPERATOR'S
@@ -8741,7 +8859,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             {!sub && productionNote}
             <div ref={rundownFeedback} className="pd-rundown-feedback" />
             {!sub && removal && <RemovalQuestion ask={removal} cues={cues} graphicByPoolId={graphicByPoolId} items={playoutItems} onYes={() => void confirmRemoval()} onNo={() => authoring.setRemovalAsk(null)} />}
-            {!sub && (sampleQuestion || firstLine)}
+            {!sub && pressAsks}
           </div>
         </div>
 
@@ -8865,6 +8983,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             orderFor={orderFor}
             clearedCues={clearedCues}
             flushDraft={flushDraft}
+            // The picture chosen a moment ago goes along, so it is saved first.
+            setStaysOn={(on) => void flushDraft().then((ok) => { if (ok) void writeNow(() => setCueStaysOn(show.id, editingCue.id, on), 'Stays on', 'The change was not saved'); })}
             rundownHistory={history}
             saveOnBlur={cueDraft.blurred}
             updateLive={updateLive}
@@ -9217,7 +9337,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
           />
         )}
 
-        {editingCue && <CueAccentControl key={`${show.id}:${editingCue.id}`} show={show} cue={editingCue} setShows={setShows} onPreview={color => setAccentPreview(color ? { productionId: show.id, cueId: editingCue.id, color } : null)} fallback={cueColor(undefined, show.graphicColors?.[editingCue.sourceId], selectedPlayoutItem && !selectedVmix && !isOgrafItem(selectedPlayoutItem) ? routeColor(show.rundownColors, throughRoleOf(editingCue) ? Number(folderSlotOf(throughRoleOf(editingCue)!.folder).split('-')[0]) : channelOf(playoutSettings, selectedPlayoutItem)) : graphicsRouteColor(show.rundownColors, playoutConfigured(playoutSettings) ? playoutSettings.channel : undefined))} />}
+        {editingCue && <CueAccentControl key={`${show.id}:${editingCue.id}`} show={show} cue={editingCue} setShows={setShows} writeNow={writeNow} onPreview={color => setAccentPreview(color ? { productionId: show.id, cueId: editingCue.id, color } : null)} fallback={cueColor(undefined, show.graphicColors?.[editingCue.sourceId], selectedPlayoutItem && !selectedVmix && !isOgrafItem(selectedPlayoutItem) ? routeColor(show.rundownColors, throughRoleOf(editingCue) ? Number(folderSlotOf(throughRoleOf(editingCue)!.folder).split('-')[0]) : channelOf(playoutSettings, selectedPlayoutItem)) : graphicsRouteColor(show.rundownColors, playoutConfigured(playoutSettings) ? playoutSettings.channel : undefined))} />}
         </PanelBoundary>
         {!liveFirst && <PanelBoundary name="live">{liveBlock}</PanelBoundary>}
 
@@ -9299,6 +9419,8 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         newFolder={newFolder}
         newEmptyFolder={newEmptyFolder}
         onOnlyPressed={(cueIds, on) => void writeRundown(() => setOnlyPressed(show.id, cueIds, on), 'Only when pressed')}
+        writeRundown={writeRundown}
+        writeNow={writeNow}
         duplicateCues={duplicateCues}
         importSheet={importSheet}
         fillingRef={fillingRef}
@@ -9370,6 +9492,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
             air={bookAir}
             fresh={savedShow}
             write={(mutation) => writeRundown(mutation, 'Cues from a spreadsheet', 'The cues were not changed')}
+            wrote={(changes) => choseRow(changes.map((c) => [c.id, c.values]))}
             note={setRundownNote}
             hosted={!!hostedSlug && !autoPublish.active}
             onClose={() => setCueBookOpen(false)}
@@ -9381,6 +9504,12 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
           offerPicture(offer);
           setPicture(offer);
         }} />
+      )}
+      {keysOpen && (
+        <PanelBoundary name="dialog" note={DIALOG_FAULT}>
+          <KeysDialog show={show} pages={!!dashboard} onClose={() => setKeysOpen(false)}
+            write={authoringAllowed ? (mutation) => writeRundown(mutation, 'Keyboard shortcut', 'The shortcut was not saved') : undefined} />
+        </PanelBoundary>
       )}
       {playoutSettingsOpen && inStudio && (
         <PanelBoundary name="dialog" note={DIALOG_FAULT}>

@@ -3,6 +3,7 @@
 // nothing and reaches nobody. The computer is full of traps: a plan, other keys, other servers, settings that run programs.
 //   node test/claude-program.mjs [folder for Anthropic's parts, which are fetched when they are not there]
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -33,7 +34,8 @@ const server = http.createServer((request, answer) => {
     if (!request.url.startsWith('/v1/messages') || request.url.includes('count')) { answer.writeHead(404, { 'content-type': 'application/json' }); answer.end('{}'); return; }
     const { model, tools, output_config: { effort } = {} } = JSON.parse(body);
     Object.assign(asked.at(-1), { model, effort, tools: tools?.map(({ name }) => name), body });
-    const call = tools?.length ? next.shift() : null;
+    let call = tools?.length ? next.shift() : null;
+    while (call && !tools.some(({ name }) => name === call[0])) call = next.shift();
     answer.writeHead(200, { 'content-type': 'text/event-stream' });
     const say = (type, more) => answer.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...more })}\n\n`);
     say('message_start', { message: { id: `msg_${asked.length}`, type: 'message', role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: usage.tokens, output_tokens: 1 } } });
@@ -71,7 +73,16 @@ async function begin({ limit = 5, resume, auto = false, mcpServers = [] } = {}) 
   } catch (error) { throw inPlainWords(error); }
 }
 /** Every file under it that holds the key. */
-const holds = (place) => fs.readdirSync(place, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => path.join(one.parentPath, one.name)).filter((file) => fs.readFileSync(file).includes(KEY));
+const textIn = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch (error) { if (error.code === 'ENOENT') return ''; throw error; } };
+const holds = (place) => fs.readdirSync(place, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => path.join(one.parentPath, one.name)).filter((file) => textIn(file).includes(KEY));
+const until = async (what, otherwise, seconds = 30) => {
+  // A folder can go while it is looked through.
+  const now = () => { try { return what(); } catch (error) { if (error.code === 'ENOENT') return false; throw error; } };
+  for (const end = Date.now() + seconds * 1000; !now();) {
+    assert.ok(Date.now() < end, otherwise);
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+  }
+};
 const steps = {
   'only the key of the person is used, and no trap runs': async () => {
     const session = await begin();
@@ -110,15 +121,68 @@ const steps = {
     assert.equal((await again.prompt('Go on', 60_000)).end, 'end_turn');
     await again.close();
   },
-  'what a command prints in the background stays in a folder of its own and goes with the program': async () => {
-    const session = await begin();
-    next = [['Bash', { command: `echo ${KEY}; sleep 30`, description: 'x', run_in_background: true }]];
-    await session.prompt('Print it later', 60_000);
+  'a command does not find the key among its variables, from the first one on and in the background': async () => {
+    const probe = path.join(root, 'variables.mjs');
+    fs.writeFileSync(probe, `import fs from 'node:fs'; fs.writeFileSync(process.argv[2], String(Object.values(process.env).some((one) => one.includes(${JSON.stringify(KEY)}))));`);
+    const found = new Map();
+    const control = path.join(root, 'found with it');
+    spawnSync(process.execPath, [probe, control], { env: { ...process.env, ANTHROPIC_API_KEY: KEY } });
+    assert.equal(fs.readFileSync(control, 'utf8'), 'true');
+    for (let round = 0; round < 6; round += 1) {
+      const session = await begin();
+      const made = [];
+      next = ['Bash', 'PowerShell'].flatMap((shell) => [false, true].map((behind) => {
+        const file = path.join(root, `found ${shell} ${behind ? 'behind' : 'at once'} ${round}`);
+        made.push([`${shell} ${behind ? 'in the background' : 'at once'}`, file]);
+        return [shell, { command: `node "${probe}" "${file}"`, description: 'x', ...(behind && { run_in_background: true }) }];
+      }));
+      await session.prompt('Look', 60_000);
+      const offered = new Set(asked.flatMap(({ tools }) => tools ?? []));
+      for (const [how, file] of made.filter(([one]) => offered.has(one.split(' ')[0]))) {
+        await until(() => fs.existsSync(file) && fs.statSync(file).size > 0, `no answer of ${how}`);
+        found.set(how, [...found.get(how) ?? [], fs.readFileSync(file, 'utf8')]);
+      }
+      await session.close();
+    }
+    assert.ok(found.has('Bash at once') && found.has('Bash in the background'));
+    for (const [how, all] of found) console.log(`  ${how}: in ${all.filter((one) => one === 'true').length} of ${all.length}`);
+    // On Linux Claude Code needs another program for it. Creator says so there.
+    if (process.platform !== 'linux') assert.deepEqual([...new Set([...found.values()].flat())], ['false']);
+  },
+  'what a command prints in the background loses the key while it still works, and goes with the program': async () => {
     const own = path.join(folder, 'tmp');
-    assert.ok(fs.readdirSync(own, { recursive: true }).some((one) => one.endsWith('.output')), 'it writes there');
-    assert.deepEqual(holds(folder), []);
+    let most = 0;
+    for (let round = 0; round < 4; round += 1) {
+      const session = await begin();
+      // Before the message ends, as it ends, and after it.
+      const waits = [0, 0.2, 0.5, 0.9, 1.4, 2.1];
+      next = waits.map((wait) => ['Bash', { command: `sleep ${wait}; echo ${KEY}; sleep 180; echo it ended`, description: 'x', run_in_background: true }]);
+      const asking = session.prompt('Print it later', 60_000);
+      const printed = () => fs.readdirSync(own, { recursive: true }).filter((one) => one.endsWith('.output')).map((one) => textIn(path.join(own, one)));
+      const since = new Map();
+      await until(() => {
+        const now = Date.now();
+        const all = new Set(holds(folder));
+        for (const file of all) since.set(file, since.get(file) ?? now);
+        for (const [file, from] of since) { most = Math.max(most, now - from); if (!all.has(file)) since.delete(file); }
+        assert.ok(most < 3000, `it stood there for ${most} ms: ${[...all].map((file) => path.relative(folder, file))}`);
+        return !all.size && printed().filter((text) => text.startsWith('[your API key]')).length === waits.length;
+      }, 'not every command printed', 90);
+      await asking;
+      assert.ok(printed().every((text) => !text.includes('it ended')), 'they still work');
+      await session.close();
+      // Windows can hold a file for a moment longer.
+      await until(() => !fs.readdirSync(own).length, 'its folder is still there');
+      assert.deepEqual(holds(folder), []);
+    }
+    // One that ends by itself leaves nothing either, before anybody closes it.
+    const session = await begin();
+    await session.prompt('Hello', 60_000);
+    assert.ok(fs.readdirSync(own).length);
+    await session.kill();
+    await until(() => !fs.readdirSync(own).length, 'its folder is still there');
     await session.close();
-    assert.deepEqual([fs.readdirSync(own), holds(folder)], [[], []]);
+    console.log(`  the key stood there for ${most} ms at most`);
     const before = asked.length;
     await new Promise((resolve) => { setTimeout(resolve, 2000); });
     assert.equal(asked.length, before);

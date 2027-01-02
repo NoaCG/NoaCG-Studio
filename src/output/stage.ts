@@ -1168,7 +1168,7 @@ export function createOutputStage(
           if (!look) return 'skipped';
           break;
         }
-        post(graphic, { cmd: 'update', data: JSON.stringify(typedData ?? msg.data ?? {}) });
+        post(graphic, { cmd: 'update', data: JSON.stringify(typedData ?? msg.data ?? {}), ...(msg.settle ? { settle: true } : {}) });
         handed.set(graphic, typedData ?? msg.data ?? {});
         break;
       }

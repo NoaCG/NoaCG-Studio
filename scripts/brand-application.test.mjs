@@ -118,3 +118,15 @@ test('distinct CSS family names do not become a collision through bundled-font l
   assert.equal(C.getCssVariable(next.css, 'font-body'), F.customFontStack(body));
   assert.equal(next.assets.find(a => a.path === body.asset.path)?.data === body.asset.data, true);
 });
+
+test('a brand font named like a kept one gets its own name as typed, also with a dollar sign', () => {
+  const branded = (name) => {
+    const kept = font(name, 'saira.woff2');
+    const a = applyDocumentBrand(base, look('a', 'oswald'));
+    const local = { ...a, css: C.setCssVariable(F.customFontFaceCss(kept) + '\n' + a.css, 'font-heading', F.customFontStack(kept)), assets: [kept.asset] };
+    return applyDocumentBrand(local, look('b', null, font(name, 'inter.woff2'))).css;
+  };
+  const plain = branded('PLAINWORD');
+  assert.ok(plain.includes('"PLAINWORD Brand"'), 'the incoming font is renamed');
+  for (const name of ['A $$', 'A $&', 'A $`', 'US$1']) assert.equal(branded(name), plain.replaceAll('PLAINWORD', () => name), name);
+});

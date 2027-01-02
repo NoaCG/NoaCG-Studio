@@ -1,7 +1,7 @@
 // MEASURE A CUE THAT IS NOT ON PREVIEW (docs/work-specs/playout-adjustments/spec.md, "Where the box
 // lives"): the graphic composed in a hidden frame of its own resolution, settled with the cue's
-// values and measured twice 250 ms apart (preview/settleGraphic.ts `measureGraphic`, qualified by
-// control/cueAdjust.ts `qualifyStep`). The browser half of control/adjustGeometry.ts `createMeasurer`.
+// values and measured three times in 250 ms (preview/settleGraphic.ts `measureGraphic`, qualified by
+// control/cueAdjust.ts `MEASURE_QUALIFY`). The browser half of control/adjustGeometry.ts `createMeasurer`.
 //
 // The frame and its measurement are preview/measureDocument.ts's, shared with an output.
 

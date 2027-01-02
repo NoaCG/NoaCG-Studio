@@ -243,6 +243,21 @@ function clocksAtZero(match, clocks, msg, wireOf, at) {
   return stopped;
 }
 function clockStopsWith(match, clock) { return !!(match && clock.on && clock.on.stop.indexOf(CLOCK_NATIVE_EVENTS.stop) !== -1); }
+// clockFollows(): a clock only the match clock's Start starts and that stops with it, a hockey penalty
+// (matchClockWire.ts followsMatch). match is any native match clock, one that never ends by itself too.
+function clockFollows(match, clock) {
+  return !!(match && !match.events && !clock.newRun && clock.on && clock.on.start.length > 0) &&
+    clock.on.start.every(function (e) { return e === CLOCK_NATIVE_EVENTS.start; }) && clock.on.stop.indexOf(CLOCK_NATIVE_EVENTS.stop) !== -1;
+}
+// clockGiven(): a time just given to one: running from now while the match clock runs, else held (#5375,
+// matchClockWire.ts givenValue). matchValue is the match clock's once the row has done its work.
+function clockGiven(clock, value, match, matchValue, at) {
+  var read = clockSlots(value), time = read ? read.time : clockPlain(value);
+  if (clockOrigin(value) !== null || noClockValue(time)) return null;
+  var origin = clockOrigin(matchValue);
+  var runs = origin !== null && at < origin + clockRunsFor(clockSeconds(matchValue), match.countsDown, match.stopsAt) * 1000;
+  return clockSlotValue(time, runs && clockRunsFor(clockSeconds(time), clock.countsDown, clock.stopsAt) > 0 ? at : '', clock.resetTo, time);
+}
 // When a running clock ends by itself, or null for one that is held or stands there already.
 function clockZero(match, held) {
   var origin = clockOrigin(held), left = clockRunsFor(clockSeconds(held), match.countsDown, match.stopsAt);
@@ -295,7 +310,7 @@ function clockVerbRows(clocks, msg, valueOf, at, wireOf, run) {
   var zero = match ? clockZero(match, wireOf(match.field)) : null;
   var stopped = clocksAtZero(match, clocks, msg, wireOf, at);
   // Where a verb finds each clock: a time typed and not sent yet, as always, else the time at the zero.
-  var stands = {};
+  var stands = {}, typed = {};
   for (var still in stopped) {
     values[still] = before[still] = stopped[still];
     if (valueOf(still) === wireOf(still)) stands[still] = stopped[still];
@@ -310,6 +325,8 @@ function clockVerbRows(clocks, msg, valueOf, at, wireOf, run) {
       if (atZero !== undefined) folded = folded === valueOf(clock.field) ? atZero : clockTyped(atZero, data[clock.field], clock.stopsAt);
       if (run && clock.newRun) folded = clockTakenBy(clock, atZero !== undefined ? atZero : valueOf(clock.field), data[clock.field], folded, run, at);
       stands[clock.field] = folded;
+      var prior = atZero !== undefined ? atZero : valueOf(clock.field);
+      typed[clock.field] = folded !== (prior == null ? clock.seed : prior);
       if (folded !== data[clock.field]) data[clock.field] = values[clock.field] = folded;
     });
     for (var moved in values) { msg = Object.assign({}, msg, { data: data }); break; }
@@ -324,10 +341,10 @@ function clockVerbRows(clocks, msg, valueOf, at, wireOf, run) {
     // The match clock's Start at 0:00 or at its stop starts nothing, so no clock that stops with it
     // (matchClockWire.ts declaredClocksEffect).
     if (linked && row.t === 'event' && row.event === CLOCK_NATIVE_EVENTS.start && clock.on.start.indexOf(row.event) !== -1 && clockRunsFor(clockSeconds(clockValueAt(matchHeld, match.countsDown, at, match.stopsAt)), match.countsDown, match.stopsAt) === 0) {
-      if (held != null && clockOrigin(held) !== null) return;
+      if (held != null && clockOrigin(held) !== null) return false;
       effect = { value: clockSlottedStep(clock, { t: 'event', event: CLOCK_NATIVE_EVENTS.stop }, held == null ? clock.seed : held, at).value, when: 'after' };
     }
-    if (!effect) return;
+    if (!effect) return false;
     // Started after the zero: never stamped before it, or it would read as one that stopped there.
     var read = clockSlots(effect.value);
     if (linked && zero !== null && at >= zero && clockOrigin(effect.value) !== null && clockOrigin(effect.value) < zero) {
@@ -336,16 +353,28 @@ function clockVerbRows(clocks, msg, valueOf, at, wireOf, run) {
     values[clock.field] = stands[clock.field] = effect.value;
     (effect.when === 'before' ? before : after)[clock.field] = effect.value;
     if (effect.press && (effect.ends || !(msg.t === 'update' && heard(effect.press)))) press = effect.press;
+    return true;
   };
+  var native = clocks.filter(function (c) { return !c.on; })[0];
+  var settle = false;
   clocks.forEach(function (clock) {
-    step(clock, msg);
+    var moved = step(clock, msg);
     if (press && clock.on) step(clock, { t: 'event', event: press });
+    if (press || !clockFollows(native, clock)) return;
+    var nativeValue = values[native.field] !== undefined ? values[native.field]
+      : msg.payload && msg.payload[native.field] !== undefined ? msg.payload[native.field] : wireOf(native.field);
+    var given = msg.t === 'event' ? (moved || !msg.payload ? undefined : msg.payload[clock.field])
+      : msg.t === 'update' && clockOrigin(nativeValue) !== null && typed[clock.field] ? stands[clock.field] : undefined;
+    var value = given === undefined ? null : clockGiven(clock, String(given), native, nativeValue, at);
+    if (value === null) return;
+    values[clock.field] = stands[clock.field] = after[clock.field] = value;
+    settle = true;
   });
   var rows = [];
   for (var b in before) { rows.push({ t: 'update', data: before }); break; }
   rows.push(msg);
   if (press) rows.push({ t: 'event', event: press });
-  for (var a in after) { rows.push({ t: 'update', data: after }); break; }
+  for (var a in after) { rows.push(settle ? { t: 'update', data: after, settle: true } : { t: 'update', data: after }); break; }
   return { rows: rows, row: msg, values: values, stopped: stopped };
 }
 

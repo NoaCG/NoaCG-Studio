@@ -56,7 +56,7 @@ test('the bytes decide what it is: four picture types, the extension corrected, 
   assert.deepEqual([PNG, GIF, WEBP, JPEG].map(pictureType), ['png', 'gif', 'webp', 'jpg']);
   assert.equal((await addPicture(await put('art.png', JPEG), pkg)).path, 'images/art.jpg');
   const not = { 'keys.png': 'SECRET=1', 'empty.png': '', 'drawing.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>' };
-  for (const [name, bytes] of Object.entries(not)) await assert.rejects(addPicture(await put(name, bytes), pkg), /not a whole PNG, JPEG, WebP or GIF/, name);
+  for (const [name, bytes] of Object.entries(not)) await assert.rejects(addPicture(await put(name, bytes), pkg), /not a whole PNG, JPEG, WebP, GIF or AVIF/, name);
   // Still being written: it begins like a picture and stops.
   for (const bytes of [PNG, GIF, WEBP, JPEG]) assert.equal(pictureType(bytes.subarray(0, bytes.length - 12)), null);
   // A stray end byte or a thumbnail's end marker is not the picture's end; what follows the end is fine.
@@ -123,6 +123,15 @@ function painted(width, height, extra = []) {
   }
   return Buffer.concat([PNG.subarray(0, 8), chunk('IHDR', head), ...extra, chunk('IDAT', deflateSync(rows, { level: 1 })), chunk('IEND', Buffer.alloc(0))]);
 }
+
+/** 8 x 4, red on the left and see-through on the right. */
+const AVIF = Buffer.from('AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAAGGbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAACxpbG9jAAAAAEQAAAIAAQAAAAEAAAHKAAAAMAACAAAAAQAAAa4AAAAcAAAAQmlpbmYAAAAAAAIAAAAaaW5mZQIAAAAAAQAAYXYwMUNvbG9yAAAAABppbmZlAgAAAAACAABhdjAxQWxwaGEAAAAAGmlyZWYAAAAAAAAADmF1eGwAAgABAAEAAADDaXBycAAAAJ1pcGNvAAAAFGlzcGUAAAAAAAAACAAAAAQAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAAA5waXhpAAAAAAEIAAAADGF2MUOBABwAAAAAOGF1eEMAAAAAdXJuOm1wZWc6bXBlZ0I6Y2ljcDpzeXN0ZW1zOmF1eGlsaWFyeTphbHBoYQAAAAAeaXBtYQAAAAAAAAACAAEEAQKDBAACBAEFhgcAAABUbWRhdBIACgUYCH7CoDIREYAAAQDti4354EQXnicoKHgSAAoIGAh+0QENBoQyIhIH9/apAIIIPkAAAP9cCJ4a+ZdHKwje8+QhemtC0GXBA9w=', 'base64');
+
+test('an AVIF becomes a WebP of any size, and half of one is refused', async () => {
+  const added = await addPicture(await put('small.avif', AVIF), pkg);
+  assert.deepEqual([added.path, pictureType(await fs.readFile(path.join(pkg, added.path)))], ['images/small.webp', 'webp']);
+  await assert.rejects(addPicture(await put('half.avif', AVIF.subarray(0, 300)), pkg), /not a whole PNG.*Save it as PNG first/);
+});
 
 test('a large picture goes in as WebP: smaller, as many pixels, still see-through, and the same twice', async () => {
   const bytes = painted(1600, 900);

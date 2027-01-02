@@ -316,6 +316,10 @@ export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
     }
     const options = styleOptions(req.style);
     const imported = importSvgMarkup(req.svg);
+    // An upright drawing in the shape of a phone is made for an upright picture.
+    if (!options.resolution && imported.width >= 720 && Math.abs((imported.width * 16) / (imported.height * 9) - 1) < 0.005) {
+      options.resolution = { width: 1080, height: 1920, label: '1080×1920' };
+    }
     const pictures = await shrinkSvgPictures(imported.markup);
     const { design: designSvg, mapping } = await svgDefaultImport(
       { ...imported, markup: pictures.markup },
@@ -324,10 +328,14 @@ export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
     );
     const template = IMPORTED_SVG.create({ ...options, designSvg });
     const empty = mapping.boxes.filter((b) => !b.layer);
+    // The importer offers `static:` text too, and no text that is hidden or unused. The words in a
+    // `choice:` are switched by its dropdown. `noacg scaffold` reads the words "no text layers" in this
+    // note to leave out its "never redraw the artwork".
+    const textless = !mapping.behaviour && imported.candidates.length === 0 && !template.fields.some((f) => f.ftype === 'dropdown');
     const notes = [
       'Imported as the studio imports a dropped SVG by default: the layer names, then the drawing itself, decide the fields and any behaviour (https://noacg.studio/docs#svg-layers).',
       mapping.behaviour
-        ? `${mapping.from === 'told' ? 'As you said, this is' : mapping.from === 'drawing' ? 'What the drawing says and how it is laid out made this' : 'Your layer names made this'} a "${mapping.behaviour}" graphic: the layers it writes are not operator fields.${mapping.from === 'drawing' ? ' If it is something else, scaffold again with --as.' : ''}`
+        ? `${mapping.from === 'told' ? 'As you said, this is' : mapping.from === 'drawing' ? 'What the drawing says and how it is laid out made this' : 'Your layer names made this'} a "${mapping.behaviour}" graphic: the layers it writes are not operator fields.${mapping.from === 'drawing' ? ' It starts with its own fields, so words and figures drawn there are empty until they are filled in. If it is something else, scaffold again with --as; `--as none` keeps everything as drawn.' : ''}`
         : mapping.proposed
           ? `${mapping.from === 'told' ? 'You said this is' : 'Your layer names point at'} a "${mapping.proposed.behaviour}" graphic, but it still needs ${mapping.proposed.needs.join(', ')}. Until those layers are named it is plain artwork whose text layers are operator fields.`
           : 'Plain artwork: its text layers are operator fields.',
@@ -335,6 +343,10 @@ export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
         ? [`It may be ${mapping.looksLike.map((id) => `"${id}"`).join(' or ')}. If so, scaffold again into a new folder with --as ${mapping.looksLike[0]}.`]
         : []),
       `Operator fields: ${template.fields.map((f) => f.title).join(', ') || 'none'}.`,
+      ...(textless
+        ? ['Nobody can change a word in this graphic: the SVG has no text layers. If it shows words, they are shapes or part of a picture, unless a note below says otherwise. Shapes: in a copy of the SVG, replace only those with <text> layers that say the same in the same place, and scaffold it into a new folder. A picture: rebuild the graphic from it, each text a field.']
+        : []),
+      ...imported.notices,
       ...(mapping.filled !== undefined
         ? [mapping.filled > 0 ? `Filled ${mapping.filled} empty ${mapping.filled === 1 ? 'box' : 'boxes'} from where each layer sits; check each reason below.` : 'Nothing filled: no unused layer sits where an empty box needs it.']
         : []),

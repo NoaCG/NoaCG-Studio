@@ -43,7 +43,7 @@ import { joinNameCandidates, joinShortUrl } from './joinName';
 import { COMMAND_EVENT, LOG_ROW_EVENT, SEQ_BATCH_EVENT, SEQ_HEAD_EVENT, commandTopic, createAppliedOnce, fastRoadHeld, heldPressLanded, heldRowsHave, logTopic, oidOf, readCommandFrame, resolvedOrAfter, resolving, seqTopic, withOid } from './commandRoads';
 import { allOutWaves, BURST_WINDOW_MS } from './allOut';
 import { judgeRows, lateAllOut, type LateAllOut, type LogMark } from './lateAllOut';
-import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, abortable, droppedError, headBusyError, isDropped, isRefusal, isUncertain, isWroteNothing, maybeLandedError, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, wroteNothingError, type SeqRoadAsker } from './failedSends';
+import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, abortable, droppedError, headBusyError, isDropped, isRefusal, isUncertain, isWroteNothing, maybeLandedError, reportAnswer, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, wroteNothingError, type ReportAnswer, type SeqRoadAsker } from './failedSends';
 import { watchLatePress, type LatePressIo } from './latePress';
 import { backendReachable } from '../backend/reachable';
 import { noteSend, senderOf, withSender, type ScenePosition } from './livePath';
@@ -1764,6 +1764,7 @@ export async function controlOutputTailSeq(
  * The renderer's report on protocol 2 (`control_output_report_seq`): the same truth as
  * `controlOutputReport`, stored on the head instead of the production's hot row, with both
  * baselines - the seq a proto-2 boot follows from, and the id an older renderer or page reads.
+ * Answers what became of it, so that one that was not stored can be written again (#5338).
  */
 export async function controlOutputReportSeq(
   outputSlug: string,
@@ -1778,10 +1779,10 @@ export async function controlOutputReportSeq(
     /** The highest row id applied: the baseline an older renderer or page reads. */
     event: number | null;
   },
-): Promise<void> {
+): Promise<ReportAnswer> {
   const sb = await getSupabase();
-  if (!sb) return;
-  await sb.rpc('control_output_report_seq', {
+  if (!sb) return 'refused';
+  const { error, status } = await sb.rpc('control_output_report_seq', {
     p_output_slug: outputSlug,
     p_graphic: graphic,
     p_data: data,
@@ -1790,6 +1791,7 @@ export async function controlOutputReportSeq(
     p_event: baseline.event,
     p_epoch: baseline.epoch,
   });
+  return reportAnswer(error, status);
 }
 
 /** The renderer's gap fill — control_tail addressed by the output capability. An empty ANSWER

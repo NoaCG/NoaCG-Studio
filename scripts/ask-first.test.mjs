@@ -159,7 +159,8 @@ for (const [name, js] of Object.entries(sources)) {
     const attrs = { 'data-takes': 'a' };
     const button = { closest: () => button, getAttribute: (k) => attrs[k] ?? null, setAttribute: (k, v) => { attrs[k] = v; }, removeAttribute: (k) => { delete attrs[k]; }, click: () => take() };
     const finger = { target: button, isPrimary: true, button: 0, pointerId: 1 };
-    const release = () => { let stopped = false; on.pointerup(finger); on.click({ isTrusted: true, preventDefault() {}, stopImmediatePropagation: () => { stopped = true; } }); if (!stopped) take(); };
+    const click = () => { let stopped = false; on.click({ isTrusted: true, preventDefault() {}, stopImmediatePropagation: () => { stopped = true; } }); if (!stopped) take(); };
+    const release = () => { on.pointerup(finger); click(); };
 
     take('b');
     assert.deepEqual(sent.splice(0), ['b'], 'a cue without the mark goes');
@@ -169,6 +170,15 @@ for (const [name, js] of Object.entries(sources)) {
     assert.deepEqual(sent.splice(0), ['a'], 'while the finger is still down');
     release();
     assert.equal(sent.length, 0, 'the release is no press');
+    // `wait` is a busy page: a timer that came due runs late, once.
+    on.pointerdown(finger); wait(1000); on.pointerup(finger); wait(900); wait(900); click();
+    assert.deepEqual([sent.splice(0), lines.length], [['a'], 1], 'nor is one that a busy page hears late');
+    on.pointerdown(finger); wait(1000); on.pointerup(finger); on.pointerdown(finger); wait(600); wait(400); wait(100); release();
+    assert.deepEqual([sent.splice(0), lines.length], [['a', 'a'], 1], 'the wait of one hold does not end the next');
+    on.pointerdown(finger); wait(1000); on.pointerup(finger);
+    for (let n = 0; n < 10; n++) wait(50);
+    click();
+    assert.deepEqual([sent.splice(0), lines.splice(0, 1).length], [['a'], 1], 'released off the button: the next click is a press');
     // A key, as the page's own key handler runs it.
     page.event = { type: 'keydown', code: 'Space' };
     take(); page.event = undefined; wait(500); on.keyup({ code: 'Space' });

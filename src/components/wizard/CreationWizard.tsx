@@ -1,4 +1,5 @@
 import { Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type SetStateAction } from 'react';
+import { ifRoomHelps } from '../../model/reserveWords';
 import { useTemplateStore } from '../../store/templateStore';
 import { CatalogLoading, lazyStep, useCatalog } from '../catalogOnDemand';
 import {
@@ -1013,7 +1014,7 @@ export default function CreationWizard() {
                     raiseStorageAlert({
                       action: `Creating the production “${show.name}”`,
                       error,
-                      outcome: 'Nothing was added. Free some room, then press “New production” again.',
+                      outcome: `Nothing was added.${ifRoomHelps(' Free some room, then press “New production” again.')}`,
                     });
                   }
                   closeGallery();

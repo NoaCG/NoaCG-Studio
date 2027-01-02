@@ -26,7 +26,7 @@ function tab(storage, seen = () => storage) {
     './assets': { hasStorageSentinel: (body) => body.stored === true },
     './storage': { isPutDenied: () => false, isPutStale: (e) => e?.putStale === true, isSingleton: () => false },
     '../model/id': { uuid: () => crypto.randomUUID() },
-    '../model/accountScope': { accountKey: (key) => `${key}@owner` },
+    '../model/accountScope': { accountKey: (key) => `${key}@owner`, onReserveCopy: () => false, SYNC_NOTES_KEY: 'spx-gfx-sync', RESERVE_SYNC_NOTES_KEY: 'spx-gfx-reserve-sync' },
     '../model/copySettle': { needsSettle: () => false, settleGraphics: (graphics) => ({ graphics, changed: false }) },
   };
   vm.runInNewContext(compiled, {

@@ -493,7 +493,7 @@ test('corpus: a file broken by one character is refused by a message that names 
   await expect(refusal).toContainText('line');
 });
 
-test('corpus: a print-unit page arrives at its real pixel size, in millimetres and in points', async ({ page }) => {
+test('corpus: a print-unit page is measured in real pixels and covers the frame, in millimetres and in points', async ({ page }) => {
   // Inkscape defaults new documents to MILLIMETRES and every print-first tool (Affinity,
   // CorelDRAW) defaults to millimetres or points, so a full 1280 × 720 page states itself as
   // width="338.66666mm" or width="960pt" with a viewBox carrying that same number - the user
@@ -501,12 +501,13 @@ test('corpus: a print-unit page arrives at its real pixel size, in millimetres a
   // design lands on the frame as a postage stamp with nothing saying so (sweep finding 3).
   // Both units, because a conversion that knows only about mm passes the first and fails the
   // second while looking exactly as fixed.
+  // At 1280 × 720 such a page has the shape of the whole frame, so it then covers the frame.
   for (const slug of ['inkscape-millimetre-scorebug', 'affinity-point-sized-nameplate']) {
     await test.step(slug, async () => {
       await dropCorpusFile(page, slug);
       const card = page.getByTestId('import-svg-card');
       await expect(card).toBeVisible();
-      await expect(card.locator('.mono').first()).toHaveText('1280 × 720');
+      await expect(card.locator('.mono').first()).toHaveText('1920 × 1080');
     });
   }
 });

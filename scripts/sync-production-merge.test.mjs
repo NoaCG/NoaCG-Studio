@@ -24,7 +24,7 @@ function loadSync(meta = new Map()) {
     './assets': { hasStorageSentinel: () => false },
     './storage': { isPutDenied: () => false, isPutStale: () => false, isSingleton: (kind) => kind === 'brand' || kind === 'project' },
     '../model/id': { uuid: () => crypto.randomUUID() },
-    '../model/accountScope': { accountKey: (key) => `${key}@owner` },
+    '../model/accountScope': { accountKey: (key) => `${key}@owner`, onReserveCopy: () => false, SYNC_NOTES_KEY: 'spx-gfx-sync', RESERVE_SYNC_NOTES_KEY: 'spx-gfx-reserve-sync' },
     '../model/copySettle': { needsSettle: () => false, settleGraphics: (graphics) => ({ graphics, changed: false }) },
   };
   vm.runInNewContext(compiled, {

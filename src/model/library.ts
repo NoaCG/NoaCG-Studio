@@ -19,6 +19,7 @@ import type { AiThread } from './aiThread';
 import type { ProjectLegibility } from './designRules';
 import { firstIndexById, loadAllPackets, upsertPacket, type Packet, type SavedGraphic } from './packets';
 import { canAuthorAccount, durable } from './durableStore';
+import { storageFull } from './reserveWords';
 import { findHeld, heldRecordsOf, readHeld, readRecords, replaceHeld, writeHeld, type DurableValue } from './heldRecords.ts';
 import { uuid } from './id';
 import { freeName, isOwnPictureGraphic, isUnlinkedBasics } from './poolIdentity.ts';
@@ -51,7 +52,7 @@ function save(write: () => DurableValue): string | null {
     notifyDataChanged();
     return null;
   } catch {
-    return 'Browser storage is full — delete an old graphic (large fonts/images count) or export and remove one.';
+    return storageFull('Browser storage is full — delete an old graphic (large fonts/images count) or export and remove one.');
   }
 }
 

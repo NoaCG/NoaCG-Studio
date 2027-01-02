@@ -638,6 +638,28 @@ export function pressBeside(msg: ControlEventRow['msg'], effect: ClockEffect | n
 const stopsWith = (match: ClockSpec | null | undefined, clock: ClockSpec): match is ClockSpec =>
   !!match && !match.events && endsItself(match) && !!clock.on?.stop.includes(NATIVE_CLOCK_EVENTS.stop);
 
+/**
+ * A FOLLOWING CLOCK (#5375): one that only the match clock's Start starts and that stops with it, a hockey
+ * penalty. It has no start of its own, so a time given to it while the match clock runs can only mean
+ * "from now": held until the next Start, it stood still on air and came back in full at the Stop. A shot
+ * clock has its own start and waits for it.
+ */
+const followsMatch = (match: ClockSpec | null | undefined, clock: ClockSpec): match is ClockSpec =>
+  !!match && !match.events && !clock.newRun && !!clock.on && clock.on.start.length > 0 &&
+  clock.on.start.every((event) => event === NATIVE_CLOCK_EVENTS.start) && clock.on.stop.includes(NATIVE_CLOCK_EVENTS.stop);
+
+/** A time just given to a following clock: running from `at` while the match clock runs, held otherwise.
+ *  `match` is the match clock's value once the row has done its work. Null for no time, or one that is
+ *  already the wire's own. */
+function givenValue(clock: ClockSpec, value: string, match: ClockSpec, matchValue: string | undefined, at: number): string | null {
+  const read = durationOf(value);
+  const time = read ? read.time : plainClockValue(value);
+  if (clockOriginOf(value) !== null || noClockValue(time)) return null;
+  const origin = clockOriginOf(matchValue);
+  const runs = origin !== null && at < origin + runsFor(clockSeconds(matchValue), match) * 1000;
+  return durationValue(time, runs && runsFor(clockSeconds(time), clock) > 0 ? at : '', clock.resetTo, time);
+}
+
 /** When a running clock ends by itself, or null for one that is held or stands there already. */
 function zeroOf(match: ClockEnd, held: string | undefined): number | null {
   const origin = clockOriginOf(held);
@@ -696,7 +718,9 @@ const heldNow = (clock: ClockSpec, value: string, at: number): string =>
   slottedRowEffect({ msg: { t: 'event', event: NATIVE_CLOCK_EVENTS.stop } }, clock, value, at)!.value;
 
 /** A time typed for a clock that stops with the match clock, near its zero: whether it runs or waits
- *  depends on the row's instant, so it takes the slow road as the match clock's own does (#4175). */
+ *  depends on the row's instant, so it takes the slow road as the match clock's own does (#4175). One
+ *  typed for a following clock always does: it can start there, whatever this sender knows of a Start
+ *  somebody else has just pressed, and every output must count from one instant (#5375). */
 export function needsServerInstantAtZero(
   match: ClockSpec | undefined,
   clock: ClockSpec,
@@ -705,6 +729,7 @@ export function needsServerInstantAtZero(
   held: string | undefined,
   now = Date.now(),
 ): boolean {
+  if (followsMatch(match, clock)) return typesTime(msg, clock, held ?? clock.seed);
   if (!stopsWith(match, clock) || !typesTime(msg, clock, held)) return false;
   const zero = zeroOf(match, matchHeld);
   return zero !== null && Math.abs(now - zero) <= NEAR_ZERO_MS;
@@ -719,6 +744,11 @@ export function needsServerInstantAtZero(
  * 0:00, or its stop, its Start starts nothing, so it starts no clock that stops with it: that clock's value goes
  * after the press, for a graphic that started it all the same. And a start after the zero is stamped
  * no earlier than the zero, or the part of a second it was held in would read as one from before it.
+ *
+ * `around` lets a time given to a following clock start it (`followsMatch`): every clock's value before
+ * the row was merged, which tells a new time from a resend, and the match clock's once the row has done
+ * its work. `settle` then says that the values after the row are to be handed over once the graphic has
+ * run what the press started (assets/settlePress.ts), or its own code would have the last word.
  */
 export function declaredClocksEffect(
   row: Pick<ControlEventRow, 'msg' | 'created_at'>,
@@ -727,12 +757,14 @@ export function declaredClocksEffect(
   now: number,
   press?: string,
   match?: ClockSpec | null,
-): { before: Record<string, string>; after: Record<string, string> } | null {
+  around?: { prior: Record<string, string | undefined> | undefined; match: string | undefined },
+): { before: Record<string, string>; after: Record<string, string>; settle?: true } | null {
   const before: Record<string, string> = {};
   const after: Record<string, string> = {};
   const at = rowInstant(row.created_at, now);
   const matchHeld = match ? held?.[match.field] ?? match.seed : undefined;
   const zero = match ? zeroOf(match, matchHeld) : null;
+  let settle = false;
   for (const clock of clocks) {
     const linked = stopsWith(match, clock);
     if (linked && startsWith(row.msg, clock) && runsFor(clockSeconds(clockValueAt(matchHeld, match.countsDown, at, match.stopsAt)), match) === 0) {
@@ -745,8 +777,17 @@ export function declaredClocksEffect(
     const pressed = press === undefined ? null : clockRowEffect({ msg: { t: 'event', event: press }, created_at: row.created_at }, clock, own?.value ?? held?.[clock.field], now);
     if (own) (own.when === 'before' ? before : after)[clock.field] = own.value;
     if (pressed) after[clock.field] = pressed.value;
+    if (!around || pressed || !followsMatch(match, clock)) continue;
+    const { msg } = row;
+    const isGiven = msg.t === 'event'
+      ? !own && msg.payload?.[clock.field] !== undefined
+      : msg.t === 'update' && clockOriginOf(around.match) !== null && typesTime(msg, clock, around.prior?.[clock.field] ?? clock.seed);
+    const value = isGiven ? givenValue(clock, own?.value ?? held?.[clock.field] ?? clock.seed, match, around.match, at) : null;
+    if (value === null) continue;
+    after[clock.field] = value;
+    settle = true;
   }
-  return Object.keys(before).length + Object.keys(after).length > 0 ? { before, after } : null;
+  return Object.keys(before).length + Object.keys(after).length > 0 ? { before, after, ...(settle ? { settle } : {}) } : null;
 }
 
 /** Is this the match clock's Start, which the declared clock starts with? */

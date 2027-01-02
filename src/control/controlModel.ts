@@ -6,14 +6,14 @@
 
 import type { AppliedAppearance, PlaceHint } from './cueAdjust';
 import type { CountState } from '../model/countRecovery';
-import type { SpxField } from '../model/types';
-import type { FieldDescriptor, FieldKind } from '../model/fieldModel';
+import type { FieldDescriptor } from '../model/fieldModel';
 import type { TypedActionCall, TypedFollowMark, TypedValues } from '../model/ografTyped';
 import type { VoteMark } from './voteMark';
 import type { SelfClearSpecs } from './selfClear';
 import type { OgrafStepOp } from './ografSteps';
 import type { FolderEnds } from './folderEnds';
 import { parseAnimData } from '../blocks/animData';
+import { behaviourDataFault, parseBehaviourData } from '../blocks/behaviourData';
 import { canonicalPath, deriveMachine, machineControls, walkEntry, type ControlButton } from '../blocks/animMachine';
 import { upgradeControls } from './controlUpgrades';
 import { slug } from '../model/slug';
@@ -26,62 +26,7 @@ import { countdownField } from './countdownField.ts';
 import { endsCard } from './takeTurned.ts';
 import { addedValue, listLines, removedValue } from './listValue.ts';
 
-/** Map an SPX ftype to a control kind. The non-data ftypes carry no control at all.
- *  Exported for the OGraf exporter, which records the kind as a per-property vendor hint so
- *  the standard's 3-way type collapse (string/number/boolean) can be undone on the way back
- *  (control/ografContract.ts) - one mapping, read from both directions. */
-export function kindForField(f: SpxField): FieldKind | null {
-  switch (f.ftype) {
-    case 'textfield':
-      return 'text';
-    case 'textarea':
-      return 'lines'; // our data-driven fields are line lists (ticker items, credits, schedule…)
-    case 'number':
-      return 'number';
-    case 'filelist':
-      return 'image';
-    case 'dropdown':
-      return 'select';
-    case 'checkbox':
-      return 'toggle';
-    case 'color':
-      return 'color';
-    // An input-only value (a countdown's duration). SPX hides it from the operator, but the
-    // Data panel still edits it — see includeHidden below.
-    case 'hidden':
-      return 'text';
-    default:
-      return null; // instruction, caption, button, divider, spacer
-  }
-}
-
-/**
- * The descriptors for a template's editable fields.
- *
- * `includeHidden` is what separates the two SPX surfaces: the operator panels (the Control tab
- * and the exported controlpanel.html) show what SPX shows and so skip `hidden` fields, while
- * the Data panel edits them too — a hidden field carries a real input value (a countdown's
- * duration) that has to be testable in the editor.
- */
-export function fieldDescriptors(
-  fields: SpxField[],
-  { includeHidden = false }: { includeHidden?: boolean } = {},
-): FieldDescriptor[] {
-  const out: FieldDescriptor[] = [];
-  for (const f of fields) {
-    if (f.ftype === 'hidden' && !includeHidden) continue;
-    const kind = kindForField(f);
-    if (!kind) continue;
-    out.push({
-      key: f.field,
-      label: f.title || f.field,
-      kind,
-      defaultValue: f.value, // the definition default — the per-field Reset target
-      options: f.items?.map((it) => ({ label: it.text, value: it.value })),
-    });
-  }
-  return out;
-}
+export { fieldDescriptors, kindForField } from '../model/fieldDescriptors.ts';
 
 // ── Event buttons (Phase 5) ─────────────────────────────────────────────────
 // The state machine's side of the panel: every authored operator event renders as a button
@@ -109,6 +54,20 @@ export function withPressMins(descriptors: FieldDescriptor[], buttons: readonly 
   return descriptors.map((d) => {
     const mins = buttons.flatMap((b) => (b.min && d.key in b.min ? [b.min[d.key]] : []));
     return mins.length > 0 ? { ...d, pressMin: Math.min(...mins) } : d;
+  });
+}
+
+/** The descriptors with the number fields that air a figure as it was typed (#5426). One that the
+ *  graphic's behaviour counts with says so; one it reads as anything else (a row pick matches its
+ *  text) stays out, and so does a graphic whose behaviour this build cannot read. */
+export function withTypedFigures(descriptors: FieldDescriptor[], js: string): FieldDescriptor[] {
+  const behaviour = parseBehaviourData(js);
+  if (!behaviour && behaviourDataFault(js) !== 'absent') return descriptors;
+  return descriptors.map((d) => {
+    const kind = behaviour?.kinds?.[d.key]?.kind ?? 'text';
+    if (d.kind !== 'number' || !['text', 'number', 'counter'].includes(kind)) return d;
+    const time = /^([01]\d|2[0-4])\.[0-5]\d$/.test(String(d.defaultValue));
+    return { ...d, asTyped: { ...(kind !== 'text' ? { counted: true } : {}), ...(time ? { time } : {}) } };
   });
 }
 
@@ -893,7 +852,10 @@ export type ControlMessage =
   // ./matchClockWire.ts `runOf`). A receiver that does not know it reads a resend, as before.
   // `vote` (#3467): a running vote's counts following on their own (control/resultFollow.ts), not a
   // press (./voteMark.ts). Renderers never read it.
-  | { t: 'update'; data: Record<string, string>; appearance?: AppliedAppearance; place?: PlaceHint; typed?: TypedValues; follow?: TypedFollowMark; run?: string; vote?: VoteMark }
+  // `settle` (#5375): a clock's value after a press, handed over once the graphic has run that press
+  // (assets/settlePress.ts). Written by the page that applies the row, never by the one that sends it;
+  // on the local relay the exported page is both. A receiver that does not know it applies `data` at once.
+  | { t: 'update'; data: Record<string, string>; settle?: true; appearance?: AppliedAppearance; place?: PlaceHint; typed?: TypedValues; follow?: TypedFollowMark; run?: string; vote?: VoteMark }
   // `settled` (obs-scenes OS1a R9) is the output stage's own, never on the wire: a scene link's
   // stage draws its Take settled, and so does a rebuilt PROGRAM (`airState.ts` `restoreItems`).
   | { t: 'play'; settled?: true }

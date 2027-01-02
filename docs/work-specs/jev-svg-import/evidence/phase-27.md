@@ -41,8 +41,8 @@ PR challenged them against that code. Rules found after coding are marked (after
   build replaced it), never the build's own classes or `data-noacg-*` stamps.
 - **R2 A verified match is an exact key that occurs once on each side**, counted across every
   drawn layer of the artwork (an unbound twin counts; second half from the PR review bot on
-  `be7be458`), and the match is a field of the new build. No similarity, no position, no
-  name-only fallback. A data holder (a behaviour's field, a clock or credits holder)
+  `be7be458`), and the match is a field of the new build. No similarity, no position. A text whose
+  key is gone may be matched by its designer's name instead (R19, #5434). A data holder (a behaviour's field, a clock or credits holder)
   is keyed by its kind and the title its import gave it.
 - **R3 A verified match keeps its earlier field id**, unless another node of the new markup
   already holds that id (then the field is unresolved; from the PR review bot on `a13edb02`). The new build's ids are renamed all at once.
@@ -94,6 +94,21 @@ PR challenged them against that code. Rules found after coding are marked (after
   target, and is spent by the save it was given for; a later press needs its own review.
 - **R18 (after) Only an id names one layer**: a key on a designer's class is not carried (a class
   may gather other layers in the new artwork); the build's own `.imported-design-*` structure is.
+
+- **R19 (#5434) A restyled or moved text is known by the name its designer gave it.** The import
+  keeps that name in a list on the artwork's root (`data-noacg-names`), and only
+  where it is evidence: the text layer itself carries it (a group may hold another text next time),
+  no other field or text has it, a hidden one included, no other layer, group or plate has it with a number (`Name`, `Name 2`: a
+  number says where a layer stands), it is no design app's own name, and it is not the words in the layer. Where an
+  earlier text's key is nowhere in the new drawing, a text with the same name, the same named
+  groups, the same element and the same field type is its match, unless that layer stands exactly
+  where another earlier layer stood. The field's label is never read: it may be anybody's.
+- **R20 (#5434) Key and name against each other is unsure, in both directions.** Two lines that
+  traded places in one style have each other's keys; a key match whose layers carry names that
+  belong to other layers is `ambiguous`, so R8 asks. Before this rule such lines were crossed.
+- **R21 (#5434) A text changed after its import is not matched by name.** Its node, what the
+  stylesheet says about it, or whether it is hidden differs from the baseline's: the new drawing
+  would drop that change, so it is listed. No baseline, no name match.
 
 ## What landed
 
@@ -148,15 +163,27 @@ PR challenged them against that code. Rules found after coding are marked (after
   the existing `duplicateGraphic` copy, since the library has no restore path to name instead.
 - **An exact structural key, not a name.** The saved template no longer carries the designer's
   layer ids (the build replaced them with `fN`), so the key is read from what both sides keep.
-  A moved or restyled layer is therefore unresolved: safe, and stated as the limit below.
+  A moved or restyled layer is therefore unresolved: safe, and stated as the limit below. Since
+  #5434 the build keeps a text's own name beside the field id, and R19 uses it.
 - **Review on Finish's existing warning**, no new step, two short sentences and one checkbox.
 - **A walk's own fresh graphic keeps today's plain write** on a second press, as long as nothing
   else has written to it (R14); every other save over a record reconciles.
 
 ## Limits
 
-- A layer the designer moved, restyled or regrouped has a new key and is listed as removed, so
-  that version goes in as a separate graphic unless the reader replaces anyway.
+- A layer the designer moved, restyled or regrouped has a new key. Since #5434 a text with a name of
+  its own is still found (R19). Listed as removed, so that version goes in as a separate graphic
+  unless the reader replaces anyway: an unnamed text, one named by its own words (Figma's automatic
+  names), a repeated name, a regrouped layer, a picture, and every text of a graphic imported before
+  the name was kept (its next import writes the names).
+- A numbered name whose plain one is gone from the file (`Name 2`, `Name 3` after `Name` was deleted
+  before the first import) cannot be told from a designer's own numbers.
+- Two lines whose names are no evidence (their own words, numbered by the file, or a group's),
+  trading places in one style, are still crossed by their keys: nothing says otherwise.
+- A design app's own names are known in English only (`isDefaultObjectName`): a translated "Layer 7"
+  counts as a name the designer gave.
+- A group `Score` around the texts `Score 1` and `Score 2` makes their names no evidence, so a
+  restyled one is listed.
 - A saved graphic edited in the editor's artwork (an attribute changed on a bound layer) reads as a
   different layer on the next reimport, for the same reason.
 - R3 holds within one reimport. After Replace anyway, the removed field's id is free again, so a

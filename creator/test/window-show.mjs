@@ -93,11 +93,18 @@ async function hockey() {
   await until(() => window.textContent('#state'), `3 of ${titles.length} graphics made`);
   await see('3 not finished');
 
-  // After a restart it is the same, and the agent makes the rest.
+  // After a restart it is the same, also the graphic on the picture, and the agent makes the rest.
+  const looksAt = () => window.locator('#strip .t > button[aria-pressed=true]').first().innerText();
+  await window.locator('#strip .t > button:not(.bin)').nth(0).click();
+  const first = await until(async () => Boolean((await view()).shown), true).then(view);
+  await window.locator('#strip .t > button:not(.bin)').nth(1).click();
+  await until(async () => (await view()).shown !== first.shown, true);
+  const looked = await looksAt();
   await app.close();
   await open('hockey', '');
   await window.click('#projects button:has-text("hockey")');
   await until(tiles, half);
+  await until(looksAt, looked);
   await window.click('#talk button:has-text("Make the rest")');
   await until(async () => (await view()).state !== 'idle', true);
   await idle();

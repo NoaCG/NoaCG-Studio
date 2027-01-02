@@ -206,7 +206,7 @@ export function xmlText(raw: string): string {
 export const attrs = (text: string): Record<string, string> => {
   const out: Record<string, string> = {};
   // A relationship id is `r:id` whatever its namespace prefix.
-  for (const m of text.matchAll(/([\w:]+)\s*=\s*"([^"]*)"/g)) out[/:id$/.test(m[1]) ? 'r:id' : m[1]] = m[2];
+  for (const m of text.matchAll(/([\w:]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) out[/:id$/.test(m[1]) ? 'r:id' : m[1]] = m[2] ?? m[3];
   return out;
 };
 
@@ -293,7 +293,7 @@ export async function openXlsx(bytes: ArrayBuffer | Uint8Array): Promise<{ zip: 
   const part = async (path: string) => (await zip.file(path)?.async('string')) ?? null;
   const workbook = await part('xl/workbook.xml');
   if (!workbook) return NOT_A_WORKBOOK;
-  const date1904 = /<(?:\w+:)?workbookPr\b[^>]*\bdate1904\s*=\s*"(1|true)"/.test(workbook);
+  const date1904 = /<(?:\w+:)?workbookPr\b[^>]*\bdate1904\s*=\s*["'](1|true)["']/.test(workbook);
   const parts = new Map<string, Record<string, string>>();
   for (const m of ((await part('xl/_rels/workbook.xml.rels')) ?? '').matchAll(/<(?:\w+:)?Relationship\b([^>]*?)\/?>/g)) {
     const a = attrs(m[1]);

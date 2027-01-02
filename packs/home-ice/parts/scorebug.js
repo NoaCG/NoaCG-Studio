@@ -41,12 +41,11 @@ function penHold(now) {
     if (pens[i].at !== null) { pens[i].left = penLeft(pens[i], typeof now === 'number' ? now : Date.now()); pens[i].at = null; }
   }
 }
-// A penalty button: the time it carries waits for Start clock, as the referee's does.
+// A penalty button: given in play it counts from now, given while the clock stands it waits for Start
+// clock. NoaCG says when it began, for every output alike; then there is nothing to do here.
 function penPress(i) {
-  var p = pens[i];
-  p.sent = trim(el(PENALTY[i]).textContent);
-  p.left = penSeconds(p.sent);
-  p.at = null;
+  var raw = el(PENALTY[i]).textContent;
+  if (raw.indexOf('@') < 0) { pens[i].sent = null; penRead(i, raw); }
   paintBug();
 }
 function pressPenalty1() { penPress(0); }

@@ -10,7 +10,9 @@ import { createReadLog } from './readLog';
 import { CLOUD_NO_ANSWER, cloudFailureWords } from './supabase';
 import { consumeDeliberateSignOut, getSignedInUserId, subscribeAuth } from './auth';
 import { bindLibraryToAccount, followLibraryChangesInOtherTabs } from './accountLibrary';
-import { canAuthorAccount, changeSyncedElsewhere, changeTeamOnly, changeWrote, commitDurableWrites, libraryInUse, markOwnWritesSynced, ownWrites, setAccountAuthoringEnabled, type TabWrites } from '../model/durableStore';
+import { canAuthorAccount, changeSyncedElsewhere, changeTeamOnly, changeWrote, closingTaken, commitDurableWrites, libraryInUse, markOwnWritesSynced, ownWrites, setAccountAuthoringEnabled, type TabWrites } from '../model/durableStore';
+import { onReserveCopy } from '../model/accountScope';
+import { LIBRARY_NOT_OPEN } from '../model/reserveWords';
 import { LocalStorageProvider } from './storage';
 import { SupabaseProvider } from './supabaseProvider';
 import { libraryHasArrived, runSync, tombstoneCutoff, type SyncResult } from './sync';
@@ -167,6 +169,9 @@ let checkedThisPage = false;
  *  (`followOtherTabsConfirmations`). Without Web Locks each tab retries on its own. */
 const RETRY_MS = 15_000;
 const MAX_RETRY_MS = 120_000;
+/** What tabs agree on is about the copy of the library they share, so those on the reserve copy
+ *  (model/accountScope.ts) speak among themselves. */
+const shared = (name: string): string => (onReserveCopy() ? `${name}-reserve` : name);
 const RETRY_LOCK = 'noacg-sync-retry';
 let unansweredPasses = 0;
 let retry: ReturnType<typeof setTimeout> | undefined;
@@ -197,7 +202,7 @@ function retryTick(): void {
     void syncNow();
     return;
   }
-  void navigator.locks.request(RETRY_LOCK, { ifAvailable: true }, (lock) => {
+  void navigator.locks.request(shared(RETRY_LOCK), { ifAvailable: true }, (lock) => {
     if (unansweredPasses === 0) return;
     // Another tab is retrying: look again after the same wait, in case it closes.
     if (!lock) return armRetry();
@@ -302,10 +307,14 @@ export async function syncNow(): Promise<SyncPassReceipt> {
   try {
     // Manual checks can arrive before autosave. Confirm the working revision first.
     window.dispatchEvent(new CustomEvent('noacg-account-authoring-flush'));
+    await closingTaken();
     const refused = await commitDurableWrites();
     // Claimed here, so announce it as an unclaimed one would be: the save failed, not the sync. The
     // library is back at its last good copy, and the pass sends that.
     if (refused) window.dispatchEvent(new CustomEvent('spx-storage-error', { detail: { message: refused } }));
+    // The account may have changed meanwhile, and the page not have reloaded yet: this library is not
+    // the new account's.
+    if (epoch !== sessionEpoch) return unavailable;
     // What this pass will have put in the cloud when it ends: the library as this tab has it now.
     const covers = { ...adopted, ...ownWrites() };
     // Sync's own pull-writes dispatch 'spx-data-changed' too; that's fine — runSync is idempotent,
@@ -351,11 +360,15 @@ export async function syncNow(): Promise<SyncPassReceipt> {
     if (result.failures.length > 0) {
       // The pass completed and the bookmark advanced, but some records could not be applied —
       // surface them (SyncStatus shows the detail in its panel). They retry next pass.
-      const shown = result.failures.slice(0, 3).map((f) => `${f.kind} "${f.name}": ${f.message}`);
-      const extra = result.failures.length > shown.length ? '; …' : '';
+      // What the reserve copy has no room for has one cause and one remedy, so it is said once.
+      const listed = result.failures.filter((f) => f.message !== LIBRARY_NOT_OPEN);
+      const shown = listed.slice(0, 3).map((f) => `${f.kind} "${f.name}": ${f.message}`);
+      const extra = listed.length > shown.length ? '; …' : '';
+      const said = listed.length < result.failures.length ? [LIBRARY_NOT_OPEN] : [];
+      if (listed.length > 0) said.push(`${listed.length} record${listed.length === 1 ? '' : 's'} failed to sync — ${shown.join('; ')}${extra}`);
       setState({
         phase: 'error',
-        detail: `${result.failures.length} record${result.failures.length === 1 ? '' : 's'} failed to sync — ${shown.join('; ')}${extra}`,
+        detail: said.join(' '),
         last: result,
         // A first pass whose pulls the store refused has not brought the library either.
         firstPass,
@@ -461,13 +474,13 @@ function passSoon(): void {
  *  cross-tab adoption either, so every tab already syncs its own writes. */
 function handOverOnClose(): void {
   if (typeof BroadcastChannel === 'undefined') return;
-  const owed = new BroadcastChannel('noacg-sync-owed');
+  const owed = new BroadcastChannel(shared('noacg-sync-owed'));
   owed.onmessage = () => {
     if (!navigator.locks) {
       scheduleSync();
       return;
     }
-    void navigator.locks.request('noacg-sync-handover', { ifAvailable: true }, async (lock) => {
+    void navigator.locks.request(shared('noacg-sync-handover'), { ifAvailable: true }, async (lock) => {
       if (!lock) return;
       await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_MS));
       await syncNow();
@@ -516,12 +529,12 @@ function settleAdoptedLater(): void {
     if (state.phase !== 'pending' || running) return;
     if (!navigator.locks) return void syncNow();
     // One tab of the browser at a time: its confirmation settles the others, which look again later.
-    void navigator.locks.request('noacg-sync-settle', { ifAvailable: true }, (lock) => (lock ? syncNow() : settleAdoptedLater()));
+    void navigator.locks.request(shared('noacg-sync-settle'), { ifAvailable: true }, (lock) => (lock ? syncNow() : settleAdoptedLater()));
   }, FOCUS_PASS_GAP_MS);
 }
 function followOtherTabsConfirmations(): void {
   if (typeof BroadcastChannel === 'undefined') return;
-  confirmedChannel = new BroadcastChannel('noacg-sync-confirmed');
+  confirmedChannel = new BroadcastChannel(shared('noacg-sync-confirmed'));
   confirmedChannel.onmessage = (event: MessageEvent<{ account?: unknown; covers?: TabWrites }>) => {
     if (event.data?.account !== libraryInUse()) return;
     const { [UNNAMED]: _theirs, ...covers } = event.data.covers ?? {};

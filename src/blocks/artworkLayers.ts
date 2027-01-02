@@ -58,7 +58,7 @@ function editMotion(template: SpxTemplate, mapping: Map<string, string>, remove:
   if (!location) return template.js;
   const raw = JSON.parse(template.js.slice(location.start, location.end));
   const replace = (s: string) => {
-    for (const [old, next] of mapping) s = s.replace(new RegExp('#' + escape(old) + '(?![\\w-])', 'g'), '#' + next);
+    for (const [old, next] of mapping) s = s.replace(new RegExp('#' + escape(old) + '(?![\\w-])', 'g'), () => '#' + next);
     return s;
   };
   const visit = (value: unknown): unknown => {
@@ -94,7 +94,7 @@ function layerCss(css: string, mapping: Map<string, string>, remove: boolean) {
       return retained.length ? retained.join(',') + ' {' + body + '}' : '';
     }
     const copies = selectors.filter(changed).map(selector => {
-      for (const [old, next] of mapping) selector = selector.replace(new RegExp('#' + escape(old) + '(?![\\w-])', 'g'), '#' + next);
+      for (const [old, next] of mapping) selector = selector.replace(new RegExp('#' + escape(old) + '(?![\\w-])', 'g'), () => '#' + next);
       return selector;
     });
     // Keep cascade order and never repeat unrelated selectors at the end of the sheet.
@@ -127,8 +127,8 @@ export function changeArtworkLayer(template: SpxTemplate, selector: string, acti
     html: template.html.slice(0, range.start) + template.html.slice(range.end), css: layerCss(template.css, mapping, true), js: editMotion(template, mapping, true) }, ids), selector };
   let copy = markup;
   for (const [old, next] of mapping) {
-    copy = copy.replace(new RegExp('(\\s+id\\s*=\\s*["\'])' + escape(old) + '(["\'])', 'g'), '$1' + next + '$2')
-      .replace(new RegExp('#' + escape(old) + '(?![\\w-])', 'g'), '#' + next);
+    copy = copy.replace(new RegExp('(\\s+id\\s*=\\s*["\'])' + escape(old) + '(["\'])', 'g'), (_, open: string, close: string) => open + next + close)
+      .replace(new RegExp('#' + escape(old) + '(?![\\w-])', 'g'), () => '#' + next);
   }
   let next = { ...template, html: template.html.slice(0, range.end) + '\n' + copy + template.html.slice(range.end),
     css: layerCss(template.css, mapping, false), js: editMotion(template, mapping, false) };

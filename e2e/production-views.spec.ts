@@ -47,6 +47,7 @@ test('a plain production shows Playout alone, and Setup holds every other door o
     /Look…/,
     'Add a dashboard',
     'View settings…',
+    'Keyboard shortcuts…',
     /Export…/,
     'Data…',
     'Interaction…',

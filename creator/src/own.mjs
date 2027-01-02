@@ -5,16 +5,16 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { joined, leftBehind, namesFor, OVER, REPLACE, stayingAs } from './backup.mjs';
-import { setValues, valuesOf, withName } from './handedit.mjs';
+import { joined, leftBehind, lieAsThere, namesFor, OVER, REPLACE, stayingAs } from './backup.mjs';
+import { fieldsIn, isNamed, setValues, valuesOf, withName } from './handedit.mjs';
 import { formOf, keepZip, knownIn } from './elsewhere.mjs';
 import { writeWhole } from './history.mjs';
 import { aboutLayers } from './layers.mjs';
 import { BASICS } from './basics.mjs';
-import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, sheetNote, usesOf, usesOfLayers } from './material.mjs';
-import { isPhotoshop, keepLayers, Photoshop, until } from './photoshop.mjs';
+import { BRAND, bring, brought, FOLDER, folderIn, givenNote, INTERVIEW, keepTable, keptNote, kindOf, LINKS, materialNote, NOT_YET, pictureFor, sheetNote, usesOf, usesOfLayers } from './material.mjs';
+import { isPhotoshop, keepLayers, Photoshop, PICTURE, until } from './photoshop.mjs';
 import { folderName, SPREADSHEETS } from './projects.mjs';
-import { fault, follow, readRundown, REMEMBERED, rewritten, RUNDOWN, stillSaying, writeRundown } from './show.mjs';
+import { fault, follow, readRundown, REMEMBERED, rewritten, RUNDOWN, stillSaying, toBoxes, writeRundown } from './show.mjs';
 import { makeShowBook, planShowBook, readShowBook, typedIn } from './showbook.mjs';
 import { freeName, KITS, maker, oldProjects, put, readBasics, readPackage, readSet, write } from './starts.mjs';
 import { inWords } from './trouble.mjs';
@@ -66,6 +66,8 @@ function stays(about, had, values, held) {
   const gone = about.fields.filter(({ field }) => !Object.hasOwn(values, field) && (had ? Object.hasOwn(had, field) : String(held[field] ?? '').trim()));
   return gone.length ? [`Not in the new table, so unchanged: ${list(gone.map(({ field, title }) => title ?? field))}.`] : [];
 }
+/** The finished picture of what came, as a file in the folder: a Photoshop file has one beside its layers. */
+const finished = ({ name, kind, about }) => (kind === 'picture' ? name : kind === 'layers' && about.picture ? `${name}/${PICTURE}` : null);
 /** Whether a graphic is still filled from the same place. */
 const samePlace = (one, other) => Boolean(one) === Boolean(other) && one?.file === other?.file && one?.sheet?.sheetId === other?.sheet?.sheetId;
 /** Which cells of a spreadsheet cannot be read. */
@@ -107,7 +109,7 @@ export class Own {
       busy: this.#busy,
       ask: this.#ask,
       choosing: this.#choosing.map(({ name, elsewhere }) => ({ name, templates: elsewhere.templates.map(({ at, title }) => ({ at, title })) }))[0] ?? this.photoshop.asks(project),
-      given: [...given.map((one) => ({ name: one.name, label: one.label ?? one.name, ...(one.use && { use: one.use, uses: one.uses ?? usesOf(one.name) }) })), ...this.photoshop.of(project)],
+      given: [...given.map((one) => ({ name: one.name, label: one.label ?? one.name, ...(finished(one) && { finished: true }), ...(one.use && { use: one.use, uses: one.uses ?? usesOf(one.name) }), ...(one.place && { place: one.place }) })), ...this.photoshop.of(project)],
       dropped: dropped.map(({ name, label = name }) => ({ name, label }))[0] ?? null,
       brand: brand && !brand.agreed ? brand.text.slice(0, SHOWN) : null,
       tables,
@@ -139,9 +141,12 @@ export class Own {
   // ── Beside the message ──
 
   /** @param {string[]} files places on this computer, chosen by the person
-   *  @param {string[]} [passing] those of them that are only there for now, as a pasted file is */
-  async add(files, passing = []) {
+   *  @param {string[]} [passing] those of them that are only there for now, as a pasted file is
+   *  @param {string} [use] what the person chose these files for, before they chose the files
+   *  @returns {Promise<number>} how many of them have that use now, or will once they are read */
+  async add(files, passing = [], use = null) {
     const wrong = [];
+    let fit = 0;
     const { project } = this.bench;
     const batch = [];
     // Last, and their reading goes on after this: until then what the others say must not be lost.
@@ -150,7 +155,7 @@ export class Own {
     for (const file of [...files.filter((one) => !isPhotoshop(one)), ...photoshop]) {
       const name = path.basename(file);
       const tried = async (work) => { try { return await work(); } catch (error) { wrong.push(/^(EACCES|EPERM|EBUSY|ENOENT)$/.test(error.code) ? `${name} cannot be read now.` : error.message.includes(name) ? error.message : `${name}: ${error.message}`); return undefined; } };
-      if (isPhotoshop(name)) { this.#here(project); await tried(() => this.photoshop.add(project, file, passing.includes(file))); continue; }
+      if (isPhotoshop(name)) { this.#here(project); if (await tried(async () => { await this.photoshop.add(project, file, passing.includes(file), use); return true; })) fit += 1; continue; }
       const found = await tried(() => readPackage(file));
       this.#here(project);
       if (found?.elsewhere) await tried(() => this.#comes(name, found));
@@ -161,18 +166,22 @@ export class Own {
       else {
         await this.bench.step(`Added ${name}`, async ({ project }) => {
           const one = await tried(() => bring(project.folder, file));
+          if (one && use && usesOf(one.name).includes(use)) Object.assign(one, { use, guessed: false });
+          else if (one && use === 'artwork' && /\.pdf$/i.test(one.name)) one.own = true;
           if (one) this.#give(one);
+          if (one && use && (one.use === use || one.own)) fit += 1;
           if (one?.name === BRAND) await this.agree(project);
           return [];
         });
       }
     }
     if (wrong.length) this.bench[photoshop.length ? 'sayToo' : 'say'](wrong.join(' '));
+    return fit;
   }
 
   /** The layers of a Photoshop file, once nothing else is at work in the project.
    *  @returns {Promise<boolean>} whether they are there */
-  async #layers({ project: id, label, file, signal }, made, about) {
+  async #layers({ project: id, label, file, signal, use }, made, about) {
     const here = () => this.bench.project?.id === id;
     while (await until(() => !here() || !this.bench.working, signal)) {
       if (!here()) return false;
@@ -196,7 +205,7 @@ export class Own {
       }
       if (!kept) return false;
       const uses = usesOfLayers(path.basename(file), about);
-      const one = { name: kept.name, kind: 'layers', label, about, uses, use: uses[0] };
+      const one = { name: kept.name, kind: 'layers', label, about, uses, use: use ?? uses[0] };
       if (here()) this.#give(one);
       // Taken out in the last moment: it is in the project now, and the window offers to delete it.
       if (here() && signal.aborted) this.drop(one.name);
@@ -216,6 +225,21 @@ export class Own {
   use(name, use) {
     const one = this.#given.find((given) => given.name === name);
     if (one && (one.uses ?? usesOf(name)).includes(use)) Object.assign(one, { use, guessed: false });
+    this.bench.onChange();
+  }
+
+  /** A picture beside the message, for the page to show. @returns {Promise<{ src: string, width?: number, height?: number }|null>} */
+  async look(name) {
+    const { project } = this.bench;
+    const [one] = project ? await this.#there(project, this.#given.filter((given) => given.name === name && finished(given))) : [];
+    return one ? pictureFor(project.folder, finished(one)) : null;
+  }
+
+  /** Where a picture of only the graphic stands on the screen, in px of 1920 by 1080. */
+  place(name, { x, y, width, height }) {
+    const one = this.#given.find((given) => given.name === name);
+    if (!one || ![x, y, width, height].every(Number.isInteger) || x < 0 || y < 0 || width < 1 || height < 1 || x + width > 1920 || y + height > 1080) return;
+    one.place = { x, y, width, height };
     this.bench.onChange();
   }
 
@@ -1428,11 +1452,12 @@ export class Own {
         const file = workbook && await this.#newFile(`${project.name} ${workbook.name}`, workbook.bytes);
         const there = backup && { graphics: [...this.bench.graphics], ...await readRundown(project.folder).then((rundown) => ({ rundown }), () => ({ rundown: null, broken: true })) };
         const names = backup && namesFor(all.map(({ name }) => name), there.graphics.map(({ title }) => title), there.rundown);
-        const graphics = backup ? all.map((one, i) => ({ ...one, name: names[i], template: { ...one.template, name: names[i], settings: { ...one.template.settings, description: names[i] }, html: calledIn(one.template.html, names[i]) } })) : all;
+        // One that keeps its name keeps its page: what it says of itself is not always its name.
+        const graphics = backup ? all.map((one) => ({ ...one, layer: backup.layers.get(one.name.trim()) })).map((one, i) => (names[i] === one.name && isNamed(one.template.html, one.name) ? one : { ...one, name: names[i], template: { ...one.template, name: names[i], settings: { ...one.template.settings, description: names[i] }, html: calledIn(one.template.html, names[i]) } })) : all;
         const { made, sources } = await this.#write(project.folder, graphics, tables).catch(async (error) => { if (file) await fs.rm(file, { force: true }); throw error; });
         if (tables.length) await this.bench.remember({ sources: { ...project.sources, ...sources } });
         if (file) await this.bench.remember({ sheets: { ...this.bench.project.sheets, ...await this.#sheetsOf(file, made, graphics) } });
-        if (backup) said = await this.#showCame(project.folder, backup, there, all.map(({ name }) => name.trim()), names, made);
+        if (backup) said = await this.#showCame(project, backup, there, all.map(({ name }) => name.trim()), names, made);
         done = true;
         // What NoaCG makes is checked already. A package from elsewhere is not, and a backup can hold one with a fault.
         return backup ? made : made.filter((_, i) => graphics[i].files);
@@ -1443,27 +1468,37 @@ export class Own {
 
   /** The running order of a backup file comes to the project's. Called inside a step, with the graphics there already.
    *  @returns {Promise<string | undefined>} what the person has to know of it */
-  async #showCame(folder, { show, left, stays: said, layers }, { graphics, rundown, broken }, were, names, made) {
-    const lost = [...left];
+  async #showCame({ id, folder }, { show, left, stays: said, layers }, { graphics, rundown, broken }, were, names, made) {
+    let lost = [...left];
     // Without a word in the file each of them stays up. Where the project names those that stay, they have to be named too.
     const stays = said ?? (rundown?.stays ? Object.fromEntries(were.map((name) => [name, true])) : null);
+    const here = new Map(were.map((name, i) => [name, names[i]]));
     let next = rundown;
     if (broken && show) lost.push(`the running order, because ${RUNDOWN} in this project cannot be read`);
     else if (show) {
-      const came = joined(rundown, show, new Map(were.map((name, i) => [name, names[i]])), graphics.map(({ title }) => title));
+      const came = joined(rundown, show, here, graphics.map(({ title }) => title));
       lost.push(...came.left);
       next = came.rundown ?? rundown;
     }
+    // Studio counts by the folders where nothing is said.
+    const all = [...graphics.map(({ name, title }) => [name, title]), ...made.map((name, i) => [name, names[i]])].sort(([a], [b]) => (a < b ? -1 : 1));
+    const about = broken ? [] : await aboutLayers(all.map(([name]) => path.join(folder, name)), all.map(([name]) => name), all.map(([, title]) => title));
+    // What replaces what is the same only where nothing else was before.
+    if (!broken && (stays !== 'other' || !graphics.length) && lieAsThere(next, about, { stays, layers }, here)) lost = lost.filter((one) => one !== OVER);
     // One with a fault is for the person or the agent to repair, and stays as it is.
-    if (stays === 'other' || (stays && (broken || fault(rundown, graphics.map(({ title }) => title))))) lost.push(REPLACE);
+    else if (stays === 'other' || (stays && (broken || fault(rundown, graphics.map(({ title }) => title))))) lost.push(REPLACE);
     else if (!broken) {
-      // Studio counts by the folders where nothing is said.
-      const all = [...graphics.map(({ name, title }) => [name, title]), ...made.map((name, i) => [name, names[i]])].sort(([a], [b]) => (a < b ? -1 : 1));
-      const about = await aboutLayers(all.map(([name]) => path.join(folder, name)), all.map(([name]) => name), all.map(([, title]) => title));
-      const came = stayingAs(next, about, { stays, layers }, new Map(were.map((name, i) => [name, names[i]])));
+      const came = stayingAs(next, about, { stays, layers }, here);
       next = came.rundown;
       if (!came.over && !lost.includes(OVER)) lost.unshift(OVER);
       if (!came.said) lost.push(REPLACE);
+    }
+    // What a person typed below a picture goes out in its cue, so it comes back below the picture.
+    if (!broken) for (const [i, name] of made.entries()) {
+      const { rundown: after, fields } = toBoxes(next, names[i], Object.fromEntries((await fieldsIn(path.join(folder, name)) ?? []).map(({ field, value }) => [field, value])));
+      if (!Object.keys(fields).length) continue;
+      next = after;
+      this.bench.keepTyped(id, name, fields);
     }
     if (next !== rundown) await writeRundown(folder, next);
     const other = names.filter((name, i) => name !== were[i]).map((name) => `“${name}”`);

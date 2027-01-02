@@ -9,7 +9,8 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { setValues } from '../src/handedit.mjs';
 import { AgentSession } from '../src/session.mjs';
-import { fault, readRundown, stillOld } from '../src/show.mjs';
+import { layersFor, marked } from '../src/layers.mjs';
+import { fault, readRundown, writeRundown, stillOld } from '../src/show.mjs';
 import { KITS, PACKS } from '../src/starts.mjs';
 import { Workbench } from '../src/workbench.mjs';
 import { until } from './until.mjs';
@@ -81,6 +82,62 @@ test('a file goes with the message, and only with that one', async () => {
   fs.rmSync(path.join(root, 'memory.json'));
   await bench.send('Hello again');
   assert.equal(heard(), 'Hello again');
+});
+
+test('a file chosen to become a graphic is one at once, and a soft fade is the movement nobody asked for', async () => {
+  assert.equal(await bench.own.add([file('Our logo strap.png', 'a'), file('sheet.pdf', '%PDF-1.4'), file('Anton.ttf', 'c'), file('guests.csv', CSV)], [], 'artwork'), 2);
+  // One that cannot be used, or while the agent works, is none.
+  assert.equal(await bench.own.add([file('broken.svg', '<svg>')], [], 'artwork'), 0);
+  const working = bench.send('Explain in about');
+  // Until the agent has read it: one stopped before that has heard nothing.
+  const got = () => { try { return heard().includes('Explain in about'); } catch { return false; } };
+  for (let i = 0; i < 2000 && !(got() && (await bench.view()).state === 'working'); i += 1) await new Promise((resolve) => { setTimeout(resolve, 10); });
+  assert.equal(await bench.own.add([file('late.png', 'b')], [], 'artwork'), 0);
+  await bench.stop();
+  await working;
+  await bench.own.add([file('Our logo strap.png', 'a'), file('sheet.pdf', '%PDF-1.4')], [], 'artwork');
+  await bench.send('Make this graphic into a template');
+  assert.match(heard(), /Our logo strap\.png" is the person's own graphic as a finished picture/);
+  assert.match(heard(), /sheet\.pdf" holds the person's own graphic as a finished page\. Rebuild that same graphic/);
+  assert.equal(heard().match(/fade in and out softly as a whole/g).length, 2, 'once with each message');
+});
+
+test('a graphic made from a picture says how it moves, where that is the soft fade', async () => {
+  const step = (name, from, to) => ({ name, duration: 0.5, layers: { '.name': { opacity: [{ time: 0, value: from }, { time: 0.5, value: to, ease: 'sine.out' }] } } });
+  const js = (...steps) => `var NOACG_ANIM = ${JSON.stringify({ root: '.strap', speed: 1, steps })};\n`;
+  const make = async (name, steps, use) => {
+    fs.mkdirSync(path.join(project, name, 'js'), { recursive: true });
+    fs.writeFileSync(path.join(project, name, 'js', 'template.js'), js(...steps));
+    fs.mkdirSync(path.join(project, name, 'css'));
+    fs.writeFileSync(path.join(project, name, 'css', 'template.css'), '.strap { left: 0; }');
+    if (use) { await bench.own.add([file(`${name}.png`, name)]); bench.own.use(`${name}.png`, use); }
+    bench.say(null);
+    await bench.send(`Write ${name}/index.html: <title>${name}</title>`);
+    assert.ok((await bench.view()).graphics.some((one) => one.name === name));
+    return (await bench.view()).notice;
+  };
+  const fade = [step('In', 0, 1), step('Out', 1, 0)];
+  assert.match(await make('strap', fade, 'artwork'), /“strap” fades in and out\. Under “Tune”/);
+  assert.equal(await make('photo', fade, 'picture'), null);
+  assert.equal(await make('still', [], 'artwork'), null);
+  // A bar that grows while the text fades is more than a fade.
+  const grows = fade.map((one, i) => ({ ...one, layers: { ...one.layers, '.bar': { width: [{ time: 0, value: i ? 400 : 0 }, { time: 0.5, value: i ? 0 : 400 }] } } }));
+  assert.equal(await make('grows', grows, 'artwork'), null);
+});
+
+test('a place on the screen goes with a picture that becomes a graphic, and with no other', async () => {
+  await bench.own.add([file('strap.png', 'a'), file('photo.png', 'b')]);
+  bench.own.use('strap.png', 'artwork');
+  const place = { x: 120, y: 826, width: 940, height: 158 };
+  for (const name of ['strap.png', 'photo.png']) bench.own.place(name, place);
+  for (const wrong of [{ ...place, x: 1000 }, { ...place, y: -1 }, { ...place, width: '940' }, {}]) bench.own.place('strap.png', wrong);
+  assert.deepEqual((await bench.view()).given.map(({ place: at }) => at), [place, place]);
+  assert.deepEqual(await bench.own.look('strap.png'), { src: 'data:image/png;base64,YQ==' });
+  assert.equal(await bench.own.look('../project.json'), null);
+  await bench.send('Here it is');
+  assert.match(heard(), /strap\.png" is the person's own graphic.*the picture covers x 120 to 1060 and y 826 to 984\. Put it exactly there/);
+  assert.equal(heard().match(/where it stands on the screen/g).length, 1);
+  assert.equal(await bench.own.look('strap.png'), null, 'only what is beside the message');
 });
 
 test('a file goes with the message it was beside, also when that one waits', async () => {
@@ -2031,6 +2088,16 @@ test('Basics comes in the colors that were chosen, and one change reaches all gr
   await bench.tuneBack('name', null, true);
   await bench.settled();
   assert.deepEqual(accents(), { corner: '#00aa00', name: '#7b2cbf', title: '#7b2cbf', topic: '#7b2cbf' });
+  // A typeface is for one graphic, and has the same way back.
+  const faceOf = async (name) => { const { faces, made } = await bench.tuned(name); return [faces[0].family, made['font-heading']]; };
+  await bench.setFace({ graphic: 'name', name: 'font-heading', family: 'Anton' });
+  await bench.settled();
+  assert.equal((await bench.view()).undo, 'Typeface: Anton');
+  assert.deepEqual([await faceOf('name'), await faceOf('title')], [['Anton', 'Sora'], ['Sora', undefined]]);
+  await bench.tuneBack('name', ['font-heading']);
+  await bench.settled();
+  assert.equal((await bench.view()).undo, 'Typeface: as it was made');
+  assert.deepEqual(await faceOf('name'), ['Sora', undefined]);
   // How solid it is goes back in each graphic to its own.
   const solid = { name: 'rgba(1, 2, 3, 0.8)', title: 'rgba(1, 2, 3, 0.5)' };
   for (const [name, value] of Object.entries(solid)) {
@@ -2157,6 +2224,30 @@ test('a backup file brings its cues, folders and pins into an empty project, as 
   assert.deepEqual(await readRundown(project), show);
 });
 
+test('the words that a person typed come back from a backup into the boxes, and not only into the running order', async () => {
+  const show = { cues: [{ graphic: 'Strap', label: 'Strap', values: { f0: 'Aino', f1: 'Host' } }] };
+  await bench.own.add([backup('night backup.json', show, 'Strap')]);
+  await bench.settled();
+  const [{ name }] = bench.graphics;
+  assert.deepEqual(bench.typedIn(name).fields, { f0: { value: 'Aino', was: 'Maya' } });
+  // The cue does not hold on to it: somebody can type again what the files say.
+  assert.deepEqual((await readRundown(project)).cues, [{ graphic: 'Strap', label: 'Strap', values: { f1: 'Host' } }]);
+});
+
+test('a backup that gets the folder of one that was undone does not get its words, and redo and undo keep them apart', async () => {
+  const show = (name) => ({ cues: [{ graphic: 'Strap', label: 'Strap', values: { f0: name } }] });
+  await bench.own.add([backup('a.json', show('Aino'), 'Strap')]);
+  await bench.settled();
+  const [{ name }] = bench.graphics;
+  await bench.undo();
+  await bench.own.add([backup('b.json', show('Maya'), 'Strap')]);
+  await bench.settled();
+  assert.deepEqual([bench.graphics.map((one) => one.name), bench.typedIn(name).fields], [[name], {}]);
+  await bench.undo();
+  await bench.redo();
+  assert.deepEqual(bench.typedIn(name).fields, {});
+});
+
 test('the same backup again comes beside what is there, with names of its own, and touches nothing', async () => {
   const show = { cues: [{ graphic: 'strap', label: 'Anna' }], data: { a: { b: '1' } } };
   await bench.own.add([backup('one.json', show, 'strap')]);
@@ -2217,6 +2308,43 @@ test('which graphic of a backup lies over which comes back, and beside others it
   await bench.settled();
   assert.equal((await readRundown(project)).stays, undefined);
   assert.match((await bench.view()).notice, /Not taken from the file: which graphic lies over which\./);
+});
+
+test('a whole set comes back from a backup on its own layers, and each page says of itself what it said', async () => {
+  const of = (name, layer, shared) => ({ name, css: 'a{}', js: '1', layer, html: marked(PAGE.replace('<head>', `<head><title>${name}</title>`).replace('"DataFields":', `"description": "About ${name}", "DataFields":`), { set: 'basics', layer, shared }, name) });
+  const graphics = [of('corner', 30), of('list', 18), of('name', 20, true), of('title', 20, true)];
+  const layers = async () => layersFor(bench.graphics.map(({ name }) => path.join(project, name)), bench.graphics.map(({ name }) => name), bench.graphics.map(({ title }) => title), await readRundown(project));
+  await bench.own.add([backup('set.json', { graphics })]);
+  await bench.settled();
+  assert.deepEqual([await layers(), await readRundown(project), (await bench.view()).notice ?? null], [[30, 18, 20, 20], null, null]);
+  for (const { name, html } of graphics) assert.equal(fs.readFileSync(path.join(project, name, 'index.html'), 'utf8'), html);
+  // Once more beside them, where the names are taken.
+  await bench.own.add([backup('set.json', { graphics })]);
+  await bench.settled();
+  assert.equal((await readRundown(project))?.stays, undefined);
+  assert.doesNotMatch((await bench.view()).notice, /Not taken/);
+  assert.match(fs.readFileSync(path.join(project, 'corner-2', 'index.html'), 'utf8'), /<title>corner 2<\/title>/);
+});
+
+test('two layers that graphics of a set share come back from its backup without a word', async () => {
+  const of = (name, layer) => ({ name, css: 'a{}', js: '1', layer, html: marked(PAGE.replace('<head>', `<head><title>${name}</title>`), { set: 'basics', layer, shared: true }, name) });
+  const graphics = [of('name', 20), of('title', 20), of('logo', 25), of('clock', 25)];
+  await bench.own.add([backup('set.json', { graphics })]);
+  await bench.settled();
+  assert.deepEqual([await readRundown(project), (await bench.view()).notice ?? null], [null, null]);
+  // Beside others that were there it is said.
+  await bench.own.add([backup('set.json', { graphics })]);
+  await bench.settled();
+  assert.match((await bench.view()).notice, /Not taken from the file: .*replace each other/);
+});
+
+test('a graphic from a backup stays up where the project names those that do, also when its layer is the same', async () => {
+  for (const name of ['bug', 'strap']) await bench.own.add([backup(`${name}.json`, { graphics: [{ name, html: TITLED.replace(/<title>[^<]*/, `<title>${name}`), css: 'a{}', js: '1' }] })]);
+  await bench.settled();
+  await writeRundown(project, { cues: [{ graphic: 'bug', label: 'Bug' }, { graphic: 'strap', label: 'Strap' }], stays: { bug: true } });
+  await bench.own.add([backup('clock.json', { graphics: [{ name: 'clock', layer: 20, html: TITLED.replace(/<title>[^<]*/, '<title>clock'), css: 'a{}', js: '1' }] })]);
+  await bench.settled();
+  assert.equal((await readRundown(project)).stays.clock, true);
 });
 
 test('a backup in a ZIP brings its cues, and of several files it says that the cues stay', async () => {

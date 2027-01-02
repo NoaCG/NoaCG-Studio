@@ -11,6 +11,7 @@ The first version for everybody to try. It is an alpha: expect faults, and check
   one typeface for all of it.
 - Change a color once, and it changes in every graphic that has the same one.
 - Tune shows the animation, a few colors and the position first, and the rest behind “More”. Double-click a slider, or press the small arrow beside a value, and it is as it was made. “Reset all” does it for the whole page, and Undo brings your changes back.
+- Choose another typeface for a whole graphic in Tune, just above “Text size”. For a single text, click it on the picture.
 - No agent on this computer yet? “Install” shows the line for this computer with a Copy button, and where to paste it.
 - Describe a graphic in a chat, watch it play, and change it in words or by hand.
 - Press “New chat” above the chat, and every agent starts fresh. Your graphics and files stay, a message that was cut off waits for your press, and the earlier chats are there to read.
@@ -18,22 +19,30 @@ The first version for everybody to try. It is an alpha: expect faults, and check
 - See which model works and how long it thinks, and choose another level of reasoning beside the model.
 - Stop means stop: a message that was still waiting then goes only when you send it.
 - See the cues of a graphic under its picture, and press one to see it there with its own words.
-- What you type below a picture stays with the project, also after you close it. Below a graphic that was made elsewhere it is only for looking at it here: the file that you save keeps its own words.
+- What you type below a picture stays with the project, also after you close it. A file for OGraf or CasparCG starts with these words. Below a graphic that was made elsewhere it is only for looking at it here: the file that you save keeps its own words.
 - Choose how far a new graphic may go, under Style beside the message: Normal, Extra, or Over the top for look and movement that go far on purpose. What you write yourself counts more.
 - Press “Better movement” under a new graphic, and the agent works once more on how it comes in and goes out.
-- While an agent works, a line above the message says for how long, and which graphic it changed last.
+- While an agent works, a line above the message says what it does and for which graphic, for how long, and what it changed last. Agents check their own work in pictures of it, and that is told too.
 - While an agent works on a graphic, the canvas shows a drawing, and the graphic comes when it is done. Every graphic in work has its place in the row, and you can go from one to the other. Settings has a switch for it.
 - Start another graphic with the plus button, or ask for three versions at once, each from another agent if you like. Every version is a graphic of its own. When one was not made, its place says why, with “Try again”.
 - The picture stays large in a small window: on a laptop its fields stand beside it, and the arrows above it show the picture alone. Esc goes back.
-- Right-click a small picture to rename or remove that graphic. Notices can be closed.
+- The small pictures in the row show the words that you typed below a graphic made with Creator, like the large one.
+- Right-click a small picture to rename, duplicate or remove that graphic. Notices can be closed.
+- Duplicate a graphic for a second one in the same look, without an agent. It has the same words and colors, a name of its own, and a cue after the one of the first. A spreadsheet stays with the first.
+- With the keyboard, Tab goes to the graphic that is on the picture and then to the plus, and the arrow keys go along the row.
 - Click a text on the picture to change it there. It begins with the words that the picture shows, and Undo brings back what you typed before.
 - After saving a file, “Show in folder” opens the place where it is. A template made elsewhere tells how it can still go to NoaCG Playout.
-- Throw a graphic away with the bin on its small picture, or several at once. Creator asks first, and Undo brings them back.
-- A question of an agent, a used up plan and anything that failed stand beside the picture, with what you can do.
+- Throw a graphic away with the bin on its small picture, or several at once. Creator asks first, and Undo brings them back. A click outside
+  such a question closes it, and nothing happens.
+- When a project folder has links to places outside it, Creator shows them and asks before Antigravity or OpenCode works there.
+- A question of an agent, a used up plan, and anything that failed or was cut off stand beside the picture, with what you can do.
 - Choose another agent at any time, also while one works. It takes your next message. After a limit, one press lets another agent go on.
 - Export takes all graphics, only the one on the picture, or the ones you choose: tick them in the row above the picture, or Ctrl-click them (⌘ on a Mac). Several graphics for CasparCG or OGraf come in one ZIP, and each of them is checked first.
 - The backup file holds the graphics with their cues, folders and pins. It opens again in Creator, also on another computer, and in NoaCG Playout.
 - Add a Photoshop file, and its layers become a graphic: texts stay texts, shapes stay shapes, and Creator says what does not look as in Photoshop.
+- “Make a template from a file or picture” takes a graphic you already have: SVG, Photoshop, PNG, JPG, PDF or Illustrator. Your agent makes it anew with texts that you can change. A picture fades in and out softly, and Tune changes that. The same with a picture that you added as a file: choose “Turn into a graphic” beside it.
+- When such a picture shows only the graphic and not the whole screen, a small screen beside the message shows where it will stand. Move it, or pull a corner, before you send.
+- A packed drawing (.svgz) opens like any SVG. For a file that Creator cannot read, such as TIFF, EPS or PowerPoint, it says what to save instead.
 - Bring in a graphic that was made elsewhere, for SPX or CasparCG, as OGraf or as a plain HTML page. Play it, change it, and save it in the format it came in.
 - Ask for a whole show: every graphic has its place in the running order from the start, and what is still missing is named.
 - In a whole show that you ask for, graphics take each other's place on air. The agent says which ones stay up, such as a score or a logo, and you can change it before the show goes to NoaCG Playout.

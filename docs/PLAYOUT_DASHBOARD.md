@@ -361,8 +361,9 @@ between the two columns is a handle: the rundown is as wide as the operator drag
 - **A cue can have its own shortcut** (the row's ⋯ › Shortcut; playout-workflow-simplification
   D13). The key pressed in the dialog is the assignment, saved and working at once. It binds by the key's position with Ctrl, Alt and Shift, so Å, Ä, Ö, Shift+1,
   Ctrl+K or F2 work, and the rundown shows the layout's own label. Refused, each in one line: the
-  verb keys with or without Shift, Ctrl+Alt (AltGr), F5, F11, F12, Ctrl or Ctrl+Shift with N, T, W
-  or Tab, and the rundown's Ctrl+C, X, V, Z, Y. A key another cue holds offers "Move it here".
+  verb keys with or without Shift, Ctrl+Alt (AltGr), F5, F11, F12, Ctrl or Ctrl+Shift with N, R, T,
+  W, Tab, Page Up or Page Down, and the rundown's Ctrl+C, X, V, Z, Y. A key another cue holds offers "Move it here".
+  A keypad key counts by its place, with Num Lock on or off: one that no cue has keeps its arrow or `/`.
   Shortcuts saved as a letter (`v`, `shift+f`) keep firing. Typing, a dialog, an open menu and the
   Data and Audience views keep the keys quiet.
 - **A timed cue counts on its row and over PROGRAM** (docs/RUNDOWN_AUTOMATION_PLAN.md §2.0, built
@@ -524,7 +525,7 @@ graphic that you have chosen is selected in the queue list and it's in the progr
 press space again, it disappears from the program and is just in the preview. It works like a cut
 button on a mixer."* The other mode is today's toggle, unchanged.
 
-**The setting.** A checkbox, **`SPACE` previews first**, in the verb bar under the on-air chip on
+**The setting.** A checkbox, **Rundown: `SPACE` to Preview**, in the verb bar under the on-air chip on
 both surfaces (`components/SpaceModeToggle.tsx`, and the controller's own copy). It sits
 beside the key it changes, not on a settings screen, for the reason the playout layer sits in the
 cue editor: the operator decides this with a hand on the key. Unchecked is the default. It is a
@@ -921,6 +922,15 @@ it, still leave both up. The exported controller underlines the number and has n
 Take. On the production page the row's number is also the door to the setting: pressing it selects
 that cue, opens Advanced (unfolding the setup fields first), and puts the one-click move in front
 with the focus on it.
+
+**A logo stays, a photo is replaced** (#5423). The pictures of *Upload image* are cues of one graphic,
+so each Take takes the one before it off. *Stays on when the next picture comes*, in the picture
+cue's settings, gives that cue a picture graphic of its own on the first free layer above the photos
+(`src/model/staysOn.ts`). Later uploads never go into it, and a new graphic of photos starts below it.
+Unticked, it takes the photos' layer, so it is replaced again, except by a photo that is also in an
+OBS scene the logo is not in; it keeps its picture, place and size.
+Like a layer change, the tick is refused while that cue is on air and shares its graphic, and reaches
+the outputs with the next publish.
 
 **A server cue carries a CHANNEL as well** (2026-09-23, `docs/BRIDGE.md` §5). A template or clip
 cued from the playout server's own library plays on a CasparCG channel AND layer, so its row wears

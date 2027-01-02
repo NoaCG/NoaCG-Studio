@@ -8,6 +8,7 @@ import { BridgeClient } from '../bridgeClient.js';
 import { EXIT_FINDINGS, EXIT_OK, flagBool, flagList, flagString, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { describePresses, describeSequence, missingPictures, parseDuration, resolveBackground, safe, shoot, shootEvents, shootPresses, stillData, TERMINAL_ARGS } from '../screenshot.js';
 import { promises as fs } from 'node:fs';
+import { compareWith, describeAgainst, readPicture } from '../against.js';
 import { describePanel, shootPanel } from '../panelShot.js';
 import { markFramesDir, readPackageInput } from '../workspace.js';
 
@@ -31,7 +32,7 @@ export async function runScreenshot(args: ParsedArgs, out: Out): Promise<number>
   const outPath = flagString(args, 'out');
   const state = (flagString(args, 'state') ?? 'onair') as 'off' | 'onair' | 'stress';
   // A bare --event would otherwise be dropped, leaving a plain still where a state was asked for.
-  refuseBareFlags(args, ['out', 'state', 'data', 'event', 'at', 'background', 'screenshots']);
+  refuseBareFlags(args, ['out', 'state', 'data', 'event', 'at', 'background', 'screenshots', 'against']);
   const eventFlags = flagList(args, 'event');
   const atFlag = flagString(args, 'at');
   if (!input) throw new UsageError('screenshot needs a package directory or .zip.');
@@ -49,6 +50,9 @@ export async function runScreenshot(args: ParsedArgs, out: Out): Promise<number>
   const atMs = atFlag !== undefined ? parseDuration(atFlag, '--at') : undefined;
   const backgroundFlag = flagString(args, 'background');
   const background = await resolveBackground(backgroundFlag);
+  const againstFlag = flagString(args, 'against');
+  if (againstFlag && (panel || sequence || background || state === 'off')) throw new UsageError('--against compares the frame on air with a picture: it goes with --out, --state and --data only.');
+  const against = againstFlag ? await readPicture(againstFlag) : null;
   if (pressesDir) return pressEach(input, path.resolve(pressesDir), { state: state === 'stress' ? 'stress' : 'onair', values: dataFromFlags(args), events: eventFlags, background }, out);
   const file = path.resolve(outPath as string);
   // A frame written into a folder of its own inside the package marks that folder, exactly as
@@ -83,9 +87,18 @@ export async function runScreenshot(args: ParsedArgs, out: Out): Promise<number>
       for (const line of describePanel(shot)) out.say(line);
     } else if (!sequence) {
       const html = await bridge.compose(template, await stillData(bridge, template, state, data));
-      await shoot(bridge.bench, bridge.origin, html, file, { ...size, background });
-      out.result({ ...result, ...(pictures.length ? { notes: pictures } : {}) });
-      out.say(`Wrote ${file} (${label}, ${size.width}x${size.height}, ${ground}).`);
+      if (against) {
+        const { result: compared, image } = await compareWith(await shoot(bridge.bench, bridge.origin, html, undefined, size), against);
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        await fs.writeFile(file, image);
+        out.result({ ...result, against: compared, ...(pictures.length ? { notes: pictures } : {}) });
+        out.say(`Wrote ${file} (the picture above, the graphic below).`);
+        for (const line of describeAgainst(compared)) out.say(line);
+      } else {
+        await shoot(bridge.bench, bridge.origin, html, file, { ...size, background });
+        out.result({ ...result, ...(pictures.length ? { notes: pictures } : {}) });
+        out.say(`Wrote ${file} (${label}, ${size.width}x${size.height}, ${ground}).`);
+      }
     } else {
       const shot = await shootEvents(bridge, template, { background, state: state === 'stress' ? 'stress' : 'onair', values: data, events: eventFlags, atMs, args: TERMINAL_ARGS }, file);
       out.result({ ...result, events: shot.ran, atMs: shot.atMs, machine: shot.machine, notes: [...pictures, ...shot.notes] });

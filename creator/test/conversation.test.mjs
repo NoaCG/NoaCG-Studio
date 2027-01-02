@@ -170,6 +170,20 @@ test('stop ends an open question without a yes', async () => {
   assert.ok(!fs.existsSync(path.join(root, 'outside.txt')));
 });
 
+test('what an agent asks after the stop is no question to the person any more', async () => {
+  const conversation = await talk();
+  const turn = conversation.send(agent, 'Ask after the stop');
+  await until(() => last(conversation, 'agent'));
+  await conversation.stop();
+  await turn;
+  assert.deepEqual([conversation.entries.filter(({ type }) => type === 'question'), conversation.waiting, last(conversation, 'done').end], [[], [], 'stopped']);
+  // The next message asks as always.
+  const next = conversation.send(agent, outside());
+  await until(() => conversation.waiting.length);
+  conversation.answer(last(conversation, 'question').id, 'refuse');
+  await next;
+});
+
 test('a step on a new graphic that ends after the stop is still heard', async () => {
   const heard = [];
   const real = await talk();
@@ -542,6 +556,71 @@ test('what comes into the folder while the agent runs is asked about too', async
   assert.equal(memory().filter((text) => text === 'Hello again').length, 1);
 });
 
+test('links that lead out of the folder are asked about until nothing new is there, and one no counts for every agent of the message', async () => {
+  const there = ['first', 'second'];
+  const started = () => fs.existsSync(path.join(root, 'memory.json'));
+  const conversation = await talk('', { links: () => (there.length ? { text: `This folder has links: ${there[0]}`, accept: async () => { there.shift(); } } : null) });
+  const answer = async (...picks) => {
+    const sent = conversation.send(agent, 'Hello');
+    for (const pick of picks) {
+      await until(() => conversation.waiting.length);
+      conversation.answer(conversation.waiting[0].id, { yes: { picks: [pick] } });
+      await until(() => !conversation.waiting.length);
+    }
+    await sent;
+  };
+  await answer(1);
+  assert.match(last(conversation, 'trouble').text, /^Nothing was sent\./);
+  assert.equal(started(), false);
+  // Another one came while the question stood.
+  await answer(0, 1);
+  assert.equal(started(), false);
+  assert.deepEqual(there, ['second']);
+  const asked = () => conversation.entries.filter(({ type }) => type === 'asked').length;
+  const before = asked();
+  const both = conversation.send(agent, 'Hello', { makers: [1, 2].map((number) => ({ agent, numbers: [number] })) });
+  await until(() => conversation.waiting.length);
+  conversation.answer(conversation.waiting[0].id, { yes: { picks: [1] } });
+  await both;
+  assert.deepEqual([asked() - before, started()], [1, false]);
+  await answer(0);
+  assert.equal(conversation.entries.at(-1).end, 'end_turn');
+});
+
+test('a link that comes while another question stands is asked about before the agent starts', async () => {
+  let there = false;
+  const conversation = await talk('', { undecided: () => true, links: () => (there ? { text: 'This folder has links', accept: async () => assert.fail('nobody agreed') } : null) });
+  const sent = conversation.send(agent, 'Hello');
+  await until(() => conversation.waiting.length);
+  there = true;
+  conversation.answer(conversation.waiting[0].id, { yes: { picks: [0] } });
+  await until(() => last(conversation, 'asked').text === 'This folder has links');
+  assert.equal(fs.existsSync(path.join(root, 'memory.json')), false);
+  conversation.answer(conversation.waiting[0].id, { yes: { picks: [1] } });
+  await sent;
+  assert.equal(fs.existsSync(path.join(root, 'memory.json')), false);
+});
+
+test('with such links no agent starts ahead of a message, and Stop ends the question', async () => {
+  const links = { text: 'This folder has links', accept: async () => assert.fail('nobody agreed') };
+  const conversation = await talk('', { links: (one) => (one.id === agent.id ? links : null) });
+  await conversation.prepare(agent, false);
+  assert.deepEqual([conversation.waiting.length, conversation.state, fs.existsSync(path.join(root, 'memory.json'))], [0, 'idle', false]);
+  assert.equal(last(conversation, 'trouble'), undefined);
+  const sent = conversation.send(agent, 'Hello');
+  await until(() => conversation.waiting.length);
+  await conversation.stop();
+  await sent;
+  assert.deepEqual([conversation.waiting.length, fs.existsSync(path.join(root, 'memory.json'))], [0, false]);
+  // Another agent, which is not asked about, goes on in the same message.
+  const other = { ...agent, id: 'other', name: 'Other' };
+  const both = conversation.send(agent, 'Hello', { makers: [{ agent, numbers: [1] }, { agent: other, numbers: [2] }] });
+  await until(() => conversation.waiting.length);
+  conversation.answer(conversation.waiting[0].id, { yes: { picks: [1] } });
+  await both;
+  assert.equal(fs.existsSync(path.join(root, 'memory.json')), true);
+});
+
 test('a sign-in that is billed by use is asked about before anything is sent, and a yes is kept', async () => {
   const kept = [];
   const conversation = await talk('paid-key', { choose: async ({ id }, pays) => { kept.push([id, pays]); } });
@@ -711,6 +790,23 @@ test('while an agent works without a word, a new graphic and what it does are to
   await conversation.stop();
   await sent;
   assert.equal(conversation.doing, null);
+});
+
+test('what an agent does is told with the graphic or the picture of the person that it is about', async () => {
+  let conversation;
+  const said = [];
+  conversation = await talk('', { onChange: () => { const now = conversation?.doing && JSON.stringify([conversation.doing, conversation.about]); if (now && now !== said.at(-1)) said.push(now); } });
+  const graphic = { graphic: 'lower-third' };
+  // One that is there: of a graphic whose first file is only being written nobody knows a name.
+  fs.mkdirSync(path.join(project, 'lower-third'), { recursive: true });
+  fs.writeFileSync(path.join(project, 'lower-third', 'index.html'), 'lower-third');
+  await conversation.send(agent, 'Look under other names');
+  assert.deepEqual(said.splice(0).map((one) => JSON.parse(one)), [['Changing files', graphic], ['Checking the graphic', graphic], ['Looking at a picture', graphic]]);
+  // Two were shown, and nothing says which one this is.
+  await conversation.send(agent, 'Look at two');
+  assert.deepEqual(JSON.parse(said.splice(0).at(-1)), ['Looking at a picture', { graphic: null }]);
+  await conversation.send(agent, 'Look at what was brought');
+  assert.deepEqual(said.map((one) => JSON.parse(one)), [['Looking at a picture', { file: 'Logo.png' }], ['Looking at a picture', { file: 'Poster' }], ['Looking at a picture', null]]);
 });
 
 test('an agent that installs parts of its own first says so until it works', async () => {

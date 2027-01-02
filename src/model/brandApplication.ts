@@ -109,8 +109,8 @@ export function applyDocumentBrand(template: SpxTemplate, look: SavedLook): SpxT
     appliedFamilies.set(face.family, family);
     if (!collision) continue;
     const paths = new Set(urls(face.css));
-    for (const rule of faces(css)) if (sameFamily(rule.family, face.family) && urls(rule.css).some(path => paths.has(path))) css = css.replace(rule.css, rule.css.replace(/font-family\s*:\s*[^;]+;/, `font-family: "${family}";`));
-    for (const variable of listCssVariables(css)) if (writers.has(variable.name) && sameFamily(firstFamily(variable.value), face.family)) css = setCssVariable(css, variable.name, variable.value.replace(firstFamily(variable.value), family));
+    for (const rule of faces(css)) if (sameFamily(rule.family, face.family) && urls(rule.css).some(path => paths.has(path))) css = css.replace(rule.css, () => rule.css.replace(/font-family\s*:\s*[^;]+;/, () => `font-family: "${family}";`));
+    for (const variable of listCssVariables(css)) if (writers.has(variable.name) && sameFamily(firstFamily(variable.value), face.family)) css = setCssVariable(css, variable.name, variable.value.replace(firstFamily(variable.value), () => family));
   }
   const proposed = { ...offered, css };
   for (const [name, current] of overrides) {

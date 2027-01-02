@@ -9,8 +9,7 @@ import { addButton, addGroup, addGroupOf, addPage, fillFromRundown, hasButtons, 
 import { BUTTON_COLORS, buttonState, type ButtonFacts, type ButtonPressIo, type ButtonState } from '../../control/buttonPress';
 import { folderName } from '../../model/rundownRows';
 import { readDashboardView, writeDashboardView } from '../../model/dashboardView';
-import { pressIdentities } from '../../model/cueShortcuts';
-import { keysHeld, typingInto, useCueShortcutSet } from '../playoutKeys';
+import { hearKeys, useCueShortcutSet } from '../playoutKeys';
 import { groupWord, quickPart, quickState, type QuickGraphic, type QuickRun } from '../../control/quickButton';
 import { addedAtOnce, filledIn, quickPoint, type QuickControl } from '../../control/quickControls';
 import type { PressDone } from '../../control/panelActions';
@@ -71,6 +70,8 @@ export interface BoardPreview {
   put: (of: OnPreview) => void;
   /** Why a Take of it, pressed at `at`, may be meant for what was there a moment before; or null. */
   turned: (target: string, at: number) => string | null;
+  /** A press that was to put something there did nothing. */
+  missed: () => void;
   facts: Pick<BoardVerbFacts, 'view' | 'folder'>;
   /** Any verb but Take. */
   run: (verb: Exclude<BoardVerb, 'take'>, at: number) => void;
@@ -84,13 +85,16 @@ export interface BoardHandle {
   picking: () => boolean;
 }
 
+/** A second click this soon is the same press twice. */
+const DOUBLE_MS = 500;
+
 /**
  * PAGES OF BUTTONS in the place of the cue editor (docs/work-specs/dashboard-pages/board-rules.md): the
  * page strip, the open page's groups, and Arrange. What a button says and what a press does is
  * control/buttonPress.ts; every edit is one of model/dashboardEdit.ts, run on the newest saved pages.
  * Nothing here knows what is on air, and nothing here is sent but through `send`.
  */
-export default function Dashboard({ show, state, facts, ask, send, preview, quick, runQuick, lists, quickOffers, note, edit, makeCue, takeBackMade, servers, onRemoveCue, colorOf, readOnly, live, shown, onEditCue, handle }: {
+export default function Dashboard({ show, state, facts, ask, send, preview, quick, runQuick, lists, quickOffers, note, edit, makeCue, takeBackMade, servers, onRemoveCue, colorOf, readOnly, live, olderPage, shown, onEditCue, handle }: {
   show: Show;
   state: DashboardState;
   /** What the page knows of a button now: of its cue, or its folder. `judged`: with why its Take would not go. */
@@ -118,6 +122,8 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
   readOnly: boolean;
   /** Up reaches an output: only then is it red. */
   live: boolean;
+  /** Another open page is too old to put a press on Preview. */
+  olderPage: boolean;
   /** False behind the Data or Interaction page. */
   shown: boolean;
   onEditCue: (cueId: string) => void;
@@ -238,7 +244,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
   /** When each button was drawn that somebody else had changed between air and PREVIEW. */
   const changedAt = useRef(new Map<string, number>());
   const presses = useBoardPresses({ drawn, facts: (target) => facts(targets.byTarget.get(target) ?? { kind: 'cue', target }, true), ask, send, note, cueOf: (button) => targets.byButton.get(button) ?? null, quickOf,
-    heldBack: (button, at) => (at < (changedAt.current.get(button) ?? -Infinity) + TURN_HOLD_MS ? 'What this button does was just changed on another screen, so nothing was sent.' : null) });
+    heldBack: (button, at) => (at < (changedAt.current.get(button) ?? -Infinity) + TURN_HOLD_MS ? 'What this button does was just changed on another screen, so nothing was sent.' : null), missed: preview.missed });
   useImperativeHandle(handle, () => ({ over: presses.over, picking: presses.picking }), [presses.over, presses.picking]);
   // The page turned, whoever turned it, or Arrange opened under a finger.
   const { cancel } = presses;
@@ -369,20 +375,17 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
     const next = pages[at + by];
     if (next) open(next.id);
   };
-  const keys = useRef({ turn, shortcuts, shown });
-  keys.current = { turn, shortcuts, shown };
+  const keys = useRef({ turn, shortcuts });
+  keys.current = { turn, shortcuts };
+  // Off screen the keys are the other view's.
   useEffect(() => {
-    const press = (e: KeyboardEvent) => {
-      if (e.key !== 'PageUp' && e.key !== 'PageDown') return;
-      if (!keys.current.shown || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || typingInto(e.target) || keysHeld()) return;
-      const ids = pressIdentities({ code: e.code, key: e.key, ctrl: false, alt: false, shift: false });
-      if (ids.some((id) => keys.current.shortcuts[id])) return;
+    if (!shown) return;
+    return hearKeys((k, e) => {
+      if (k.owner !== 'turn') return;
       e.preventDefault();
-      if (!e.repeat) keys.current.turn(e.key === 'PageUp' ? -1 : 1);
-    };
-    window.addEventListener('keydown', press);
-    return () => window.removeEventListener('keydown', press);
-  }, []);
+      if (k.act) keys.current.turn(k.step);
+    }, () => keys.current.shortcuts);
+  }, [shown]);
   const drag = useBoardDrag({
     on: arranging,
     turn,
@@ -476,10 +479,26 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
   // Its button is gone, or the board was left: nothing stands open for it.
   const listGone = state.side === 'list' && !rowsOf;
   useEffect(() => { if (listGone) setSide(null); }, [listGone, setSide]);
-  const toggleList = (id: string) => {
+  /** When its rows were opened: the second click of a double one leaves them open. */
+  const listOpened = useRef(0);
+  const closeRows = () => {
+    // Its person closes it: its *Find* box did not vanish under their hands (components/playoutKeys.ts).
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && at.closest('.pd-side')) at.blur();
+    setOpenList(null);
+    setSide(null);
+  };
+  const toggleList = (id: string, at: number) => {
     const shut = state.side === 'list' && openList === id;
-    setOpenList(shut ? null : id);
-    setSide(shut ? null : 'list');
+    if (shut && at - listOpened.current < DOUBLE_MS) {
+      // The second click took the focus from *Find*, and what is typed next would be the show's keys.
+      if (!window.matchMedia('(pointer: coarse)').matches) document.querySelector<HTMLElement>('.pd-side .pd-side-find')?.focus();
+      return;
+    }
+    if (shut) { closeRows(); return; }
+    listOpened.current = at;
+    setOpenList(id);
+    setSide('list');
   };
   const listKey = (b: DashboardButton, group: DashboardPage['groups'][number]) => (
     <ListKey
@@ -490,7 +509,7 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
       color={b.color ?? null}
       marks={presses.quickMarks}
       open={rowsOf?.id === b.id}
-      onOpen={() => toggleList(b.id)}
+      onOpen={(at) => toggleList(b.id, at)}
       chosen={chosen?.kind === 'button' && chosen.id === b.id}
       onChoose={arranging ? () => { choose({ kind: 'button', id: b.id }); note(ARRANGING); } : null}
     />
@@ -547,10 +566,12 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
           {!readOnly && <button type="button" className="pd-strip-arrow" onClick={plus} aria-label="Add a page" title="Add a page" data-testid="dashboard-add-page">+</button>}
         </div>
         {page && arranging && !readOnly && (
-          <span className="pd-strip-choice" role="group" aria-label="A press on this page goes" data-testid="dashboard-press-choice">
-            {[false, true].map((to) => <button key={String(to)} type="button" aria-pressed={previewsFirst(page) === to} onClick={() => { if (previewsFirst(page) !== to) change(setPress(page.id, to)); }}>{to ? 'Preview first' : 'Straight to air'}</button>)}
+          <span className="pd-strip-choice" role="group" aria-label="Buttons on this page go" data-testid="dashboard-press-choice">
+            <span>Buttons:</span>
+            {[false, true].map((to) => <button key={String(to)} type="button" aria-pressed={previewsFirst(page) === to} onClick={() => { if (previewsFirst(page) !== to) change(setPress(page.id, to)); }}>{to ? 'To Preview' : 'Straight to air'}</button>)}
           </span>
         )}
+        {page && arranging && !readOnly && olderPage && <span className="pd-strip-older" title="This show is also open in an older NoaCG page, where every press goes straight to air. Reload that page first." data-testid="dashboard-older">Older page open</span>}
         <span className="pd-strip-space" />
         {arranging ? (
           <>
@@ -640,12 +661,13 @@ export default function Dashboard({ show, state, facts, ask, send, preview, quic
           press={presses}
           onChoose={(rowId) => lists.choose(rowsOf, rowId)}
           onUndo={lists.undo(rowsOf)}
-          onClose={() => setSide(null)}
+          onClose={closeRows}
         />
       )}
       {state.side === 'arrange' && page && (
         <DashboardArrange
           show={show}
+          olderPage={olderPage}
           pages={pages}
           page={page}
           chosen={chosen}

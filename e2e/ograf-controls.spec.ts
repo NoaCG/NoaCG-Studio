@@ -6,7 +6,7 @@
 // JSON type, so what is read is what the renderer received. Desktop and phone width.
 // covers: src/components/home/TypedForm.tsx, src/control/ografForm.ts, src/components/home/CueEditor.tsx
 // covers: src/control/ografContract.ts, src/control/typedSend.ts, src/control/graphicVerbs.ts, src/output/stage.ts
-// covers: src/components/playoutKeys.ts, src/control/pressFeedback.ts, src/components/home/CueActions.tsx, src/control/typedFollow.ts
+// covers: src/components/playoutKeys.ts, src/control/keyOwner.ts, src/control/pressFeedback.ts, src/components/home/CueActions.tsx, src/control/typedFollow.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';

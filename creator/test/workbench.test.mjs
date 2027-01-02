@@ -1,6 +1,8 @@
 // What the window can do, without the window: a stand-in agent and a check that only renews a file.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import files from 'node:fs/promises';
 import os from 'node:os';
@@ -16,7 +18,7 @@ import { foundIn, Workbench } from '../src/workbench.mjs';
 import { until as waitUntil } from './until.mjs';
 
 /** One that stands still is told by its name, not only by the end of the whole run. */
-const test = (name, run) => nodeTest(name, { timeout: 60_000 }, run);
+const test = (name, ...more) => nodeTest(name, { timeout: 60_000, ...(more.length > 1 && more[0]) }, more.at(-1));
 const PAGE = '<html><head><script id="spx-template-definition">window.SPXGCTemplateDefinition = {"DataFields":[{"field":"f0","value":"Maya"}]};</script></head><body><b id="f0">Maya</b><i id="f1">Anchor</i></body></html>';
 /** What the page of a graphic is called, or its folder. */
 const titleOf = (name) => { try { return /<title>([^<]*)/.exec(read(name, 'index.html'))[1]; } catch { return name; } };
@@ -86,6 +88,37 @@ async function answerAll(sent) {
   await sent;
 }
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('links that lead out of the folder are asked about once, also after a restart, and again when one leads elsewhere', async () => {
+  const id = await open({ agents: [{ ...agent, followsLinks: true }] });
+  const link = path.join(project, 'strap', 'notes.txt');
+  for (const name of ['one.txt', 'two.txt']) fs.writeFileSync(path.join(root, name), 'mine');
+  const leadTo = (name) => { fs.rmSync(link, { force: true }); fs.symlinkSync(path.join(root, name), link, 'file'); };
+  const send = async (pick) => {
+    const sent = bench.send('Hello');
+    if (pick !== undefined) {
+      await until(async () => (await bench.view()).waiting.length);
+      const { waiting, entries } = await bench.view();
+      assert.match(JSON.stringify(entries.at(-1)), /This folder has links to places outside it\. Stand-in may read.*notes\.txt → /);
+      bench.answer(waiting[0], { yes: { picks: [pick] } });
+    }
+    await sent;
+    const { end, type } = (await bench.view()).entries.at(-1);
+    return end ?? type;
+  };
+  const started = () => fs.existsSync(path.join(root, 'memory.json'));
+  leadTo('one.txt');
+  assert.deepEqual([await send(1), started()], ['trouble', false]);
+  assert.equal(await send(0), 'end_turn');
+  assert.equal(await send(), 'end_turn');
+  await bench.end();
+  bench = make({ agents: [{ ...agent, followsLinks: true }] });
+  await bench.findAgents();
+  await bench.open(id);
+  assert.equal(await send(), 'end_turn');
+  leadTo('two.txt');
+  assert.equal(await send(0), 'end_turn');
+});
 
 test('an edit by hand and the check after it are one step, and nothing else changes', async () => {
   await open();
@@ -798,7 +831,7 @@ test('a message after "New conversation" belongs to the new one, also while the 
 });
 
 test('Stop and the end of the project count for a message that waits behind "New conversation"', async () => {
-  for (const way of ['stop', 'end']) {
+  for (const way of ['stop', 'stop at once', 'end']) {
     const closing = Promise.withResolvers();
     const { connect } = make();
     let started = 0;
@@ -806,14 +839,14 @@ test('Stop and the end of the project count for a message that waits behind "New
     await bench.send('Hello');
     const fresh = bench.newChat();
     const sent = bench.send('Which model');
-    await wait(100);
-    const ends = way === 'stop' ? bench.stop() : bench.end();
+    if (way !== 'stop at once') await until(async () => (await bench.view()).state === 'working');
+    const ends = way === 'end' ? bench.end() : bench.stop();
     closing.resolve();
     await Promise.all([fresh, sent, ends]);
     assert.equal(started, 1, way);
-    // Stopped, or kept for the next start.
+    // Stopped, or kept: for the next start, or until the person sends it, when Stop came before it was on its way.
     const { later = [] } = (await bench.projects.list())[0];
-    assert.deepEqual(later.map(({ text }) => text), way === 'end' ? ['Which model'] : []);
+    assert.deepEqual(later.map(({ text }) => text), way === 'stop' ? [] : ['Which model']);
     await bench.end();
     fs.rmSync(path.join(root, 'data'), { recursive: true, force: true });
     fs.rmSync(path.join(root, 'documents'), { recursive: true, force: true });
@@ -906,6 +939,16 @@ test('the model of a project never changes by itself, also when the agent begins
   await bench.create('Third');
   await bench.send('Hello');
   assert.deepEqual(await now(), ['small', 'default', 1]);
+});
+
+test('the graphic that was on the picture is known after the next start', async () => {
+  const id = await open();
+  assert.equal((await bench.view()).shown, null);
+  await Promise.all([bench.keepShown(id, 'topic'), bench.keepShown(id, 'guest')]);
+  await bench.end();
+  bench = make();
+  await bench.open(id);
+  assert.equal((await bench.view()).shown, 'guest');
 });
 
 test('what is written and not sent is there after the next start', async () => {
@@ -1127,6 +1170,11 @@ test('a text that replaces a typed one gives it back with undo, also when the fi
   const texts = async () => [now().fields.f0?.value, (await bench.valuesOf('strap')).f0];
   await edit('Anna');
   bench.keepTyped(id, 'strap', typed);
+  // The small picture shows it, without what the files say anew since then.
+  assert.deepEqual(await bench.valuesSeen('strap'), { ...await bench.valuesOf('strap'), f0: 'Bo' });
+  bench.keepTyped(id, 'strap', { f0: { value: 'Bo', was: 'Older' } });
+  assert.equal(await bench.valuesSeen('strap'), null);
+  bench.keepTyped(id, 'strap', typed);
   // The panel said nothing, as while it loads again. What is typed is known all the same.
   await edit('Bob');
   assert.deepEqual([await texts(), now().put, now().fields.f1], [[undefined, 'Bob'], { f0: 1 }, typed.f1]);
@@ -1235,6 +1283,121 @@ test('the words typed below versions go with the one that is chosen, and come ba
   assert.deepEqual(all(), ['one', undefined, undefined]);
 });
 
+test('new versions begin with the words typed below the original, where they have the same field', async () => {
+  const id = await open();
+  const page = (...fields) => PAGE.replace(/\[.*?\]/, JSON.stringify(fields.map(([field, title, value]) => ({ field, title, value }))));
+  const write = (name, html) => answerAll(bench.send(`Write ${name}/index.html: ${html}`));
+  await write('strap', page(['f0', 'Home', '0'], ['f1', 'Away', '0'], ['f2', 'Place', 'Hall']));
+  const typed = { f0: { value: '3', was: '0' }, f1: { value: '2', was: '0' }, f2: { value: 'Arena', was: 'Hall' } };
+  bench.keepTyped(id, 'strap', typed);
+  await write('strap-version-1', page(['f0', 'Home', '0'], ['f1', 'Away', '0'], ['f2', 'Place', 'Hall']));
+  assert.deepEqual(bench.typedIn('strap-version-1').fields, typed);
+  // The sides changed places, and the place says what the person asked for now.
+  await write('strap-version-2', page(['f0', 'Away', '0'], ['f1', 'Away', '0'], ['f2', 'Place', 'Ice rink']));
+  assert.deepEqual(bench.typedIn('strap-version-2').fields, { f1: typed.f1 });
+  // Later messages leave them alone.
+  bench.keepTyped(id, 'strap-version-1', {});
+  await write('strap-version-3', page(['f9', 'Other', '']));
+  assert.deepEqual([bench.typedIn('strap-version-1').fields, bench.typedIn('strap-version-3').fields], [{}, {}]);
+});
+
+test('a version in the folder of one that was undone begins with the words that count now, and undo finds each its own', async () => {
+  const id = await open();
+  const make = (name) => answerAll(bench.send(`Write ${name}/index.html: ${PAGE}`));
+  const typed = (value) => ({ f0: { value, was: 'Anna' } });
+  await make('strap');
+  bench.keepTyped(id, 'strap', typed('3'));
+  await make('strap-version-1');
+  const first = bench.typedIn('strap-version-1').fields;
+  assert.deepEqual(first, typed('3'));
+  await bench.undo();
+  bench.keepTyped(id, 'strap', typed('5'));
+  await make('strap-version-1');
+  assert.deepEqual(bench.typedIn('strap-version-1').fields, typed('5'));
+  await bench.undo();
+  await bench.redo();
+  assert.deepEqual(bench.typedIn('strap-version-1').fields, typed('5'));
+});
+
+test('words below a graphic that was removed are there when it comes back, whatever was made meanwhile', async () => {
+  const id = await open();
+  const make = (name) => answerAll(bench.send(`Write ${name}/index.html: ${PAGE}`));
+  await make('strap');
+  const words = { f0: { value: 'Aino', was: 'Anna' } };
+  bench.keepTyped(id, 'strap', words);
+  await bench.removeGraphics(['strap']);
+  await make('strap');
+  assert.deepEqual(bench.typedIn('strap').fields, {});
+  bench.keepTyped(id, 'strap', { f0: { value: 'Other', was: 'Anna' } });
+  await bench.undo();
+  // The steps are still there when the project is opened again, so their words are too.
+  await bench.close();
+  await bench.open(id);
+  await bench.undo();
+  assert.deepEqual(bench.typedIn('strap').fields, words);
+  await bench.redo();
+  await bench.close();
+  await bench.open(id);
+  await bench.redo();
+  assert.deepEqual(bench.typedIn('strap').fields, { f0: { value: 'Other', was: 'Anna' } });
+  await bench.undo();
+  await bench.undo();
+  await bench.removeGraphics(['strap']);
+  await make('other');
+  await bench.undo();
+  await bench.undo();
+  assert.deepEqual(bench.typedIn('strap').fields, words);
+});
+
+test('a step that fails halfway has its own words too, and the older ones come back with its undo', async () => {
+  const id = await open();
+  const words = { f0: { value: 'Aino', was: 'Maya' } };
+  bench.keepTyped(id, 'strap', words);
+  await bench.removeGraphics(['strap']);
+  const { error } = await bench.step('Half', async () => {
+    fs.mkdirSync(path.join(project, 'strap'));
+    fs.writeFileSync(path.join(project, 'strap', 'index.html'), PAGE);
+    throw new Error('no more');
+  });
+  assert.match(error, /no more/);
+  assert.deepEqual(bench.typedIn('strap').fields, {});
+  await bench.undo();
+  await bench.undo();
+  assert.deepEqual(bench.typedIn('strap').fields, words);
+  // One that leaves nothing changes nothing.
+  await bench.removeGraphics(['strap']);
+  await bench.step('Nothing', async () => { throw new Error('at once'); });
+  await bench.undo();
+  assert.deepEqual(bench.typedIn('strap').fields, words);
+});
+
+test('the message after a stopped one can be stopped too', async () => {
+  await open();
+  const first = bench.send('Ask after the stop');
+  await until(async () => (await bench.view()).entries.some(({ type }) => type === 'agent'));
+  await bench.stop();
+  await first;
+  // What goes before an agent gets its message can take a while.
+  bench.house.view = async () => null;
+  const rules = bench.house.of.bind(bench.house);
+  let go;
+  const held = new Promise((resolve) => { go = resolve; });
+  bench.house.of = async (...all) => { await held; return rules(...all); };
+  const next = bench.send('And this');
+  await until(async () => (await bench.view()).state === 'working');
+  assert.equal((await bench.view()).stops, false);
+  go();
+  await answerAll(next);
+});
+
+test('a graphic that an agent gave more than its planned name has the planned one in the end', async () => {
+  await open();
+  fs.writeFileSync(path.join(project, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'Menu', label: 'Menu' }] }));
+  await answerAll(bench.send(`Write menu/index.html: ${PAGE.replace('<head>', '<head><title>Salt and Smoke: Menu</title>').replace('{"DataFields"', '{"description":"Salt and Smoke: Menu","DataFields"')}`));
+  const { graphics, show } = await bench.view();
+  assert.deepEqual([graphics.find(({ name }) => name === 'menu').title, show.count], ['Menu', { made: 3, all: 3 }]);
+});
+
 test('the version that is kept gets the name without a number, and its cues follow', async () => {
   await open({ stage: ({ project: at, onChange, onLost }) => new Stage({ project: at, onChange, onLost, embedIn: 'http://127.0.0.1:1', state: path.join(root, 'preview') }) });
   for (const [name, title] of [['goal-version-1', 'Goal'], ['goal-version-2', 'Goal 2']]) {
@@ -1268,6 +1431,59 @@ test('a graphic is renamed, colored and removed by hand, and undo brings all of 
   assert.equal(read('strap', 'index.html'), page);
 });
 
+test('a graphic gets another place in the row as one step of Undo', async () => {
+  const id = await open();
+  const before = whole();
+  const order = async () => (await bench.view()).graphics.map(({ name }) => name);
+  const titles = bench.graphics.map(({ title }) => title);
+  assert.equal(await bench.arrange('reporter', titles[1]), false);
+  assert.deepEqual(whole(), before);
+  assert.deepEqual(await order(), ['reporter', 'strap']);
+  assert.equal(await bench.arrange('strap', titles[0]), true);
+  assert.deepEqual([await order(), (await bench.view()).undo, JSON.parse(read('rundown.json')).cues.map(({ graphic }) => graphic)], [['strap', 'reporter'], 'Order of the graphics', [titles[1]]]);
+  await bench.undo();
+  assert.deepEqual([whole(), await order()], [before, ['reporter', 'strap']]);
+  assert.equal(await bench.arrange('gone', null), false);
+  // The versions of one design go together, in their own order.
+  for (const n of [1, 2]) { fs.cpSync(path.join(project, 'strap'), path.join(project, `strap-version-${n}`), { recursive: true }); fs.writeFileSync(path.join(project, `strap-version-${n}`, 'index.html'), PAGE.replace('<head>', `<head><title>Strap ${n}</title>`)); }
+  await bench.close();
+  await bench.open(id);
+  assert.deepEqual(await order(), ['reporter', 'strap', 'strap-version-1', 'strap-version-2']);
+  assert.equal(await bench.arrange('strap', titles[0]), true);
+  assert.deepEqual(await order(), ['strap', 'strap-version-1', 'strap-version-2', 'reporter']);
+  await bench.undo();
+  // One that nobody can read stays as it is, and that is said.
+  fs.writeFileSync(path.join(project, 'rundown.json'), 'no');
+  assert.equal(await bench.arrange('reporter', null), false);
+  assert.match((await bench.view()).notice, /cannot be read/);
+  assert.equal(read('rundown.json'), 'no');
+});
+
+test('a graphic is duplicated with its words, its color and a cue of its own, and Undo takes the copy away', async () => {
+  const id = await open();
+  fs.writeFileSync(path.join(project, 'strap', 'index.html'), PAGE.replace('<head>', '<head><title>Strap</title>'));
+  fs.mkdirSync(path.join(project, 'strap', 'deep', '.git'), { recursive: true });
+  fs.writeFileSync(path.join(project, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'Strap', label: 'Anna', values: { f0: 'Anna' } }, { graphic: 'Strap', label: 'Ben' }, { graphic: 'Later', label: 'Strap 2' }], folders: [{ name: 'Guests', cues: ['Anna', 'Ben'] }] }));
+  await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
+  bench.keepTyped(id, 'strap', { f0: { value: 'Carla', was: 'Anna' } });
+  const before = whole();
+  // The name of one that is only planned is not free.
+  const made = await bench.duplicate('strap');
+  assert.equal(made, 'strap-3');
+  assert.equal(read(made, 'index.html'), read('strap', 'index.html').replace('<title>Strap</title>', '<title>Strap 3</title>'));
+  assert.deepEqual([fs.existsSync(path.join(project, made, 'deep', '.git')), bench.graphics.find(({ name }) => name === made).title, (await bench.about(made, '#f0')).color, bench.typedIn(made).fields.f0.value], [false, 'Strap 3', '#ff8800', 'Carla']);
+  const { cues, folders } = JSON.parse(read('rundown.json'));
+  assert.deepEqual([cues.map(({ label }) => label), cues[2], folders], [['Anna', 'Ben', 'Strap 3', 'Strap 2'], { graphic: 'Strap 3', label: 'Strap 3', values: { f0: 'Anna' } }, [{ name: 'Guests', cues: ['Anna', 'Ben', 'Strap 3'] }]]);
+  await bench.undo();
+  assert.deepEqual([whole(), names()], [before, ['reporter', 'strap']]);
+  assert.equal(await bench.duplicate('gone'), null);
+  // One whose page has no name cannot get another. Nothing of a copy stays.
+  const there = whole();
+  assert.equal(await bench.duplicate('reporter'), null);
+  assert.match((await bench.view()).notice, /has no name in its page/);
+  assert.deepEqual(whole(), there);
+});
+
 test('a graphic with a Git history of its own is not removed, because undo could not bring that back', async () => {
   await open();
   fs.mkdirSync(path.join(project, 'strap', 'deep', '.git'), { recursive: true });
@@ -1282,6 +1498,188 @@ test('a graphic with a Git history of its own is not removed, because undo could
   await bench.keepVersion('strap-version-1');
   assert.match((await bench.view()).notice, /Git history of its own/);
   assert.ok(fs.existsSync(path.join(project, 'strap', 'deep', '.git')));
+});
+
+/** Everything in the project, to the letter. */
+const whole = () => Object.fromEntries(fs.readdirSync(project, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => path.join(one.parentPath, one.name)).sort().map((at) => [path.relative(project, at), fs.readFileSync(at, 'utf8')]));
+const names = () => bench.graphics.map(({ name }) => name);
+/** Another program holds this file, as it is on Windows. `asks` and `goes`: whether it is refused to the question, and to the removal. */
+function hold(file, { asks = true, goes = true } = {}) {
+  const { rename, rm } = files;
+  const refuse = () => { throw Object.assign(new Error(`EBUSY: resource busy or locked, unlink '${file}'`), { code: 'EBUSY' }); };
+  files.rename = async (from, to) => (asks && from === file && to === file ? refuse() : rename(from, to));
+  files.rm = async (at, options) => (goes && at === file ? refuse() : rm(at, options));
+  return () => Object.assign(files, { rename, rm });
+}
+
+test('graphics go together or not at all when another program holds a file of one', async () => {
+  await open();
+  fs.writeFileSync(path.join(project, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'strap', label: 'Anna' }] }));
+  await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
+  await bench.settled();
+  const [was, undo] = [whole(), (await bench.view()).undo];
+  const held = path.join(project, 'strap', 'index.html');
+  for (const how of [{}, { asks: false }]) {
+    const back = hold(held, how);
+    let went;
+    try { went = await bench.removeGraphics(['reporter', 'strap']); } finally { back(); }
+    assert.equal(went.error, '“strap” cannot be removed now, so nothing was removed. Another program may be using one of its files. Close it there and try again.');
+    assert.deepEqual([went.at, whole(), names(), (await bench.view()).undo], [undefined, was, ['reporter', 'strap'], undo], JSON.stringify(how));
+  }
+  // Held for a moment only, as by a virus scanner.
+  const back = hold(held, { goes: false });
+  setTimeout(back, 400);
+  await bench.removeGraphics(['reporter', 'strap']);
+  assert.deepEqual([names(), Object.keys(whole())], [[], ['rundown.json']]);
+  await bench.undo();
+  assert.deepEqual(whole(), was);
+});
+
+test('what somebody else saves while a removal fails stays, also in the graphic that should go', async () => {
+  await open();
+  const mine = [['strap', 'index.html'], ['strap', 'notes.txt'], ['reporter', 'index.html'], ['rundown.json']];
+  const back = hold(path.join(project, 'strap', 'index.html'), { asks: false });
+  const { rm } = files;
+  files.rm = async (...what) => { for (const one of mine) fs.writeFileSync(path.join(project, ...one), 'mine'); return rm(...what); };
+  try { await bench.removeGraphics(['strap']); } finally { files.rm = rm; back(); }
+  assert.deepEqual([...mine.map((one) => read(...one)), read('strap', 'css', 'template.css')], [...mine.map(() => 'mine'), 'b { color: red }\n']);
+  assert.equal((await bench.view()).undo, 'Changed outside Creator');
+});
+
+test('a file that somebody saves just before it goes stays', async () => {
+  await open();
+  const css = path.join(project, 'strap', 'css', 'template.css');
+  const { rm } = files;
+  files.rm = async (at, ...more) => { if (at.startsWith(path.join(project, 'reporter'))) fs.writeFileSync(css, 'mine'); return rm(at, ...more); };
+  let how;
+  try { how = await bench.removeGraphics(['reporter', 'strap']); } finally { files.rm = rm; }
+  assert.match(how.error, /“strap” cannot be removed now, so nothing was removed/);
+  assert.deepEqual([fs.readFileSync(css, 'utf8'), names()], ['mine', ['reporter', 'strap']]);
+});
+
+test('one Undo brings all of it back when a removal and its way back both fail', async () => {
+  await open();
+  await bench.settled();
+  const was = whole();
+  const { rename, rm } = files;
+  let how;
+  // What was undone before stays undone.
+  await bench.setColor({ graphic: 'reporter', selector: '#f0', color: '#FF8800' });
+  await bench.undo();
+  files.rename = async (from, to) => { if (from !== to && to.startsWith(path.join(project, 'strap'))) throw Object.assign(new Error('no space'), { code: 'ENOSPC' }); return rename(from, to); };
+  files.rm = async (at, ...more) => { if (at === path.join(project, 'strap', 'css', 'template.css')) { await rm(at, ...more); throw new Error('The disk is gone'); } return rm(at, ...more); };
+  try { how = await bench.removeGraphics(['strap']); } finally { Object.assign(files, { rename, rm }); }
+  assert.equal(how.error, 'This went only by half. Undo brings back what is missing.');
+  await bench.undo();
+  assert.deepEqual(whole(), was);
+});
+
+test('a file that is saved between the two looks of a removal stays too', async () => {
+  await open();
+  const css = path.join(project, 'strap', 'css', 'template.css');
+  const { rename } = files;
+  let n = 0;
+  // The note that work begins is saved between them.
+  files.rename = async (from, to) => { await rename(from, to); if (to.endsWith('history.json') && !n) { n = 1; fs.writeFileSync(css, 'mine'); } };
+  let how;
+  try { how = await bench.removeGraphics(['strap']); } finally { files.rename = rename; }
+  assert.equal(n, 1);
+  assert.match(how.error, /nothing was removed/);
+  assert.equal(fs.readFileSync(css, 'utf8'), 'mine');
+});
+
+test('keeping the original takes back nothing that somebody saved in it when it fails', async () => {
+  await open();
+  for (const n of [2, 3]) fs.cpSync(path.join(project, 'strap'), path.join(project, `strap-version-${n}`), { recursive: true });
+  await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
+  await bench.settled();
+  const css = path.join(project, 'strap', 'css', 'template.css');
+  const back = hold(path.join(project, 'strap-version-3', 'index.html'), { asks: false });
+  fs.writeFileSync(css, 'mine');
+  try { assert.equal(await bench.keepVersion('strap'), 'strap'); } finally { back(); }
+  assert.deepEqual([fs.readFileSync(css, 'utf8'), names()], ['mine', ['reporter', 'strap', 'strap-version-2', 'strap-version-3']]);
+});
+
+test('a fault after all is removed leaves one step, and Undo takes it back with nothing lost', async () => {
+  await open();
+  fs.writeFileSync(path.join(project, 'rundown.json'), JSON.stringify({ cues: [{ graphic: 'strap', label: 'Anna' }] }));
+  await bench.settled();
+  await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
+  const was = whole();
+  bench.own.forget = async () => { delete bench.own.forget; fs.writeFileSync(path.join(project, 'reporter', 'index.html'), 'mine'); throw new Error('The disk is full'); };
+  assert.equal((await bench.removeGraphics(['strap'])).error, 'This went only by half. Undo brings back what is missing. It also takes back anything that another program saved meanwhile, and Redo has that.');
+  assert.deepEqual([names(), fs.readFileSync(path.join(project, 'reporter', 'index.html'), 'utf8'), (await bench.view()).undo], [['reporter'], 'mine', 'Remove strap, not finished']);
+  await bench.undo();
+  assert.deepEqual([whole(), (await bench.view()).redo], [was, 'Remove strap, not finished']);
+});
+
+test('a removal that went through is no failure when only its note needed a second try', async () => {
+  await open();
+  await bench.settled();
+  const { rename } = files;
+  let n = 0;
+  files.rename = async (from, to) => { if (to.endsWith('history.json') && !fs.existsSync(path.join(project, 'strap')) && !n++) throw Object.assign(new Error('no space'), { code: 'ENOSPC' }); return rename(from, to); };
+  let how;
+  try { how = await bench.removeGraphics(['strap']); } finally { files.rename = rename; }
+  assert.deepEqual([n > 0, how.error, how.titles?.length, names()], [true, undefined, 1, ['reporter']]);
+  await bench.undo();
+  assert.deepEqual(names(), ['reporter', 'strap']);
+});
+
+test('graphics go also through a link to the project, and when two of their files are one on the disk', async (t) => {
+  const id = await open();
+  fs.cpSync(path.join(project, 'strap'), path.join(project, 'clock'), { recursive: true });
+  const css = ['strap', 'clock'].map((name) => path.join(project, name, 'css', 'template.css'));
+  fs.rmSync(css[1]);
+  fs.linkSync(...css);
+  await bench.settled();
+  await bench.close();
+  const moved = `${project} moved`;
+  fs.renameSync(project, moved);
+  fs.symlinkSync(moved, project, 'junction');
+  t.after(() => fs.rmSync(project, { force: true }));
+  await bench.open(id);
+  await bench.settled();
+  assert.equal((await bench.removeGraphics(['strap', 'clock'])).error, undefined);
+  assert.deepEqual(names(), ['reporter']);
+});
+
+test('one version is kept only when all the others can go', async () => {
+  await open();
+  for (const n of [2, 3]) fs.cpSync(path.join(project, 'strap'), path.join(project, `strap-version-${n}`), { recursive: true });
+  await bench.setColor({ graphic: 'strap', selector: '#f0', color: '#FF8800' });
+  await bench.settled();
+  const [was, undo] = [whole(), (await bench.view()).undo];
+  for (const how of [{}, { asks: false }]) for (const file of ['strap', 'strap-version-3']) {
+    const back = hold(path.join(project, file, 'index.html'), how);
+    try { assert.equal(await bench.keepVersion('strap-version-2'), 'strap-version-2'); } finally { back(); }
+    assert.match((await bench.view()).notice, /cannot be removed now, so nothing was removed/);
+    assert.deepEqual([whole(), names(), (await bench.view()).undo], [was, ['reporter', 'strap', 'strap-version-2', 'strap-version-3'], undo], `${file} ${JSON.stringify(how)}`);
+  }
+  assert.equal(await bench.keepVersion('strap-version-2'), 'strap');
+  assert.deepEqual(names(), ['reporter', 'strap']);
+});
+
+test('a file that a real program holds on Windows keeps its graphic, and the picture is there again', { skip: process.platform !== 'win32' }, async () => {
+  await open({ stage: ({ project: at, onChange, onLost }) => new Stage({ project: at, onChange, onLost, embedIn: 'http://127.0.0.1:1', state: path.join(root, 'preview') }) });
+  const was = whole();
+  const file = path.join(project, 'strap', 'css', 'template.css');
+  const holder = spawn('powershell', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${file}', 'Open', 'Read', 'Read'); 'held'; [Console]::In.ReadLine() | Out-Null; $f.Close()`], { stdio: ['pipe', 'pipe', 'inherit'] });
+  try {
+    await once(holder.stdout, 'data');
+    assert.match((await bench.removeGraphics(['reporter', 'strap'])).error, /“.+” cannot be removed now, so nothing was removed/);
+    assert.deepEqual(whole(), was);
+    assert.deepEqual(names(), ['reporter', 'strap']);
+  } finally { holder.stdin.end('\n'); await once(holder, 'exit'); }
+  // A terminal that is open in the folder keeps no graphic there.
+  const terminal = spawn('powershell', ['-NoProfile', '-Command', "'here'; [Console]::In.ReadLine() | Out-Null"], { cwd: path.join(project, 'strap'), stdio: ['pipe', 'pipe', 'inherit'] });
+  try {
+    await once(terminal.stdout, 'data');
+    await bench.removeGraphics(['reporter', 'strap']);
+    assert.deepEqual([names(), whole()], [[], {}]);
+  } finally { terminal.stdin.end('\n'); await once(terminal, 'exit'); }
+  await bench.undo();
+  assert.deepEqual([names(), whole()], [['reporter', 'strap'], was]);
 });
 
 test('the order of the cues follows a graphic that is renamed or removed, in the same step of undo', async () => {
