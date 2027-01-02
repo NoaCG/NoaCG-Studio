@@ -379,8 +379,8 @@ Written on 2 January 2027, before any code.
 **Must stay as on main:** every picture with no color set; every byte of a graphic that isn't rewritten; the
 four roles; place, size and type; what Take, Out, Next and events do; saved shows; video renders.
 
-**Left out on purpose:** the hosted receiver block (`control/hostedReceiver.ts`). No export has put it in a file
-for a long time, only tests call it, and blocks in old files can't be changed.
+**Left out on purpose:** the hosted receiver block (`control/hostedReceiver.ts`). No export puts it in a file
+today, only tests call it, and blocks in old files can't be changed.
 
 **Failure cases, each a test:** a class shared by a shape and a mask; a declaration with an unknown function after
 a plain one; a stylesheet cut off; a fill read by a script; an entity in a `style` attribute; two alphas of one color; a cue
