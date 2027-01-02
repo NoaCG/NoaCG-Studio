@@ -438,7 +438,7 @@ import { createTakesOut } from '../../control/takesOut';
 import { quickControls } from '../../control/quickControls';
 import { GRAPHIC_GONE, ownAction, type QuickGraphic, type QuickRun } from '../../control/quickButton';
 import { cueHeldOnAir } from '../../control/madeCueAir';
-import { choiceBack, createListAsk, listOffers, listRows, listState, rowValues, stagedFields, TABLE_GONE, type Choice, type ListCue, type ListFacts, type SameRow } from '../../control/listButton';
+import { choiceBack, createListAsk, listOffers, listRows, listState, rowPress, rowValues, stagedFields, TABLE_GONE, type Choice, type ListCue, type ListFacts, type SameRow } from '../../control/listButton';
 import { eventMoves, liveBlocks, liveNumberFields as liveNumbersOf, liveSelection, pickFields, pickOptions } from '../../control/liveControls';
 import ProductionShell from './ProductionShell';
 import LiveDock, { type DockSwitchHost, type DockSwitcher } from './LiveDock';
@@ -5677,7 +5677,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   // what each sends, waits on and reads after the wait. ✎ Update sends the cue's whole value set;
   // ± bumps one number field on air (a bound field moves the production tree instead).
   const takeCue = verbs.take;
-  const updateLive = async () => { if (mixGate.update(mixIo) !== 'held') await verbs.update(view); };
+  const updateLive = async () => { if (gateUpdate() !== 'held') await verbs.update(view); };
   const bumpLive = (fieldKey: string, delta: number) => verbs.bump(view, fieldKey, delta);
   /** An imported package's step row, from what the outputs last said of it. */
   const stepsOf = (graphic: string, sel: VerbSelection): OgrafStepsView | null => {
@@ -5799,7 +5799,7 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
       values: cueDraft.view(cue).values,
       live,
       aired: live ? (air.aired[graphic] ?? null) : null,
-      ...(live ? { newer: verbs.newerOnAir(graphic, cue.id) } : {}),
+      ...(live ? { newer: verbs.newerOnAir(graphic, cue.id), counted: verbs.countedOnAir(cue.id) } : {}),
     };
   };
   const listCuesOf = (b: Pick<DashboardButton, 'cues'>) => cuesRef.current.flatMap((c) => (b.cues?.includes(c.id) ? (listCue(c) ?? []) : []));
@@ -5808,7 +5808,13 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   const listStaged = (cue: ShowCue, aired: Readonly<Record<string, string>> | undefined): string[] =>
     (show.dashboardPages ?? []).flatMap((p) => p.groups).flatMap((g) => g.buttons).filter((b) => b.kind === 'list' && b.cues?.includes(cue.id)).flatMap((b) =>
       stagedFields(show.datasets?.find((t) => t.id === b.target), listCuesOf(b).map((c) => (c.id === cue.id ? { ...c, aired: aired ?? null } : c)), b.option, cue.id, listChoices.get(b.id), sameRow, !verbs.sendOut(cueGraphicName(cue) ?? '')));
+  const rowPressed: GraphicPage['rowPress'] = (cue, own, sends, airs) =>
+    (show.dashboardPages ?? []).flatMap((p) => p.groups).flatMap((g) => g.buttons).filter((b) => b.kind === 'list' && b.cues?.includes(cue.id)).flatMap((b) => {
+      const row = rowPress(show.datasets?.find((t) => t.id === b.target), listCuesOf(b), b.option, cue.id, own, sends, airs);
+      return row ? [{ ...row, list: b.id }] : [];
+    });
   verbPage.current = {
+    rowPress: rowPressed,
     takeOut: takesOut.follow,
     tookOff: takesOut.off,
     graphics: show.graphics,
@@ -6370,12 +6376,24 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
     key: (cueId) => (asking.current.ids.includes(cueId) ? firstKey({ id: cueId, cueIds: [cueId] }, firstFacts) ?? undefined : undefined),
   };
   const firstIo: FirstIo = { show: show.id, ...firstFacts, hold: askHold.key, set: setFirstAsk, note: setNote, alone: () => { authoring.setRemovalAsk(null); setSampleAsk(null); setMixAsk(null); } };
+  /** A yes to *Topic has South on air, Score has North* is a yes to North, so the press does not ask about it again. */
+  const rowMeant = ({ kind, id: cueId }: { kind: SampleTarget['kind'] | FirstTarget['kind']; id: string }) => {
+    const cue = kind === 'folder' || kind === 'step' ? undefined : cueById(cueId);
+    if (cue && isGraphicCue(cue)) verbs.rowMeant(cue);
+  };
+  /** The page's own Update, past its question. */
+  const gateUpdate = (at?: number): 'go' | 'held' => {
+    const asked = mixGate.update(mixIo, at);
+    if (asked === 'yes' && editingCue) rowMeant({ kind: 'update', id: editingCue.id });
+    return asked === 'held' ? 'held' : 'go';
+  };
   /** THE GATE of every Take and Re-take that a person starts: a cue that asks first, then two rows of one table, then
    *  our own sample name. */
   const gateTake = (target: FirstTarget | null, at?: number, by?: FirstPress): 'go' | 'held' | 'yes' => {
     if (firstAsks.press(firstIo, target, by) === 'held') return 'held';
     if (!target || target.kind === 'test') return 'go';
     const mixed = mixGate.press(mixIo, target as SampleTarget, at);
+    if (mixed === 'yes') rowMeant(target);
     if (mixed === 'held' || target.kind === 'retake' || by?.panel) return mixed;
     const asked = sampleAsks.press(sampleIo, target as SampleTarget, at);
     if (asked === 'held') sampleFirst.current = firstAsks.passed();
@@ -6773,6 +6791,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         void stepOff([decision.cue]);
         return;
       case 'take':
+        if (press?.panel && isGraphicCue(decision.cue) && verbs.rowAsks(decision.cue)) {
+          void takeCue(decision.cue);
+          return PANEL_ASKS;
+        }
         // Answered so a panel knows when its Take settles (control/panelRelay.ts `taking`).
         return byPanel.length ? takeCue(decision.cue).then((took) => { sayAired(); return took; }) : takeCue(decision.cue);
       case 'folder-step':
@@ -6805,10 +6827,12 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
         onBoard.put();
         setStaged({ kind: 'folder', id: decision.folderId });
         return;
-      case 'update':
-        if (mixGate.update(mixIo, press?.at) === 'held') return press?.panel ? PANEL_ASKS : undefined;
+      case 'update': {
+        if (gateUpdate(press?.at) === 'held') return press?.panel ? PANEL_ASKS : undefined;
+        const asks = !!press?.panel && !!editingCue && verbs.rowAsks(editingCue);
         void verbs.update(view);
-        return;
+        return asks ? PANEL_ASKS : undefined;
+      }
       case 'next':
         void nextLive(!!press?.panel);
         return;
@@ -7853,7 +7877,10 @@ export default function ProductionPage({ id, sub, obs = false, dock = false, ope
   };
   /** Yes to the question: the Take it asked about, judged as it stands now (control/sampleName.ts). */
   const answerSample = () => answerHeld(heldPress(asksSample), (now) => sampleAsks.answer(sampleIo, now), firstAsks, firstIo, sampleFirst.current);
-  const answerMix = () => answerHeld(heldPress(asksMix), (now) => mixGate.answer(mixIo, now), firstAsks, firstIo, asksMix?.first ?? null);
+  const answerMix = () => {
+    if (asksMix) rowMeant(asksMix);
+    answerHeld(heldPress(asksMix), (now) => mixGate.answer(mixIo, now), firstAsks, firstIo, asksMix?.first ?? null);
+  };
   const heldPress = (ask: SampleAsk | MixAsk | null): HeldPress | null => {
     if (!ask) return null;
     const { kind, id: of } = ask;

@@ -817,3 +817,123 @@ test('counting keeps what it did not count for five minutes at most (#5463)', ()
   assert.deepEqual(r.c.held('Topic', 't'), { kept: {}, lapsed: true });
   assert.equal(r.c.held('Score', 's').lapsed, false);
 });
+
+/** Another page put a name and 50 on air, and this page's cue has neither. Then a count here makes it 51. */
+function counted({ press = true } = {}) {
+  const r = rig();
+  r.save({ votes: '10' });
+  r.at.aired.votes = '10';
+  r.hear({ f0: 'Newer', votes: '50' });
+  r.count = (figure) => {
+    const undo = r.take('c1', { votes: figure }, { votes: 1 });
+    r.at.aired.votes = figure;
+    return undo;
+  };
+  r.due = (staged = []) => r.corrections.due('Strap', 'c1', staged);
+  r.landed = (votes = '51') => r.corrections.landed('Strap', 'c1', { votes });
+  if (press) r.undo = r.count('51');
+  return r;
+}
+
+test('a count over another page\'s newer row is kept, and goes into the cue once the cue has that row (#5507)', () => {
+  const r = counted();
+  assert.deepEqual(r.kept(), { f0: 'Newer', votes: '51' });
+  const older = counted();
+  older.count('52');
+  older.landed('51');
+  older.save({ f0: 'Newer', votes: '50' });
+  assert.deepEqual(older.due(), {}, 'the answer of the press before says nothing of this one');
+  r.landed();
+  assert.deepEqual(r.due(), {}, 'the cue still holds the row before');
+  r.save({ f0: 'Newer', votes: '50' });
+  assert.deepEqual(r.due(['votes']), {}, 'a next row that was chosen and not sent');
+  assert.deepEqual(r.due(), { votes: '51' });
+  r.at.live = null;
+  assert.deepEqual(r.due(), { votes: '51' }, 'also once the graphic is off air');
+});
+
+test('it goes in too where that row\'s name was put right on air since (#5507)', () => {
+  const r = counted();
+  r.landed();
+  r.hear({ f0: 'Put right' });
+  r.save({ f0: 'Put right', votes: '50' });
+  assert.deepEqual(r.due(), { votes: '51' });
+});
+
+test('a figure that the row never had on air is somebody\'s edit: the count is not written over it, nor kept on air (#5507)', () => {
+  const r = counted();
+  r.landed();
+  r.save({ f0: 'Newer', votes: '300' });
+  assert.deepEqual(r.due(), {});
+  assert.deepEqual(r.kept(), {});
+});
+
+test('a count is over with another figure on air, and with one typed or chosen here (#5507)', () => {
+  const ends = {
+    'heard': (r) => r.hear({ votes: '60' }),
+    'sent from here': (r) => { r.take('c1', { votes: '60' }); r.at.aired.votes = '60'; },
+    'typed': (r) => r.type({ votes: '60' }),
+    'chosen': (r) => r.edited(['votes']),
+  };
+  for (const [what, end] of Object.entries(ends)) {
+    const r = counted();
+    r.landed();
+    assert.ok(r.corrections.missed('c1', 'votes'));
+    end(r);
+    assert.ok(!r.corrections.missed('c1', 'votes'), what);
+  }
+  const unheard = counted();
+  unheard.landed();
+  unheard.at.aired.votes = '60';
+  unheard.save({ f0: 'Newer', votes: '50' });
+  assert.deepEqual(unheard.due(), {}, 'changed on air while this page had no connection');
+});
+
+test('a count made over a figure typed here, or over a row chosen here, holds nothing back (#5507)', () => {
+  const typed = counted({ press: false });
+  typed.type({ votes: '77' });
+  typed.count('51');
+  assert.deepEqual(typed.kept(), { f0: 'Newer' }, 'what was typed still goes');
+  const chosen = rig();
+  chosen.save({ votes: '10' });
+  chosen.at.aired.votes = '10';
+  chosen.hear({ f1: 'Guest' });
+  chosen.save({ f0: 'Chosen', votes: '20' });
+  chosen.corrections.rowCame('Strap', 'c1', ['f0', 'votes']);
+  chosen.take('c1', { votes: '11' }, { votes: 1 });
+  chosen.at.aired.votes = '11';
+  assert.deepEqual(chosen.kept(), { f1: 'Guest' });
+});
+
+test('a press that did not go gives back what was held, and one heard after all is held again (#5507)', () => {
+  const r = counted();
+  r.undo();
+  r.at.aired.votes = '50';
+  assert.deepEqual(r.kept(), { f0: 'Newer', votes: '50' });
+  assert.deepEqual(r.due(), {});
+  const back = r.at.now += 14_000;
+  r.at.now = back + 1_000;
+  assert.ok(r.held().lapsed, 'the time of what was held is not renewed by it');
+  const heard = rig();
+  heard.save({ votes: '10' });
+  heard.at.aired.votes = '10';
+  heard.hear({ f0: 'Newer' });
+  const undo = heard.take('c1', { votes: '11' }, { votes: 1 });
+  heard.at.aired.votes = '11';
+  undo();
+  assert.deepEqual(heard.kept(), { f0: 'Newer' });
+  heard.corrections.landed('Strap', 'c1', { votes: '11' });
+  assert.deepEqual(heard.kept(), { f0: 'Newer', votes: '11' });
+});
+
+test('a count that makes the cue\'s old figure by chance is held while its row is not saved, and no longer (#5507)', () => {
+  const r = counted({ press: false });
+  r.hear({ votes: '9' });
+  r.count('10');
+  assert.deepEqual(r.kept(), { f0: 'Newer', votes: '10' });
+  r.save({ f0: 'Newer', votes: '9' });
+  assert.deepEqual(r.kept(), { votes: '10' });
+  r.save({ votes: '10' });
+  r.at.now += CORRECTION_KEPT_MS;
+  assert.deepEqual(r.held(), { kept: {}, lapsed: false });
+});
