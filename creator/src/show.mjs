@@ -608,13 +608,13 @@ export function arranged(rundown, order, titles, before) {
   const held = typeof read === 'string' ? read : resolveHandover(rowsOf(file, all), { folders: read.folders ?? [] });
   const folders = typeof held === 'string' ? [] : held.folders;
   const whole = new Set(folders.filter(({ mode }) => mode === 'together').map(({ name }) => name));
-  let rows = [...file.cues, ...all.filter((title) => !named.has(title)).map((title) => ({ graphic: title, label: title }))]
-    .map((cue, i) => ({ cue, title: titleOf(cue), new: i >= file.cues.length, folder: folders.find((one) => one.rows.includes(i))?.name ?? null }));
-  for (const { name } of folders) {
-    const at = rows.findIndex(({ folder }) => folder === name);
-    const rest = rows.filter(({ folder }) => folder !== name);
-    rows = rest.toSpliced(at, 0, ...rows.filter(({ folder }) => folder === name));
-  }
+  /** As Studio has them: the cues of a folder stand together, where the first of them stands. */
+  const gathered = (those) => folders.reduce((now, { name }) => {
+    const at = now.findIndex(({ folder }) => folder === name);
+    return at < 0 ? now : now.filter(({ folder }) => folder !== name).toSpliced(at, 0, ...now.filter(({ folder }) => folder === name));
+  }, those);
+  let rows = gathered([...file.cues, ...all.filter((title) => !named.has(title)).map((title) => ({ graphic: title, label: title }))]
+    .map((cue, i) => ({ cue, title: titleOf(cue), new: i >= file.cues.length, folder: folders.find((one) => one.rows.includes(i))?.name ?? null })));
 
   let to = next === null ? rows.findLastIndex(({ title }) => title && !moving.includes(title)) + 1 : rows.findIndex(({ title }) => title === next);
   const mine = new Set(moving.flatMap((title) => {
@@ -623,9 +623,11 @@ export function arranged(rundown, order, titles, before) {
     return rows.filter((row, i) => row.title === title && (first < to ? i < to : i < (end < 0 ? rows.length : end)));
   }));
   const beside = () => [rows.findLast((row, i) => i < to && !mine.has(row)), rows.find((row, i) => i >= to && !mine.has(row))].map((row) => row?.folder ?? null);
-  // Out of a folder that goes up with one Take nothing is taken: then the whole folder goes.
+  // Out of a folder that goes up with one Take nothing is taken: the whole folder goes, unless all that moves stays within it.
   const around = beside();
-  const taken = new Set([...mine].map(({ folder }) => folder).filter((folder) => whole.has(folder) && !around.includes(folder)));
+  const [one, ...others] = new Set([...mine].map(({ folder }) => folder));
+  const within = !others.length && around.includes(one);
+  const taken = new Set(within ? [] : [...mine].map(({ folder }) => folder).filter((folder) => whole.has(folder)));
   for (const row of rows) if (taken.has(row.folder)) mine.add(row);
   let into = around[0] === around[1] ? around[0] : null;
   const stayWhole = [...mine].some(({ folder }) => whole.has(folder) && folder !== into);
@@ -642,7 +644,8 @@ export function arranged(rundown, order, titles, before) {
   const folderNow = ({ folder }) => into ?? (near.includes(folder) || rows.every((row) => row.folder !== folder || mine.has(row)) ? folder : null);
   // A whole folder keeps its own order. Versions stand in theirs.
   const along = (taken.size ? rows.filter((row) => mine.has(row)) : [...mine]).map((row) => ({ ...row, folder: folderNow(row) }));
-  rows = [...rows.slice(0, to).filter((row) => !mine.has(row)), ...along, ...rows.slice(to).filter((row) => !mine.has(row))];
+  // Versions with cues in and out of a folder can come between its cues.
+  rows = gathered([...rows.slice(0, to).filter((row) => !mine.has(row)), ...along, ...rows.slice(to).filter((row) => !mine.has(row))]);
 
   // The ones at the end that no row named stand there without one too, in their own order.
   for (let last = Infinity; rows.at(-1)?.new && !rows.at(-1).folder && all.indexOf(rows.at(-1).title) < last;) last = all.indexOf(rows.pop().title);

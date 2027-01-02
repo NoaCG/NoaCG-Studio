@@ -341,6 +341,13 @@ test('folders stay as they were meant when a graphic gets another place', () => 
   // A folder whose only cue goes is not lost.
   const one = { ...show(), folders: [{ name: 'F', cues: ['B'] }] };
   assert.deepEqual(go(one, 'B', 'E'), ['ACDBE', 'B', 2]);
+  // A graphic with a cue in each of two such folders takes both along, and both stay as they are.
+  const both = { cues: [row('B'), row('C', 'C1'), row('C', 'C2'), row('A')], folders: [{ name: 'F', cues: ['B', 'C1'], mode: 'together' }, { name: 'G', cues: ['C2', 'A'], mode: 'together' }] };
+  assert.equal(arranged(both, ['B', 'C', 'A', 'D'], ['C'], 'D'), both);
+  assert.deepEqual(labels(arranged(both, ['B', 'C', 'A', 'D'], ['D'], 'A')), ['B', 'C1', 'D', 'C2', 'A']);
+  // Versions, of which one is in the folder.
+  const mixed = { cues: [row('E'), row('B'), row('D'), row('A')], folders: [{ name: 'F', cues: ['A', 'D'], mode: 'together' }] };
+  assert.equal(arranged(mixed, ['E', 'B', 'D', 'A'], ['A', 'B'], null), mixed);
   // It does not go into another one either, where it would be empty and its pin gone.
   const two = { ...show(), folders: [{ name: 'F', cues: ['A'] }, { name: 'G', cues: ['C', 'D'] }] };
   assert.deepEqual(go(two, 'A', 'D'), ['BCDAE', 'A,CD', 2]);
