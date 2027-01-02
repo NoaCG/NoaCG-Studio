@@ -264,8 +264,9 @@ function panel(look, files, kept) {
 }
 export const panelLook = (files, kept = null) => `(${panel})(${written(LOOK)}, ${written(files)}, ${written(kept)})`;
 
-/** A graphic without a panel yet, because it was never checked: it still shows itself. */
-export const firstPlay = () => '(() => { if (window.creatorPlayed) return; window.creatorPlayed = true; setTimeout(() => { if (typeof play === "function") play(); }, 200); })()';
+/** A graphic without a panel, because it was never checked or is out of sight: it still shows itself.
+ *  @param {Record<string, unknown>|null} [values] other ones than its files hold, which a panel would send it before Play */
+export const firstPlay = (values = null) => `(() => { if (window.creatorPlayed) return; window.creatorPlayed = true; setTimeout(() => { const values = ${written(values)}; try { if (values && typeof update === "function") update(JSON.stringify(values)); } catch { /* it still plays */ } if (typeof play === "function") play(); }, 200); })()`;
 
 /** Clicks what a graphic shows at a place, and tells whether there is anything. Its wide empty boxes
  *  let the click through to the graphic behind. */
@@ -474,6 +475,8 @@ export function mayAsk({ url, resourceType, frame }, origins) {
  *  a process of its own: the first asks for one. The second keeps a page and the frames in it to its own address, and
  *  Chromium ends a page that tries a call between browsers (WebRTC). */
 const ANSWERS = { 'Origin-Agent-Cluster': ['?1'], 'Connection-Allowlist': ['(response-origin);webrtc=block'] };
+/** All that a page may do but open a window of the system, such as Print. It stands beside the policy that the answer has. */
+const NO_DIALOGS = 'sandbox allow-downloads allow-forms allow-orientation-lock allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-presentation allow-same-origin allow-scripts allow-top-navigation';
 
 /** Keeps the pages of a session to the graphics that are open: what else they ask for goes to a proxy that does not exist.
  *  Chromium takes all of this computer for an exception until `<-loopback>`, so each graphic is named, before the first
@@ -489,7 +492,11 @@ export function only(own, origins) {
     return set;
   };
   void name('');
-  own.webRequest.onHeadersReceived({ urls: ['http://127.0.0.1/*'] }, ({ responseHeaders }, done) => done({ responseHeaders: { ...responseHeaders, ...ANSWERS } }));
+  own.webRequest.onHeadersReceived({ urls: ['http://127.0.0.1/*'] }, ({ responseHeaders }, done) => {
+    const policy = (name) => name.toLowerCase() === 'content-security-policy';
+    const [policies, others] = [true, false].map((are) => Object.entries(responseHeaders ?? {}).filter(([name]) => policy(name) === are));
+    done({ responseHeaders: { ...Object.fromEntries(others), ...ANSWERS, 'Content-Security-Policy': [...policies.flatMap(([, held]) => held), NO_DIALOGS] } });
+  });
   own.webRequest.onBeforeRequest((details, done) => {
     if (!mayAsk(details, origins)) return void done({ cancel: true });
     if (!/^(http|ws):/.test(details.url)) return void done({ cancel: false });

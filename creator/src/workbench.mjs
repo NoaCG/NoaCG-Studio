@@ -9,17 +9,17 @@ import { isDeepStrictEqual } from 'node:util';
 import { FORMER, rules } from './agents.mjs';
 import { wipeForGood } from './wipe.mjs';
 import { heldNote, isHeld, removeFolder } from './removal.mjs';
-import { brought, broughtForGit } from './brought.mjs';
+import { brought, broughtForGit, linksOut } from './brought.mjs';
 import { cameOf, Conversation, counts, graphicsWith, waitsIn } from './conversation.mjs';
 import { knownIn, outAgain } from './elsewhere.mjs';
-import { setColor, setName, setSize, setText, setTypeface, styleSet, textOf, typefacesIn, valuesOf } from './handedit.mjs';
+import { fieldsIn, setColor, setName, setSize, setText, setTypeface, styleSet, textOf, typefacesIn, valuesOf } from './handedit.mjs';
 import { writeWhole } from './history.mjs';
 import { House } from './house.mjs';
 import { FOLDER, isOwn } from './material.mjs';
 import { Own } from './own.mjs';
 import { FIELDS, mayName } from './plays.mjs';
 import { Projects } from './projects.mjs';
-import { besides, count as made, cuesOf, doubles, duplicated, follow, labelsOf, makeTheRest, missing, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip, valuesOfCue } from './show.mjs';
+import { arranged, besides, count as made, cuesOf, doubles, duplicated, follow, labelsOf, makeTheRest, missing, plannedNames, readRundown, REMEMBERED, renamed, replaced, rewritten, RUNDOWN, strip, valuesOfCue, writeRundown } from './show.mjs';
 import { styleFrom } from './style.mjs';
 import { rundownsOf } from './where.mjs';
 import { inWords } from './trouble.mjs';
@@ -67,6 +67,8 @@ function costOf(costs) {
 }
 /** What undo puts back into the boxes, as a project's record holds it. */
 const boxesOf = (kept) => new Map(Object.entries(Object(kept)).filter(([, box]) => typeof box?.graphic === 'string' && typeof box.field === 'string' && (!box.then || ('value' in Object(box.then) && 'was' in box.then))));
+/** The same for whole graphics. */
+const wordsOf = (kept) => new Map(Object.entries(Object(kept)).map(([at, all]) => [at, Object.fromEntries(Object.keys(Object(all)).map((name) => [name, all[name] && typedOf({ [name]: all[name] })[name]]))]));
 
 export class Workbench {
   /** The project on the screen. */
@@ -219,6 +221,8 @@ export class Workbench {
       shown: project?.[REMEMBERED.shown] ?? null,
       style: open && styleFrom(project.style),
       state,
+      // The person pressed Stop, and what is there is still looked at.
+      stops: Boolean(talk?.stopped) && talk.state !== 'idle',
       // The message that the agent works on. Work begins a moment before its entry is there.
       asked: talk?.asked ?? null,
       doing: talk?.doing ?? null,
@@ -613,6 +617,16 @@ export class Workbench {
     };
   }
 
+  /** The links that lead out of the project's folder, when this agent would read through them and the person did not agree yet. */
+  #links(project, agent) {
+    const { files, mark } = (agent.followsLinks && linksOut(project.folder)) || {};
+    if (!mark || project.agreed?.includes(mark)) return null;
+    return {
+      text: `This folder has links to places outside it. ${agent.name} may read what is there without asking you. Go on only when you know who made them.\n${files.slice(0, 5).join('\n')}${files.length > 5 ? `\nand ${files.length - 5} more` : ''}`,
+      accept: () => this.rememberFor(project.id, { agreed: [...project.agreed ?? [], mark].slice(-20) }),
+    };
+  }
+
   get #modelsFile() { return path.join(this.data, 'models.json'); }
 
   /** The model for this project's next message, or undefined when the agent decides. */
@@ -883,7 +897,7 @@ export class Workbench {
     }
     const unkept = this.#unkept.get(id);
     this.#unkept.delete(id);
-    const open = { project, opened: randomUUID(), words: new Map(), boxes: boxesOf(project[REMEMBERED.boxes]), put: new Map(), goes: new Set(), coming: 0, renewing: null, going: null, stops: 0, history, begun: false, sending: false, jobs: 0, leaving: false, agent: null, notice: this.#unsaved(id), owed: new Set(), why: new Map(), marks: null, line: Promise.resolve(), delivery: Promise.resolve(), taken: Promise.resolve(), check: null, looking: null };
+    const open = { project, opened: randomUUID(), words: wordsOf(project[REMEMBERED.words]), boxes: boxesOf(project[REMEMBERED.boxes]), put: new Map(), goes: new Set(), coming: 0, renewing: null, going: null, stops: 0, history, begun: false, sending: false, jobs: 0, leaving: false, agent: null, notice: this.#unsaved(id), owed: new Set(), why: new Map(), marks: null, line: Promise.resolve(), delivery: Promise.resolve(), taken: Promise.resolve(), check: null, looking: null };
     const look = () => this.#follow(open, true).catch(() => { /* the next change looks again */ });
     // An answer comes word by word, and each look reads the whole project.
     const changed = () => {
@@ -899,6 +913,7 @@ export class Workbench {
       unkept: unkept?.entries,
       connect: (options) => this.connect({ ...options, project: project.folder, pays: this.#pays(options.agent.id), ...(options.agent.ownKey && { own: this.keyed }) }),
       brought: (agent) => this.#brought(project, agent),
+      links: (agent) => this.#links(project, agent),
       serves: (agent, model) => (this.#isOwnService(agent, model) && !project.agreed?.includes(`${agent.id} service`) ? { accept: () => this.#agreeToService(project, agent) } : null),
       undecided: ({ id }) => {
         const { hasKey = false } = this.#agents.find((one) => one.id === id) ?? {};
@@ -921,7 +936,7 @@ export class Workbench {
       house: () => this.house.of(project),
       titles: () => Object.fromEntries(open.stage.graphics.map(({ name, title }) => [name, title])),
       shrink: this.shrink,
-      apart: (before) => this.#titlesApart(open, before),
+      apart: (before) => this.#newOnes(open, before),
       sessions: project.sessions,
       onModels: (...heard) => void this.#hearModels(...heard),
       onLevels: (...heard) => this.#hearLevels(...heard),
@@ -1326,16 +1341,44 @@ export class Workbench {
     const typed = { ...others, ...(Object.keys(fields).length && { [graphic]: fields }) };
     this.#typed.set(id, typed);
     this.#later(id, { [REMEMBERED.typed]: typed });
+    // The small picture shows it too.
+    this.onChange();
   }
   /** The words of versions go with the choice between them, and back with its undo. `at` is that step. */
-  #swapWords({ project, words }, at) {
+  #swapWords(open, at) {
+    const { project, words } = open;
     const then = words.get(at);
     if (!then) return;
     const now = this.#typed.get(project.id) ?? {};
-    words.set(at, Object.fromEntries(Object.keys(then).map((name) => [name, now[name]])));
+    words.set(at, Object.fromEntries(Object.keys(then).map((name) => [name, now[name] ?? null])));
+    this.#keepByStep(open, 'words');
     const typed = Object.fromEntries(Object.entries({ ...now, ...then }).filter(([, fields]) => fields));
     this.#typed.set(project.id, typed);
     this.#later(project.id, { [REMEMBERED.typed]: typed });
+  }
+  /** What was typed below a graphic that is gone is kept for the undo that brings it back. A new one that gets the same folder
+   *  is another graphic, so the words step aside while something new is made. They go back with the undo of that.
+   *  @returns {() => void} call it after that, however it ended: what fails can leave a step too */
+  #aside(open) {
+    const { project: { id, folder }, words, history } = open;
+    const newest = () => history.steps.find((step) => step.now)?.at;
+    const was = newest();
+    const isThere = (name) => existsSync(path.join(folder, name));
+    const gone = Object.entries(this.#typed.get(id) ?? {}).filter(([name]) => !isThere(name));
+    this.#typed.set(id, Object.fromEntries(Object.entries(this.#typed.get(id) ?? {}).filter(([name]) => isThere(name))));
+    return () => {
+      if (!gone.length) return;
+      const at = newest();
+      const isTaken = ([name]) => at !== was && isThere(name);
+      const taken = gone.filter(isTaken);
+      if (taken.length) {
+        words.set(at, { ...words.get(at), ...Object.fromEntries(taken) });
+        this.#keepByStep(open, 'words');
+      }
+      const typed = { ...Object.fromEntries(gone.filter((one) => !isTaken(one))), ...this.#typed.get(id) };
+      this.#typed.set(id, typed);
+      this.#later(id, { [REMEMBERED.typed]: typed });
+    };
   }
   /** One box gets the word that somebody typed there before, or with none what the files say. Its panel takes it with its next look. */
   #putInBox({ project, put }, graphic, field, typed) {
@@ -1346,9 +1389,10 @@ export class Workbench {
     this.keepTyped(project.id, graphic, { ...others, ...(typed && { [field]: typed }) });
   }
   /** What undo puts back into the boxes, by the time of its step. The steps are still there after a restart, so these are too. */
-  #keepBoxes({ project, boxes, history }) {
-    for (const at of boxes.keys()) if (!history.steps.some((step) => step.at === at)) boxes.delete(at);
-    this.#later(project.id, { [REMEMBERED.boxes]: Object.fromEntries(boxes) });
+  #keepByStep(open, what) {
+    const { [what]: all, project, history } = open;
+    for (const at of all.keys()) if (!history.steps.some((step) => step.at === at)) all.delete(at);
+    this.#later(project.id, { [REMEMBERED[what]]: Object.fromEntries(all) });
   }
   /** The same for the panel of a graphic. `opened` is another one each time the project is opened. `put` counts how often the
    *  program put something into a box. */
@@ -1514,7 +1558,9 @@ export class Workbench {
       const like = message.like && open.stage.graphics.find(({ name }) => name === message.like) ? message.like : undefined;
       if (message.like && !like) open.notice = 'The graphic whose look this one should take over is gone. It gets a new look.';
       const before = new Set(open.stage.graphics.map(({ name }) => name));
-      const went = await talk.send(agent, text, { id: message.id, kept, again, like, base, look: await this.#lookOf(open, { fresh, like, versions }), points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions, picks) }), fresh, on, style: project.style, unchecked: [...open.owed], model: () => this.#modelToSend(open, agent, picks), level: this.#levelToSend(open, agent, picks), auto: this.#autoOf(open), material, halted: open.halted });
+      const look = await this.#lookOf(open, { fresh, like, versions });
+      const back = this.#aside(open);
+      const went = await talk.send(agent, text, { id: message.id, kept, again, like, base, look, points, versions, ...(Array.isArray(versions) && { makers: this.#makers(open, versions, picks) }), fresh, on, style: project.style, unchecked: [...open.owed], model: () => this.#modelToSend(open, agent, picks), level: this.#levelToSend(open, agent, picks), auto: this.#autoOf(open), material, halted: open.halted }).finally(back);
       if (went === false) return void await this.#keep(open, message);
       if (await talk.keep()) await kept();
       // The first time the agent only now said which models it has.
@@ -1605,7 +1651,7 @@ export class Workbench {
         const now = this.#typed.get(open.project.id)?.[box.graphic]?.[box.field];
         this.#putInBox(open, box.graphic, box.field, box.then);
         box.then = now;
-        this.#keepBoxes(open);
+        this.#keepByStep(open, 'boxes');
       }
       await this.#follow(open);
       if (moved) await this.own.stepped(step, way, before, history.steps);
@@ -1652,7 +1698,7 @@ export class Workbench {
         if (!then) return;
         open.boxes.set(step.at, { graphic, field, then });
         this.#putInBox(open, graphic, field, undefined);
-        this.#keepBoxes(open);
+        this.#keepByStep(open, 'boxes');
       },
     });
   }
@@ -1796,6 +1842,21 @@ export class Workbench {
     return kept ? made : null;
   }
 
+  /** Gives a graphic another place in the row, with all its versions.
+   *  @param {string | null} before the title of the place that it then stands before, or null for the last
+   *  @returns {Promise<boolean>} whether anything changed */
+  async arrange(graphic, before) {
+    const { kept } = await this.step('Order of the graphics', async ({ project, stage }) => {
+      const rundown = await readRundown(project.folder);
+      const set = this.#versions().get(graphic)?.all ?? [graphic];
+      const titles = set.flatMap((name) => stage.graphics.filter((one) => one.name === name).map(({ title }) => title));
+      const now = arranged(rundown, strip(rundown, stage.graphics).map(({ title }) => title), titles, before);
+      if (now !== rundown) await writeRundown(project.folder, now);
+      return [];
+    });
+    return kept;
+  }
+
   /** The name of a graphic from elsewhere is only Creator's. Its files stay as they are. */
   #label(graphic, name) {
     return this.#next(async (open) => {
@@ -1840,15 +1901,38 @@ export class Workbench {
     return { format, file: elsewhere[graphic].single && !page ? `${title}.zip` : file, ...out };
   }
 
-  /** Versions are ordinary graphics, and a running order knows a graphic by its title alone. */
-  async #titlesApart(open, before) {
+  /** What a message made gets the names that the running order knows, and versions get the words of their original. */
+  async #newOnes(open, before) {
     await this.#follow(open);
-    const { graphics } = open.stage;
+    await this.#wordsAlong(open, before);
     const rundown = await readRundown(open.project.folder).catch(() => null);
-    const own = graphics.filter(({ elsewhere }) => !elsewhere);
+    const now = () => open.stage.graphics.filter(({ elsewhere }) => !elsewhere);
+    const sets = versionsOf(now().map(({ name }) => name));
+    const planned = plannedNames(rundown, open.stage.graphics.map(({ name, title }) => ({ name, title, set: sets.get(name)?.base })), (name) => !before.includes(name) && now().some((one) => one.name === name));
+    for (const [name, title] of planned) await setName(path.join(open.project.folder, name), now().find((one) => one.name === name).entry, title);
+    if (planned.size) await this.#follow(open);
+    const { graphics } = open.stage;
+    const own = now();
+    // Versions are ordinary graphics, and a running order knows a graphic by its title alone.
     const named = titlesApart(own, own.map(({ name }) => name).filter((name) => !before.includes(name)), [...graphics.map(({ title }) => title), ...labelsOf(rundown), ...(rundown?.cues ?? []).map(({ graphic }) => String(graphic ?? ''))]);
     for (const [name, title] of named) await setName(path.join(open.project.folder, name), own.find((one) => one.name === name).entry, title);
     if (named.size) await this.#follow(open);
+  }
+
+  /** A score that somebody typed below a graphic is not in its files, so an agent that makes versions of it does not know it.
+   *  They take it over where they have the same field and say what the original says. */
+  async #wordsAlong({ project, stage, put }, before) {
+    const own = stage.graphics.filter(({ elsewhere }) => !elsewhere).map(({ name }) => name);
+    const fields = async (name) => new Map((await fieldsIn(path.join(project.folder, name)) ?? []).map((one) => [one.field, one]));
+    for (const [name, { base }] of versionsOf(own)) {
+      const typed = this.#typed.get(project.id)?.[base];
+      if (before.includes(name) || !before.includes(base) || !typed) continue;
+      const [was, is] = await Promise.all([base, name].map(fields));
+      for (const [field, one] of Object.entries(typed)) {
+        const same = is.has(field) && was.has(field) && is.get(field).title === was.get(field).title && String(is.get(field).value) === String(was.get(field).value);
+        if (same && !this.#typed.get(project.id)?.[name]?.[field]) this.#putInBox({ project, put }, name, field, one);
+      }
+    }
   }
 
   /** The names of these graphics that no other graphic has. */
@@ -2015,6 +2099,14 @@ export class Workbench {
   /** The values that the fields of a graphic start with in its files. */
   valuesOf(graphic) { return valuesOf(this.#ownFolder(graphic), this.#entry(graphic)); }
 
+  /** The same with what the person typed below it, or null when nothing there counts: a field that changed in the files since
+   *  then shows the files. */
+  async valuesSeen(graphic) {
+    const files = await this.valuesOf(graphic);
+    const typed = Object.entries(this.typedIn(graphic).fields).filter(([field, { was }]) => field in files && String(was ?? '') === String(files[field] ?? ''));
+    return typed.length ? { ...files, ...Object.fromEntries(typed.map(([field, { value }]) => [field, value])) } : null;
+  }
+
   /** What a cue of a graphic puts on its picture, or null when the person saw another one there.
    *  @param {number} at its place among the cues of the graphic @param {{ label: string, says: string }} saw */
   async valuesOfCue(graphic, at, saw) {
@@ -2050,12 +2142,13 @@ export class Workbench {
     let kept = false;
     const how = await this.#next(async (open) => {
       const { sheets } = this.project;
+      const back = this.#aside(open);
       const { result: graphics, step } = await open.history.turn({ label, by: 'person', even, tuned: set }, async () => {
         const made = await work(open);
         // Before the step is there to be undone, the picture knows of it.
         await this.#follow(open);
         return made;
-      });
+      }).finally(back);
       kept = Boolean(step);
       if (step) stepped(open, step);
       if (step) await this.own.recorded(step, sheets, open.history.steps);

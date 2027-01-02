@@ -7,7 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SHOW_ROW_KINDS } from '../src/shared/studio.mjs';
-import { addedBy, againstSent, behind, besides, changes, changeWords, count, cuesOf, doubles, duplicated, equipmentGoes, fault, inTheFile, missing, moved, nameless, partFor, readRundown, renamed, renamedSince, replaced, rowsInStudio, samePlan, seen, sentWith, shown, stillOld, strip, valuesOfCue, waiting } from '../src/show.mjs';
+import { addedBy, againstSent, arranged, behind, besides, changes, changeWords, count, cuesOf, doubles, duplicated, equipmentGoes, fault, inTheFile, missing, moved, nameless, partFor, plannedNames, readRundown, renamed, renamedSince, replaced, rowsInStudio, samePlan, seen, sentWith, shown, stillOld, strip, toBoxes, valuesOfCue, waiting } from '../src/show.mjs';
 import { SHOWS } from './shows/shows.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -35,6 +35,33 @@ const every = frozen({
     { label: 'Applause', clip: { name: 'Applause', kind: 'sound' } },
   ],
   devices: [...devices, { name: 'Later' }],
+});
+
+test('what the only cue of a graphic says goes into its boxes, and nobody can tell which of several is meant', () => {
+  const rundown = { cues: [{ graphic: 'Name', label: 'Name', values: { f0: 'Maya', f1: 'Host', gone: 'x' } }, { graphic: 'Table', label: 'One', values: { f0: 'A' } }, { graphic: 'Table', label: 'Two' }, { graphic: 'Clock', label: 'Clock', values: { f0: '5' } }], pins: [{ cue: 'Name' }] };
+  const { rundown: next, fields } = toBoxes(rundown, 'Name', { f0: 'Anna', f1: 'Host' });
+  assert.deepEqual(fields, { f0: { value: 'Maya', was: 'Anna' } });
+  assert.deepEqual(next, { ...rundown, cues: [{ graphic: 'Name', label: 'Name', values: { f1: 'Host', gone: 'x' } }, ...rundown.cues.slice(1)] });
+  assert.deepEqual(toBoxes(rundown, 'Clock', { f0: '0' }).rundown.cues[3], { graphic: 'Clock', label: 'Clock' });
+  for (const title of ['Table', 'Nobody']) assert.deepEqual(toBoxes(rundown, title, { f0: 'B' }), { rundown, fields: {} });
+  assert.deepEqual(toBoxes(null, 'Name', { f0: 'B' }), { rundown: null, fields: {} });
+});
+
+test('a graphic that got more than its planned name is still the planned one, where only one can be meant', () => {
+  const rundown = { cues: ['Opening', 'Name Strap', 'Menu', 'Strap'].map((graphic) => ({ graphic, label: graphic })) };
+  const names = (...titles) => Object.fromEntries(plannedNames(rundown, ['Opening', ...titles].map((title) => ({ name: title, title })), (name) => name !== 'Opening'));
+  assert.deepEqual(names('Salt and Smoke — Name Strap', 'Salt and Smoke: menu', 'STRAP'), { 'Salt and Smoke — Name Strap': 'Name Strap', 'Salt and Smoke: menu': 'Menu', STRAP: 'Strap' });
+  // Another graphic, two that fit, one that the order knows, and one that was there.
+  for (const other of ['Guest menu', 'Pre-Menu', 'Drinks/Menu', 'Salt–Menu']) assert.deepEqual(names(other), {});
+  assert.deepEqual(names('A - Menu', 'B - Menu'), {});
+  const two = [{ name: 'old', title: 'A: Menu' }, { name: 'new', title: 'B: Menu' }];
+  assert.deepEqual(plannedNames(rundown, two, (name) => name === 'new'), new Map());
+  assert.deepEqual(plannedNames(rundown, two.slice(0, 1), () => false), new Map());
+  assert.deepEqual(plannedNames(null, two, () => true), new Map());
+  // Three versions of one are one.
+  const versions = ['m-version-1', 'm-version-2'].map((name) => ({ name, title: 'A: Menu', set: 'm' }));
+  assert.deepEqual(plannedNames(rundown, versions, () => true), new Map([['m-version-1', 'Menu'], ['m-version-2', 'Menu']]));
+  assert.deepEqual(plannedNames(rundown, versions, (name) => name === 'm-version-2'), new Map());
 });
 
 test('the strip follows the running order, with a place for what is not made', () => {
@@ -244,6 +271,93 @@ test('a row goes up and down as the person sees the rows', () => {
   for (const [label, by] of [['A', -1], ['E', 1]]) assert.equal(seenLabels(press(rundown, label, by)), 'A B C Light D E');
   assert.equal(new Set(labels(press(rundown, 'A', 1))).size, 7);
   assert.equal(press(rundown, 'A', -1), rundown);
+});
+
+test('a graphic gets another place in the row, and Studio has the same order', () => {
+  /** What the row and Studio show after it, which has to be the same. Without a cue a graphic stands at the end. */
+  const go = (rundown, all, which, before) => {
+    const there = (now) => strip(now, all.map((title) => ({ name: title, title }))).map(({ title }) => title);
+    const now = arranged(rundown, there(rundown), [which].flat(), before);
+    if (now) {
+      assert.equal(fault(now, all), null);
+      const studio = rowsInStudio(now, there(now).filter((title) => all.includes(title))).map(({ graphic }) => graphic).filter(Boolean);
+      assert.deepEqual([...new Set(studio)], there(now));
+    }
+    return { now, row: there(now).join(' '), cues: now && labels(now).join(' ') };
+  };
+  const all = ['A', 'B', 'C', 'D'];
+  const plain = { cues: all.map((one) => row(one)) };
+  for (const [which, before, is] of [['D', 'A', 'D A B C'], ['A', null, 'B C D A'], ['A', 'D', 'B C A D'], ['C', 'B', 'A C B D'], [['B', 'D'], 'A', 'B D A C']]) {
+    assert.equal(go(plain, all, which, before).row, is);
+    assert.equal(go(null, all, which, before).row, is);
+  }
+  // A name that is too long for a cue, and a folder that holds the order already.
+  const long = 'A'.repeat(130);
+  assert.equal(fault(arranged(null, ['B', long], [long], 'B'), ['B', long]), null);
+  assert.equal(fault(arranged({ cues: [], pins: [{ cue: long }] }, ['B', long], [long], 'B'), ['B', long]), null);
+  const held = { cues: [], folders: [{ name: 'F', cues: ['B', 'C'], mode: 'together' }] };
+  assert.equal(arranged(held, ['A', 'B', 'C', 'D'], ['A'], 'B'), held);
+  // Only as many cues are made as the order needs, and none for an order that is there already.
+  assert.equal(go(null, all, 'B', 'A').cues, 'B');
+  assert.equal(go(null, all, 'A', 'C').cues, 'B');
+  assert.equal(go(null, all, 'A', null).cues, 'B C D');
+  for (const [which, before] of [['A', 'B'], ['D', null], ['A', 'A'], ['Gone', 'A'], ['A', 'Gone'], [all, null]]) {
+    assert.equal(arranged(null, all, [which].flat(), before), null);
+    assert.equal(arranged(plain, all, [which].flat(), before), plain);
+  }
+  // Several cues of one graphic: the ones that would hold it back go along, and a later one stays where it was.
+  const twice = { cues: [row('A', 'A1'), row('A', 'A2'), row('B'), row('A', 'A3'), row('C')], data: { x: '1' } };
+  assert.equal(go(twice, ['A', 'B', 'C'], 'A', 'C').cues, 'B A1 A2 A3 C');
+  assert.equal(go(twice, ['A', 'B', 'C'], 'B', 'A').cues, 'B A1 A2 A3 C');
+  assert.equal(go(twice, ['A', 'B', 'C'], 'C', 'A').cues, 'C A1 A2 B A3');
+  assert.deepEqual(go(twice, ['A', 'B', 'C'], 'C', 'A').now.data, twice.data);
+  // One that is only planned has a place too, and what is no graphic's keeps its own.
+  const show = { cues: [row('A'), light('Light'), row('Later'), row('B')], devices };
+  assert.deepEqual(labels(arranged(show, ['A', 'Later', 'B'], ['B'], 'Later')), ['A', 'Light', 'B', 'Later']);
+  assert.deepEqual(labels(arranged(show, ['A', 'Later', 'B'], ['A'], null)), ['Light', 'Later', 'B', 'A']);
+});
+
+test('folders stay as they were meant when a graphic gets another place', () => {
+  const all = ['A', 'B', 'C', 'D', 'E'];
+  const show = (mode) => ({ cues: all.map((one) => row(one)), folders: [{ name: 'F', cues: ['B', 'C'], ...(mode && { mode }) }], pins: [{ folder: 'F' }, { cue: 'A' }] });
+  const go = (rundown, which, before) => {
+    const now = arranged(rundown, strip(rundown, all.map((title) => ({ name: title, title }))).map(({ title }) => title), [which], before);
+    assert.equal(fault(now, all), null);
+    // Studio gathers a folder, and then it has to be the same still.
+    assert.deepEqual(rowsInStudio(now, all).map(({ graphic }) => graphic), strip(now, all.map((title) => ({ name: title, title }))).map(({ title }) => title));
+    return [labels(now).join(''), now.folders.map(({ cues }) => cues.join('')).join(), now.pins.length];
+  };
+  // Out of it, into it, past it, and within it.
+  assert.deepEqual(go(show(), 'B', 'A'), ['BACDE', 'C', 2]);
+  assert.deepEqual(go(show(), 'E', 'C'), ['ABECD', 'BCE', 2]);
+  assert.deepEqual(go(show(), 'A', 'D'), ['BCADE', 'BC', 2]);
+  assert.deepEqual(go(show(), 'C', 'B'), ['ACBDE', 'BC', 2]);
+  // With one Take: nothing is taken out, and nothing comes in between.
+  assert.deepEqual(go(show('together'), 'C', 'A'), ['BCADE', 'BC', 2]);
+  assert.deepEqual(go(show('together'), 'B', null), ['ADEBC', 'BC', 2]);
+  assert.deepEqual(go(show('together'), 'E', 'C'), ['AEBCD', 'BC', 2]);
+  // One place along by key goes past the whole folder.
+  assert.deepEqual(go(show('together'), 'A', 'C'), ['BCADE', 'BC', 2]);
+  assert.deepEqual(go(show('together'), 'B', 'D'), ['ACBDE', 'BC', 2]);
+  // A folder whose only cue goes is not lost.
+  const one = { ...show(), folders: [{ name: 'F', cues: ['B'] }] };
+  assert.deepEqual(go(one, 'B', 'E'), ['ACDBE', 'B', 2]);
+  // A graphic with a cue in each of two such folders takes both along, and both stay as they are.
+  const both = { cues: [row('B'), row('C', 'C1'), row('C', 'C2'), row('A')], folders: [{ name: 'F', cues: ['B', 'C1'], mode: 'together' }, { name: 'G', cues: ['C2', 'A'], mode: 'together' }] };
+  assert.equal(arranged(both, ['B', 'C', 'A', 'D'], ['C'], 'D'), both);
+  assert.deepEqual(labels(arranged(both, ['B', 'C', 'A', 'D'], ['D'], 'A')), ['B', 'C1', 'D', 'C2', 'A']);
+  // Versions, of which one is in the folder.
+  const mixed = { cues: [row('E'), row('B'), row('D'), row('A')], folders: [{ name: 'F', cues: ['A', 'D'], mode: 'together' }] };
+  assert.equal(arranged(mixed, ['E', 'B', 'D', 'A'], ['A', 'B'], null), mixed);
+  // It does not go into another one either, where it would be empty and its pin gone.
+  const two = { ...show(), folders: [{ name: 'F', cues: ['A'] }, { name: 'G', cues: ['C', 'D'] }] };
+  assert.deepEqual(go(two, 'A', 'D'), ['BCDAE', 'A,CD', 2]);
+  // A folder can name a graphic that has no cue.
+  const bare = { cues: [row('A')], folders: [{ name: 'F', cues: ['C', 'D'] }], pins: [] };
+  assert.deepEqual(go(bare, 'E', 'A'), ['EABCD', 'CD', 0]);
+  // Folders that mean nothing stay as they are, and only the cues move.
+  const wrong = { ...show(), folders: [{ name: 'F', cues: ['Gone'] }] };
+  assert.deepEqual(arranged(wrong, all, ['E'], 'A'), { ...wrong, cues: ['E', 'A', 'B', 'C', 'D'].map((title) => row(title)) });
 });
 
 test('what a message changed is said from the files', () => {

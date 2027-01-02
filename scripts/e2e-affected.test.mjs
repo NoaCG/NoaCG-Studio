@@ -1605,7 +1605,7 @@ test('a change in creator/ alone plans no spec, and never hides what stands besi
 test('cf14: every change that can move a design still raises the catalog gate', () => {
   const moving = [
     'src/templates/catalog.ts', 'src/blocks/text.ts', 'src/assets/svgImport.ts', 'public/fonts/inter.woff2',
-    'src/model/fonts.ts', 'src/validation/runtimeBench.ts', 'src/export/targets/ograf.ts',
+    'src/model/fonts.ts', 'src/validation/runtimeBench.ts', 'src/export/targets/ograf.ts', 'packs/basics/parts/list.js', 'public/packs/basics/list.noacgpack.json',
     'src/control/hostedControl.ts', 'src/preview/composeDocument.ts', 'e2e/fixtures/svg-corpus/x.svg',
     'e2e/catalog/catalog-bench.spec.ts', 'playwright.catalog.config.ts', 'package.json',
   ];

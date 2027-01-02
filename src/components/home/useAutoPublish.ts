@@ -9,10 +9,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { getSignedInSupabase, getSupabase, hasSession } from '../../backend/supabase';
 import { catchUpRecord, confirmedRevision, storedRevision } from '../../backend/savedRevision';
-import { onSyncState } from '../../backend/syncController';
+import { onSyncState, savesWaitForPause } from '../../backend/syncController';
 import { subscribeTeamState, getTeamState } from '../../backend/teamProductions';
 import { addGraphicToShow, loadShows, removeShowGraphic, updateShowCue, type Show } from '../../model/shows';
-import { automaticUpdatesOn, createAutoPublisher, syncSaveWatch, teamSaveWatch, CHECK_EVERY_MS, type AutoPublishView } from '../../control/autoPublish';
+import { automaticUpdatesOn, createAutoPublisher, pressesWait, syncSaveWatch, teamSaveWatch, CHECK_EVERY_MS, type AutoPublishView } from '../../control/autoPublish';
 import { prefetchPublication, publishRevision, publishStepMs } from '../../control/publishRevision';
 import { loadGraphics } from '../../model/library';
 import type { CuePublished } from '../../control/hostedControl';
@@ -217,6 +217,11 @@ export function useAutoPublish(o: {
   }, [enabled, showId, teamId]);
 
   const active = enabled && switchOn && revKnown;
+  const wholeWait = pressesWait(published, switchRead, switchOn);
+  useEffect(() => {
+    savesWaitForPause(wholeWait);
+    return () => savesWaitForPause(false);
+  }, [wholeWait]);
 
   // MEASUREMENT ONLY (e2e/configured/measure, test `autopublish`, AC-4): a session flag only that
   // harness sets makes this page edit the production at a set pace (`noacg-measure-edit-ms`, default

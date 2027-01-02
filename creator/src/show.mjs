@@ -34,6 +34,8 @@ export const REMEMBERED = {
   still: 'still',
   /** What undo puts back into the boxes below the pictures, by the time of its step. */
   boxes: 'boxes',
+  /** What undo puts back below whole graphics, in the same way: the words by their folders, or null for none. */
+  words: 'words',
   /** What a person typed below the pictures, by the folder of the graphic. */
   typed: 'typed',
   /** The folder of the graphic that the person looked at last. */
@@ -168,6 +170,37 @@ export function withTyped(rundown, titles, typed = {}) {
   const own = titles.filter((title) => !cuesFor(rundown, title).length).map((title) => ({ graphic: text(title), label: text(title) }));
   const values = new Map(Object.entries(typed).filter(([title]) => isOnly(rundown, title)).map(([title, all]) => [text(title), all]));
   return { ...rundown, cues: [...rundown?.cues ?? [], ...own].map((row) => (values.has(titleOf(row)) ? { ...row, values: { ...row.values, ...values.get(titleOf(row)) } } : row)) };
+}
+
+/** The other way, for a graphic that comes with a running order: what its only cue says instead of its files goes into the
+ *  boxes below its picture. It leaves the cue, or it would come back once the person types there what the files say.
+ *  @param {Record<string, unknown>} own the values in the files of the graphic
+ *  @returns {{ rundown: object | null, fields: Record<string, { value: string, was: unknown }> }} `fields` as `keepTyped` takes them */
+export function toBoxes(rundown, title, own) {
+  const [row, ...more] = cuesFor(rundown, title);
+  if (more.length || !isRecord(row?.values)) return { rundown, fields: {} };
+  const fields = Object.fromEntries(Object.entries(row.values).filter(([field, value]) => Object.hasOwn(own, field) && typeof value === 'string' && value !== String(own[field] ?? '')).map(([field, value]) => [field, { value, was: own[field] }]));
+  const { values, ...others } = row;
+  const rest = without(values, Object.keys(fields));
+  return { rundown: { ...rundown, cues: rundown.cues.map((one) => (one === row ? { ...others, ...(Object.keys(rest).length && { values: rest }) } : one)) }, fields };
+}
+
+/** The names that an agent planned and then gave its graphics only as a part, as in "Salt and Smoke: Name Strap" for "Name
+ *  Strap". Only where one graphic alone can be meant, or one with its versions.
+ *  @param {{ name: string, title: string, set?: string }[]} graphics all of them. Those of one `set` are versions of each other
+ *  @param {(name: string) => boolean} isNew
+ *  @returns {Map<string, string>} the planned name by folder */
+export function plannedNames(rundown, graphics, isNew) {
+  const words = (title) => text(title).toLowerCase();
+  const all = graphics.map(({ title }) => text(title));
+  const named = unique((rundown?.cues ?? []).map(titleOf).filter(Boolean));
+  const planned = named.filter((title) => !all.includes(title));
+  const open = graphics.filter(({ title }) => !named.includes(text(title)));
+  // A sign has to stand between the two parts: "Guest name strap" and "Co-Host" are others.
+  const ends = ({ title }, plan) => words(title) === words(plan) || words(title).endsWith(words(plan)) && /(:\s*|\s[\-–—|/·•]\s+)$/.test(words(title).slice(0, -words(plan).length));
+  const pairs = planned.flatMap((plan) => open.filter((one) => ends(one, plan)).map((one) => ({ ...one, set: one.set ?? one.name, plan })));
+  const clear = ({ set, plan }) => pairs.every((other) => (other.set === set) === (other.plan === plan) && (other.set !== set || isNew(other.name)));
+  return new Map(pairs.filter(clear).map(({ name, plan }) => [name, plan]));
 }
 
 /** After the words in a graphic's files changed: its only cue says the new ones too, where it said the old. */
@@ -555,6 +588,80 @@ export function moved(rundown, rows, at, by) {
   const order = blocks.flatMap((one) => one.rows).map((i) => cues[places[i]]);
   slots.forEach((slot, i) => { cues[slot] = order[i]; });
   return { ...rundown, cues };
+}
+
+/** The running order after one graphic got another place in the row of the window, where each one stands by its first cue.
+ *  Of its cues those go along that would hold it back, or that stand together with the first. A graphic without a cue gets one
+ *  where its place would not be known otherwise. Folders are as Studio has them: one that goes up with one Take stays whole,
+ *  and out of another one a cue can be taken, or put into it.
+ *  @param {object | null} rundown @param {string[]} order the titles in the row, of `strip`
+ *  @param {string[]} titles of the graphic, or of all its versions @param {string | null} before the title of the next place, or null for the last
+ *  @returns {object | null} `rundown` itself when nothing changes */
+export function arranged(rundown, order, titles, before) {
+  const all = unique(order.map(text).filter(Boolean));
+  const moving = unique(titles.map(text)).filter((title) => all.includes(title));
+  const next = before === null ? null : text(before);
+  if (!moving.length || moving.length === all.length || moving.includes(next) || (next !== null && !all.includes(next))) return rundown;
+  const file = rundown ?? { cues: [] };
+  const named = new Set(file.cues.map(titleOf));
+  const read = readHandover(file);
+  const held = typeof read === 'string' ? read : resolveHandover(rowsOf(file, all), { folders: read.folders ?? [] });
+  const folders = typeof held === 'string' ? [] : held.folders;
+  const whole = new Set(folders.filter(({ mode }) => mode === 'together').map(({ name }) => name));
+  /** As Studio has them: the cues of a folder stand together, where the first of them stands. */
+  const gathered = (those) => folders.reduce((now, { name }) => {
+    const at = now.findIndex(({ folder }) => folder === name);
+    return at < 0 ? now : now.filter(({ folder }) => folder !== name).toSpliced(at, 0, ...now.filter(({ folder }) => folder === name));
+  }, those);
+  let rows = gathered([...file.cues, ...all.filter((title) => !named.has(title)).map((title) => ({ graphic: title, label: title }))]
+    .map((cue, i) => ({ cue, title: titleOf(cue), new: i >= file.cues.length, folder: folders.find((one) => one.rows.includes(i))?.name ?? null })));
+
+  let to = next === null ? rows.findLastIndex(({ title }) => title && !moving.includes(title)) + 1 : rows.findIndex(({ title }) => title === next);
+  const mine = new Set(moving.flatMap((title) => {
+    const first = rows.findIndex((row) => row.title === title);
+    const end = rows.findIndex((row, i) => i > first && (row.title !== title || row.folder !== rows[first].folder));
+    return rows.filter((row, i) => row.title === title && (first < to ? i < to : i < (end < 0 ? rows.length : end)));
+  }));
+  const beside = () => [rows.findLast((row, i) => i < to && !mine.has(row)), rows.find((row, i) => i >= to && !mine.has(row))].map((row) => row?.folder ?? null);
+  // Out of a folder that goes up with one Take nothing is taken: the whole folder goes, unless all that moves stays within it.
+  const around = beside();
+  const [one, ...others] = new Set([...mine].map(({ folder }) => folder));
+  const within = !others.length && around.includes(one);
+  const taken = new Set(within ? [] : [...mine].map(({ folder }) => folder).filter((folder) => whole.has(folder)));
+  for (const row of rows) if (taken.has(row.folder)) mine.add(row);
+  let into = around[0] === around[1] ? around[0] : null;
+  const stayWhole = [...mine].some(({ folder }) => whole.has(folder) && folder !== into);
+  const clear = [...mine].every(({ cue }) => rows.filter((row) => labelOf(row.cue) === labelOf(cue)).length === 1);
+  // Another folder that would be empty by it, and lose its pin, stays beside it.
+  const emptied = [...mine].some(({ folder }) => folder && folder !== into && rows.every((row) => row.folder !== folder || mine.has(row)));
+  if (into && (stayWhole || emptied || !clear || (whole.has(into) && [...mine].some(({ folder }) => folder !== into)))) {
+    // Past it, from where the graphic comes.
+    const first = rows.findIndex(({ folder }) => folder === into);
+    to = rows.findIndex((row) => mine.has(row)) < first ? rows.findLastIndex(({ folder }) => folder === into) + 1 : first;
+    into = null;
+  }
+  const near = beside();
+  const folderNow = ({ folder }) => into ?? (near.includes(folder) || rows.every((row) => row.folder !== folder || mine.has(row)) ? folder : null);
+  // A whole folder keeps its own order. Versions stand in theirs.
+  const along = (taken.size ? rows.filter((row) => mine.has(row)) : [...mine]).map((row) => ({ ...row, folder: folderNow(row) }));
+  // Versions with cues in and out of a folder can come between its cues.
+  rows = gathered([...rows.slice(0, to).filter((row) => !mine.has(row)), ...along, ...rows.slice(to).filter((row) => !mine.has(row))]);
+
+  // The ones at the end that no row named stand there without one too, in their own order.
+  for (let last = Infinity; rows.at(-1)?.new && !rows.at(-1).folder && all.indexOf(rows.at(-1).title) < last;) last = all.indexOf(rows.pop().title);
+  if (isDeepStrictEqual(unique([...rows.map(({ title }) => title).filter(Boolean), ...all]), all)) return rundown;
+  // A name can be longer than a cue's may be. What is pinned by it follows.
+  const short = (label) => label.slice(0, LONGEST.label).trim();
+  const long = rows.filter(({ cue, folder, new: isNew }) => isNew && !folder && cue.label.length > LONGEST.label).map(({ cue }) => cue);
+  const cues = rows.map(({ cue }) => (long.includes(cue) ? { ...cue, label: short(cue.label) } : cue));
+  const pins = long.length && file.pins && { pins: file.pins.map((pin) => (long.some(({ label }) => label === text(pin?.cue)) ? { ...pin, cue: short(text(pin.cue)) } : pin)) };
+  if (!folders.length) return { ...file, ...pins, cues };
+  const now = file.folders.map((one) => {
+    const has = rows.filter(({ folder }) => folder === text(one.name)).map(({ cue }) => labelOf(cue));
+    const kept = one.cues.filter((label) => has.includes(text(label)));
+    return { ...one, cues: [...kept, ...has.filter((label) => !kept.map(text).includes(label))] };
+  });
+  return { ...file, ...pins, cues, folders: now };
 }
 
 // ── What changed ───────────────────────────────────────────────────────────────────────────────

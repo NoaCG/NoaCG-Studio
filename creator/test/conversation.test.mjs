@@ -170,6 +170,20 @@ test('stop ends an open question without a yes', async () => {
   assert.ok(!fs.existsSync(path.join(root, 'outside.txt')));
 });
 
+test('what an agent asks after the stop is no question to the person any more', async () => {
+  const conversation = await talk();
+  const turn = conversation.send(agent, 'Ask after the stop');
+  await until(() => last(conversation, 'agent'));
+  await conversation.stop();
+  await turn;
+  assert.deepEqual([conversation.entries.filter(({ type }) => type === 'question'), conversation.waiting, last(conversation, 'done').end], [[], [], 'stopped']);
+  // The next message asks as always.
+  const next = conversation.send(agent, outside());
+  await until(() => conversation.waiting.length);
+  conversation.answer(last(conversation, 'question').id, 'refuse');
+  await next;
+});
+
 test('a step on a new graphic that ends after the stop is still heard', async () => {
   const heard = [];
   const real = await talk();
@@ -540,6 +554,71 @@ test('what comes into the folder while the agent runs is asked about too', async
   await answer(0);
   assert.equal(conversation.entries.at(-1).end, 'end_turn');
   assert.equal(memory().filter((text) => text === 'Hello again').length, 1);
+});
+
+test('links that lead out of the folder are asked about until nothing new is there, and one no counts for every agent of the message', async () => {
+  const there = ['first', 'second'];
+  const started = () => fs.existsSync(path.join(root, 'memory.json'));
+  const conversation = await talk('', { links: () => (there.length ? { text: `This folder has links: ${there[0]}`, accept: async () => { there.shift(); } } : null) });
+  const answer = async (...picks) => {
+    const sent = conversation.send(agent, 'Hello');
+    for (const pick of picks) {
+      await until(() => conversation.waiting.length);
+      conversation.answer(conversation.waiting[0].id, { yes: { picks: [pick] } });
+      await until(() => !conversation.waiting.length);
+    }
+    await sent;
+  };
+  await answer(1);
+  assert.match(last(conversation, 'trouble').text, /^Nothing was sent\./);
+  assert.equal(started(), false);
+  // Another one came while the question stood.
+  await answer(0, 1);
+  assert.equal(started(), false);
+  assert.deepEqual(there, ['second']);
+  const asked = () => conversation.entries.filter(({ type }) => type === 'asked').length;
+  const before = asked();
+  const both = conversation.send(agent, 'Hello', { makers: [1, 2].map((number) => ({ agent, numbers: [number] })) });
+  await until(() => conversation.waiting.length);
+  conversation.answer(conversation.waiting[0].id, { yes: { picks: [1] } });
+  await both;
+  assert.deepEqual([asked() - before, started()], [1, false]);
+  await answer(0);
+  assert.equal(conversation.entries.at(-1).end, 'end_turn');
+});
+
+test('a link that comes while another question stands is asked about before the agent starts', async () => {
+  let there = false;
+  const conversation = await talk('', { undecided: () => true, links: () => (there ? { text: 'This folder has links', accept: async () => assert.fail('nobody agreed') } : null) });
+  const sent = conversation.send(agent, 'Hello');
+  await until(() => conversation.waiting.length);
+  there = true;
+  conversation.answer(conversation.waiting[0].id, { yes: { picks: [0] } });
+  await until(() => last(conversation, 'asked').text === 'This folder has links');
+  assert.equal(fs.existsSync(path.join(root, 'memory.json')), false);
+  conversation.answer(conversation.waiting[0].id, { yes: { picks: [1] } });
+  await sent;
+  assert.equal(fs.existsSync(path.join(root, 'memory.json')), false);
+});
+
+test('with such links no agent starts ahead of a message, and Stop ends the question', async () => {
+  const links = { text: 'This folder has links', accept: async () => assert.fail('nobody agreed') };
+  const conversation = await talk('', { links: (one) => (one.id === agent.id ? links : null) });
+  await conversation.prepare(agent, false);
+  assert.deepEqual([conversation.waiting.length, conversation.state, fs.existsSync(path.join(root, 'memory.json'))], [0, 'idle', false]);
+  assert.equal(last(conversation, 'trouble'), undefined);
+  const sent = conversation.send(agent, 'Hello');
+  await until(() => conversation.waiting.length);
+  await conversation.stop();
+  await sent;
+  assert.deepEqual([conversation.waiting.length, fs.existsSync(path.join(root, 'memory.json'))], [0, false]);
+  // Another agent, which is not asked about, goes on in the same message.
+  const other = { ...agent, id: 'other', name: 'Other' };
+  const both = conversation.send(agent, 'Hello', { makers: [{ agent, numbers: [1] }, { agent: other, numbers: [2] }] });
+  await until(() => conversation.waiting.length);
+  conversation.answer(conversation.waiting[0].id, { yes: { picks: [1] } });
+  await both;
+  assert.equal(fs.existsSync(path.join(root, 'memory.json')), true);
 });
 
 test('a sign-in that is billed by use is asked about before anything is sent, and a yes is kept', async () => {

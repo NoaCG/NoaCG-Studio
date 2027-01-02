@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
 const { mergeSyncedShow } = await import('../src/model/showSyncMerge.ts');
 const { createChoiceNotice, OWN_EDIT_MS } = await import('../src/control/choiceNotice.ts');
-const { rowChosen, rowsRead, rowsChosen, settleRows, CHOICE_STANDS_MS } = await import('../src/model/rowChoice.ts');
+const { rowChosen, rowsRead, rowsChosen, asAired, rowsTurned, settleRows, CHOICE_STANDS_MS } = await import('../src/model/rowChoice.ts');
+const { createAirCorrections } = await import('../src/control/airCorrections.ts');
 const { cueFieldsKey } = await import('../src/model/rundownHistory.ts');
 
 const AT = '2027-01-01T12:00:00.000Z';
@@ -407,4 +408,45 @@ test('M5: who counted or typed is told what went with another computer’s choic
   here.chose('score', { f1: '', f2: '' });
   assert.equal(here.read(show(ZERO, 1), aired), null, 'chosen on this page');
   assert.equal(page(['score', { f2: '3' }]).read(put(counted, 'score', { f2: '9' }), aired), null, 'another count is no choice');
+});
+
+test('the cues that came to hold another row between two reads, and never a count (#5468)', () => {
+  const base = show(COUNTED, 0);
+  const turned = (now, was = base) => [...new Set(rowsTurned(was, now).map(([id, fields]) => `${id} ${fields.join(' ')}`))];
+  assert.deepEqual(turned(show(COUNTED, 1)), ['topic f0', 'score f1 f2 f3 f4', 'turnout f6']);
+  assert.deepEqual(turned(put(base, 'score', { f2: '70' })), []);
+  assert.deepEqual(turned(put(base, 'score', { f1: 'Vainö' })), [], 'a name put right by hand');
+  assert.deepEqual(turned(put(base, 'topic', { f9: 'Later' })), [], 'a field that no row fills');
+  // Load row of one cue, with no list on the dashboard.
+  const loose = { ...base, dashboardPages: undefined };
+  assert.deepEqual(turned(put(loose, 'score', { f1: 'Aino', f2: '41', f3: 'Tomas', f4: '38' }), loose), ['score f1 f2 f3 f4']);
+  assert.deepEqual(rowsTurned(base, base), []);
+});
+
+test('a cue that two tables fill, on a page that was reloaded while the other one counts (#5468)', () => {
+  const two = (score) => ({ ...show(COUNTED, 0), cues: [{ id: 'score', sourceId: 'Score', label: 'Score', values: score }],
+    datasets: [
+      { id: 'a', name: 'Results', kind: 'generic', columns: [{ key: 'n', label: 'Name 1' }, { key: 'v', label: 'Points 1' }], rows: [['Vaino', '67'], ['Aino', '41']].map(([n, v], i) => ({ id: `a${i}`, values: { n, v } })) },
+      { id: 'b', name: 'Places', kind: 'generic', columns: [{ key: 'n', label: 'Name 1' }, { key: 'v', label: 'Points 2' }], rows: [['Vaino', '1'], ['Aino', '2']].map(([n, v], i) => ({ id: `b${i}`, values: { n, v } })) },
+    ], dashboardPages: undefined });
+  const OLD = { f1: 'Vaino', f2: '67', f4: '1' }, NEW = { f1: 'Aino', f2: '41', f4: '2' };
+  assert.deepEqual(rowsTurned(two(OLD), two(NEW)).map(([id, fields]) => [id, [...fields].sort()]), [['score', ['f1', 'f2', 'f4']]]);
+  for (const reloaded of [false, true]) {
+    let now = two(reloaded ? NEW : OLD), aired = OLD;
+    const values = () => now.cues[0].values;
+    const c = createAirCorrections({ liveCue: () => 'score', aired: (_, key) => aired[key], shown: (_, key) => values()[key], saved: values, now: () => 0 });
+    const count = (f2) => { c.heard('Score', 'score', { f2 }, ['f2'], ['f2']); aired = { ...aired, f2 }; };
+    const came = (was) => { for (const [id, fields] of rowsTurned(was, now)) c.rowCame('Score', id, fields); };
+    if (!reloaded) {
+      count('68');
+      assert.deepEqual(c.held('Score', 'score').kept, { f2: '68' });
+      const was = now;
+      now = two(NEW);
+      came(was);
+    } else came(asAired(now, new Map([['score', aired]])));
+    count('69');
+    assert.deepEqual(c.held('Score', 'score').kept, {});
+  }
+  const same = two({ ...OLD, f2: '60' });
+  assert.deepEqual(rowsTurned(asAired(same, new Map([['score', OLD]])), same), [], 'an older figure is no row');
 });

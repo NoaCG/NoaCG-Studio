@@ -25,6 +25,6 @@ function basicsEnd() {
   end.style.fontSize = '';
   var size = parseFloat(getComputedStyle(end).fontSize);
   var high = 3.1 * parseFloat(getComputedStyle(end).lineHeight);
-  while (size > 24 && end.offsetHeight > high) { size -= 2; end.style.fontSize = size + 'px'; }
+  while (size > 24 && (end.offsetHeight > high || basicsSplit(end))) { size -= 2; end.style.fontSize = size + 'px'; }
 }
 function basicsAfter() { clockPainted(); }

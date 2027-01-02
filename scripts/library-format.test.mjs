@@ -1,4 +1,4 @@
-// guards: src/model/durableStore.ts, src/model/recordStore.ts, src/model/templateSet.ts
+// guards: src/model/durableStore.ts, src/model/listLimit.ts, src/model/recordStore.ts, src/model/templateSet.ts
 //
 // Orders of events between tabs that a browser test cannot hold still: a write refused while the next
 // one reads, a tab that writes before it has read another tab's edit, a page that closes. Several
@@ -21,7 +21,7 @@ const page = async () => { for (let i = 0; i < 30; i++) await null; };
 // ── One database, shared by every tab ─────────────────────────────────────────
 const data = new Map();
 /** `refuse`: every put throws. `refusePut(key, value)`: this one does. `aborts(request)`: abort the transaction this request belongs to. */
-const faults = { refuse: false, refusePut: null, aborts: null };
+const faults = { refuse: false, refusePut: null, aborts: null, late: false };
 /** A stored value whose file is gone: asking for it fails, and with it the transaction. */
 const LOST = Symbol('lost');
 
@@ -60,6 +60,15 @@ function transaction() {
     put(value, key) {
       usable();
       if (faults.refuse || faults.refusePut?.(key, value)) throw Object.assign(new Error('No room'), { name: 'QuotaExceededError' });
+      // Chromium's limit for one value. The put ends the transaction there and then and tells no request, or
+      // (`late`) fails as a request does, whose error event comes before `tx.error` is there. Both were seen.
+      if (typeof value === 'string' && value.length * 2 > LIMIT && value.length * (/[\u0100-\uffff]/.test(value) ? 2 : 1) > LIMIT - 40) {
+        const why = Object.assign(new Error('The serialized keys and/or value are too large'), { name: 'UnknownError' });
+        if (faults.late) return ask(() => { throw why; });
+        tx.error = why;
+        state = 'aborted';
+        return { result: undefined, error: null, readyState: 'pending' };
+      }
       return ask(() => { values.set(key, value); });
     },
     delete: (key) => ask(() => { for (const name of named(key)) values.delete(name); }),
@@ -92,8 +101,9 @@ function transaction() {
       catch (error) {
         request.error = error;
         request.onerror?.();
+        tx.onerror?.();
         await page();
-        tx.error = Object.assign(new Error('Internal error.'), { name: 'UnknownError' });
+        tx.error = error;
         state = 'aborted';
         break;
       }
@@ -146,17 +156,20 @@ Object.defineProperty(globalThis, 'navigator', {
 const folder = mkdtempSync(join(tmpdir(), 'library-format-'));
 process.on('exit', () => rmSync(folder, { recursive: true, force: true }));
 const model = fileURLToPath(new URL('../src/model/', import.meta.url));
+/** Chromium's limit for one stored value a hundred times smaller, in the code too: a tab here is never let go,
+ *  and at the real size they fill the memory. Real sizes are in scripts/list-limit.test.mjs and e2e/library-full.spec.ts. */
+const LIMIT = 1_331_692;
 async function bundled(name, more = '') {
   const input = join(folder, name);
   writeFileSync(input, `export * from ${JSON.stringify(join(model, 'durableStore.ts'))};\nexport * from ${JSON.stringify(join(model, 'heldRecords.ts'))};\nexport { onReserveCopy } from ${JSON.stringify(join(model, 'accountScope.ts'))};\n${more}`);
   const bundle = await rolldown({ input, platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
   const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
   await bundle.close();
-  return output[0].code;
+  return output[0].code.replace(/\b133_?169_?152\b/, String(LIMIT));
 }
 const code = await bundled('entry.ts');
 /** The same with the functions that save a set of graphics as a production. */
-const setCode = await bundled('set-entry.ts', ['shows', 'library', 'templateSet', 'packets', 'videoProject', 'teamShows'].map((name) => `export * as ${name} from ${JSON.stringify(join(model, `${name}.ts`))};\n`).join(''));
+const setCode = await bundled('set-entry.ts', ['shows', 'library', 'templateSet', 'packets', 'videoProject', 'teamShows', 'rundownHistory'].map((name) => `export * as ${name} from ${JSON.stringify(join(model, `${name}.ts`))};\n`).join(''));
 
 let opened = 0;
 /** A tab: its own copy of the store, which has read the library. */
@@ -210,7 +223,7 @@ beforeEach(() => {
   data.clear();
   settings.clear();
   channels.length = 0;
-  Object.assign(faults, { refuse: false, refusePut: null, aborts: null });
+  Object.assign(faults, { refuse: false, refusePut: null, aborts: null, late: false });
   data.set('__migrated-from-localstorage', 'done');
   data.set(SHOWS, JSON.stringify([{ id: 'x', name: 'X', graphics: [] }, { id: 'y', name: 'Y', graphics: [] }]));
 });
@@ -1188,6 +1201,257 @@ test('a tab still on the text after a conversion keeps to the text it stored, so
   assert.deepEqual(next.shows(), b.shows());
 });
 
+// ── A press in one tab, on a production another tab has stored since (#5479) ─
+const ROWS = [['Ada', 'South', '10'], ['Ben', 'North', '20'], ['Cai', 'East', '30']];
+/** Cue `c` shows the first row of the table: a name, a district and a count. `d` shows a note. */
+const board = () => ({
+  ...oldShow('x'), version: 2, updatedAt: '2026-01-01T00:00:00.000Z',
+  graphics: ['1', '2'].map((n) => ({ id: `x${n}`, name: n, template: { ...template(n), fields: [['f0', 'Name'], ['f1', 'District'], ['f2', 'Votes']].map(([field, title]) => ({ field, title, ftype: field === 'f2' ? 'number' : 'textfield', value: '' })) } })),
+  cues: [{ id: 'c', sourceId: 'x1', label: 'C', values: { f0: 'Ada', f1: 'South', f2: '10' } }, { id: 'd', sourceId: 'x2', label: 'D', values: { f0: 'Note' } }],
+  datasets: [{ id: 't', name: 'Results', kind: 'generic', columns: [['n', 'Name'], ['d', 'District'], ['v', 'Votes']].map(([key, label]) => ({ key, label })),
+    rows: ROWS.map(([n, d, v], i) => ({ id: `r${i}`, values: { n, d, v } })) }],
+});
+const press = (each, votes, cue = 'c') => each.store.shows.updateShowCuesChecked('x', new Map([[cue, { f2: votes }]]), 'figure');
+const write = (each, values, cue = 'c') => each.store.shows.updateShowCueChecked('x', cue, { values });
+const cuesIn = (each) => Object.fromEntries(each.store.shows.loadShows().find((show) => show.id === 'x').cues.map(({ id, values }) => [id, [values.f0, values.f1, values.f2].filter((v) => v !== undefined).join(' ')]));
+const sent = (each) => each.store.shows.loadAllShows().find((show) => show.id === 'x').updatedAt;
+/** What the writes of `run` ended in: null, or why each was refused. `queued`: once they are on their way. */
+const kept = async (each, run, queued) => {
+  const { receipts } = each.store.captureDurableWrites(SHOWS, run);
+  queued?.();
+  await settled(each);
+  return Promise.all(receipts.map((receipt) => receipt.settled));
+};
+
+test('the sync can tell a press from typing (#5470)', async () => {
+  put(SHOWS, [board(), oldShow('y')]);
+  const each = await tab(setCode), told = [];
+  globalThis.window.addEventListener('spx-data-changed', (event) => told.push(each.store.changeByPress(event)));
+  press(each, '11'); write(each, { f0: 'Adele' }); press(each, '12');
+  assert.ok(press(each, '12', 'gone').error !== undefined);
+  write(each, { f0: 'Ada' });
+  assert.deepEqual(told.slice(0, 3), [true, false, true]);
+  assert.equal(told.at(-1), false);
+  await settled(each);
+});
+
+for (const form of ['text', 'records']) {
+  const boards = async () => {
+    put(SHOWS, [board(), oldShow('y')]);
+    return twoTabs(form, setCode);
+  };
+  /** Both tabs and one opened now say the same. */
+  const all = async (a, b, cues) => {
+    await settled(b, a);
+    for (const each of [b, a, await tab(setCode)]) assert.deepEqual(cuesIn(each), cues);
+  };
+
+  for (const presses of [1, 3]) test(`a name another tab put right stays through ${presses} press(es), stored as ${form}`, async () => {
+    const [a, b] = await boards();
+    write(a, { f0: 'Adele', f2: '11' });
+    await settled(a);
+    a.deafen(); // Every tab here speaks to the newest one's window.
+    const told = [];
+    globalThis.window.addEventListener('spx-data-changed', (event) => told.push(event.detail?.syncedElsewhere));
+    const ended = await kept(b, () => { for (let n = 1; n <= presses; n++) press(b, String(11 + n)); }, () => { told.length = 0; });
+    assert.deepEqual(ended, Array(presses).fill(null));
+    assert.ok(told.includes(false), 'the page is told, and the sync brings it from here');
+    const next = await tab(setCode);
+    for (const each of [b, next]) assert.deepEqual(cuesIn(each), { c: `Adele South ${11 + presses}`, d: 'Note' });
+    assert.ok(sent(next) > sent(a), 'later than the other');
+  });
+
+  for (let wait = 0; wait < 40; wait += 3) test(`a press made ${wait} steps after one that met another tab's name keeps it too, stored as ${form}`, async () => {
+    const [a, b] = await boards();
+    write(a, { f0: 'Adele' });
+    await settled(a);
+    press(b, '11');
+    for (let n = 0; n < wait; n++) await tick();
+    press(b, '12');
+    await all(a, b, { c: 'Adele South 12', d: 'Note' });
+  });
+
+  test(`a press and a name saved at the same moment are both kept, stored as ${form}`, async () => {
+    const [a, b] = await boards();
+    write(a, { f0: 'Adele' });
+    press(b, '11');
+    await all(a, b, { c: 'Adele South 11', d: 'Note' });
+  });
+
+  for (let wait = 0; wait < 40; wait += 3) test(`two presses ${wait} steps apart leave another cue, a graphic and a design another tab changed, stored as ${form}`, async () => {
+    const [a, b] = await boards();
+    write(a, { f0: 'Later' }, 'd');
+    a.store.shows.addGraphicToShow('x', template('New'));
+    a.store.shows.setShowGraphicLayer('x', 'x1', 7);
+    await settled(a);
+    const design = (each) => JSON.stringify(each.store.shows.loadShows().find((show) => show.id === 'x').graphics);
+    const made = design(a);
+    press(b, '11');
+    for (let n = 0; n < wait; n++) await tick();
+    press(b, '12');
+    await settled(b, a);
+    const next = await tab(setCode);
+    for (const each of [b, next]) {
+      assert.equal(design(each), made);
+      assert.deepEqual([cuesIn(each).c, cuesIn(each).d], ['Ada South 12', 'Later']);
+    }
+  });
+
+  test(`both change one figure: the later press stands, stored as ${form}`, async () => {
+    const [a, b] = await boards();
+    press(a, '11');
+    await settled(a);
+    press(b, '9');
+    await all(a, b, { c: 'Ada South 9', d: 'Note' });
+  });
+
+  test(`a press stays out of a row another tab chose, and a row chosen here stands, stored as ${form}`, async () => {
+    const [a, b] = await boards();
+    const chosen = { f0: 'Ben', f1: 'North', f2: '20' };
+    a.store.shows.updateShowCuesChecked('x', new Map([['c', chosen]]));
+    await settled(a);
+    const [refused] = await kept(b, () => press(b, '11'));
+    assert.match(refused, /Another row was chosen/);
+    await all(a, b, { c: 'Ben North 20', d: 'Note' });
+    // And a row chosen here over another one, not heard of, that was chosen there.
+    b.deafen();
+    a.store.shows.updateShowCuesChecked('x', new Map([['c', { f0: 'Cai', f1: 'East', f2: '30' }]]));
+    await settled(a);
+    b.store.shows.updateShowCuesChecked('x', new Map([['c', { f0: 'Ada', f1: 'South', f2: '10' }], ['gone', { f0: 'Ada' }]]));
+    await all(a, b, { c: 'Ada South 10', d: 'Note' });
+  });
+
+  test(`a press into a cue another tab removed is refused and brings nothing back, and of a row the rest is stored, stored as ${form}`, async () => {
+    const [a, b] = await boards();
+    a.store.shows.removeShowCue('x', 'c');
+    await settled(a);
+    const [refused] = await kept(b, () => press(b, '11'));
+    assert.match(refused, /removed/);
+    await all(a, b, { d: 'Note' });
+    const [c, e] = await boards();
+    c.store.shows.removeShowCue('x', 'c');
+    await settled(c);
+    assert.deepEqual(await kept(e, () => e.store.shows.updateShowCuesChecked('x', new Map([['c', { f0: 'Ben' }], ['d', { f0: 'Ben' }]]))), [null]);
+    await all(c, e, { d: 'Ben' });
+  });
+
+  for (const way of ['deleted', 'removed for good']) test(`a press into a production another tab ${way} is refused, stored as ${form}`, async () => {
+    const [a, b] = await boards();
+    if (way === 'deleted') a.store.shows.deleteShow('x');
+    else save(a, SHOWS, (records) => records.filter(({ id }) => id !== 'x'));
+    await settled(a);
+    const [refused] = await kept(b, () => press(b, '11'));
+    assert.match(refused, /removed in another tab/);
+    assert.deepEqual((await tab(setCode)).store.shows.loadShows().map((show) => show.id), ['y']);
+  });
+
+  test(`a press with no room leaves what the other tab stored, and the next one is kept, stored as ${form}`, async () => {
+    const [a, b] = await boards();
+    write(a, { f0: 'Adele' });
+    await settled(a);
+    faults.refuse = true;
+    const ended = kept(b, () => press(b, '11'));
+    await settled(b);
+    faults.refuse = false;
+    assert.match((await ended)[0], /full/i);
+    assert.deepEqual(cuesIn(b).c, 'Adele South 10');
+    press(b, '11');
+    await all(a, b, { c: 'Adele South 11', d: 'Note' });
+  });
+
+  test(`an ordinary edit right after a press is not refused, stored as ${form}`, async () => {
+    const [a, b] = await boards();
+    assert.deepEqual(await kept(b, () => { press(b, '11'); b.store.shows.renameShowChecked('x', 'Renamed'); b.store.shows.renameShowChecked('y', 'Too'); }), [null, null, null]);
+    await settled(a, b);
+    assert.deepEqual(Object.values((await tab(setCode)).shows()), ['Renamed', 'Too']);
+    await all(a, b, { c: 'Ada South 11', d: 'Note' });
+  });
+
+  test(`an edit of another production on top of a press that met a name leaves the sync to this page, stored as ${form}`, async () => {
+    const [a, b] = await boards();
+    write(a, { f0: 'Adele' });
+    await settled(a);
+    a.deafen();
+    const told = [];
+    globalThis.window.addEventListener('spx-data-changed', (event) => told.push(event.detail?.syncedElsewhere));
+    await kept(b, () => { press(b, '11'); b.store.shows.renameShowChecked('y', 'Renamed'); }, () => { told.length = 0; });
+    assert.ok(told.includes(false));
+    assert.equal(cuesIn(await tab(setCode)).c, 'Adele South 11');
+  });
+
+  for (const taken of [true, false]) test(`a press while a typed save is on its way, which is ${taken ? 'taken' : 'refused'}, stored as ${form}`, async () => {
+    const [a, b] = await boards();
+    const { shows } = b.store;
+    const cue = shows.loadShows().find((show) => show.id === 'x').cues[0];
+    if (!taken) { write(a, { f1: 'East' }); await settled(a); }
+    const typed = b.store.rundownHistory.cueFieldsKey(cue);
+    const ended = await kept(b, () => {
+      shows.updateShowCueChecked('x', 'c', { label: 'C', note: null, values: { ...cue.values, f0: 'Typed' } }, typed);
+      press(b, '11');
+    });
+    assert.equal(ended[0] === null, taken);
+    assert.equal(ended[1], null);
+    await all(a, b, { c: taken ? 'Typed South 11' : 'Ada East 11', d: 'Note' });
+  });
+
+  for (const now of [9, 7]) test(`a press leaves a design that a closing page's record named in an older revision, which is ${now === 9 ? 'changed again' : 'left alone'} then, stored as ${form}`, async () => {
+    const [a, c] = await boards();
+    const layer = (each) => each.store.shows.loadShows().find((show) => show.id === 'x').graphics[0].layer;
+    a.store.shows.setShowGraphicLayer('x', 'x1', 7);
+    await settled(a);
+    a.deafen();
+    c.close();
+    press(c, '11');
+    await settled(c);
+    settings.delete('spx-gfx-closing-saves'); // No page takes a note in, which would store the record again.
+    const b = await tab(setCode);
+    b.deafen();
+    if (form === 'records') assert.equal(layer(b), 7);
+    if (now === 9) a.store.shows.setShowGraphicLayer('x', 'x1', 9);
+    await settled(a);
+    press(b, '12');
+    await settled(b);
+    for (const each of [b, await tab(setCode)]) {
+      assert.match(cuesIn(each).c, / 12$/);
+      if (form === 'records') assert.equal(layer(each), now);
+    }
+  });
+
+  test(`a press made as the page closes is stored at once, as before, stored as ${form}`, async () => {
+    const [, b] = await boards();
+    b.close();
+    press(b, '11');
+    await settled(b);
+    assert.equal(cuesIn(await tab(setCode)).c, 'Ada South 11');
+  });
+}
+
+for (const way of ['records', 'text']) test(`a press from a tab that has not heard the library is now stored as ${way}`, async () => {
+  put(SHOWS, [board(), oldShow('y')]);
+  const [a, b] = await twoTabs(way === 'text' ? 'records' : 'text', setCode);
+  await a.store.moveLibrary(way);
+  write(a, { f0: 'Adele' });
+  await settled(a);
+  press(b, '11');
+  press(b, '12');
+  await settled(b, a);
+  for (const each of [b, a, await tab(setCode)]) assert.equal(cuesIn(each).c, 'Adele South 12');
+  const next = await tab(setCode);
+  await next.store.settleLibrary(copyOf);
+  await settled(next);
+  assert.equal(Object.keys(next.shows()).length, 2, 'no copy is made of it');
+  assert.equal(cuesIn(next).c, 'Adele South 12');
+});
+
+test('a press replaces a stored text the browser cannot read back, as every save does', async () => {
+  put(SHOWS, [board(), oldShow('y')]);
+  const a = await tab(setCode);
+  data.set(SHOWS, LOST);
+  press(a, '11');
+  await settled(a);
+  assert.equal(cuesIn(await tab(setCode)).c, 'Ada South 11');
+});
+
 // ── A record an old build stored, beside the one that is saved (#5080) ────────
 const LOOKS = 'spx-gfx-looks', PACKETS = 'spx-gfx-packets';
 const oldShow = (id) => ({ id, name: id.toUpperCase(), graphics: ['1', '2'].map((n) => ({ id: `${id}${n}`, name: n, template: template(n) })) });
@@ -1485,4 +1749,109 @@ test('a database that has its library leaves the notes of both copies alone', as
   settings.set(RESERVE, 'reserve');
   await tab();
   assert.deepEqual([...settings], [[NOTES, 'library'], [RESERVE, 'reserve']]);
+});
+
+// ── One stored text has a limit in Chromium (#5493) ───────────────────────────
+const FULL = /^This browser can't hold more productions\. This change was not saved, everything before it was\./;
+const PLAIN = 'Your work could not be saved to browser storage.';
+const much = (letter) => letter.repeat(35e4);
+/** `name` on a record, whichever path saves it. Twice 350,000 characters is too much once one is a dash. */
+const grow = (t, id, name) => t.edit(id, to(name));
+
+for (const [late, how] of [[false, ''], [true, ', told a moment later']]) {
+  test(`a list too large for one value is refused in words that say so, and keeps everything from before${how}`, async () => {
+    faults.late = late;
+    const a = await tab();
+    grow(a, 'x', `–${much('A')}`);
+    assert.equal(await a.store.commitDurableWrites(), null);
+    grow(a, 'y', much('B'));
+    assert.match(await a.store.commitDurableWrites(), FULL);
+    await settled(a);
+    assert.equal(a.shows().y, 'Y');
+    assert.equal((await stored()).x.length, 35e4 + 1);
+    a.edit('y', to('Y2'));
+    assert.equal(await a.store.commitDurableWrites(), null, 'a small edit still fits');
+    a.store.durable.setItem(SHOWS, a.store.writeHeld(SHOWS, a.list().filter((r) => r.id !== 'x')));
+    assert.equal(await a.store.commitDurableWrites(), null, 'and so does a deletion');
+    grow(a, 'y', `–${much('B')}`);
+    assert.equal(await a.store.commitDurableWrites(), null, 'which makes room');
+  });
+
+  test(`a save joined with another tab's is refused in the same words${how}`, async () => {
+    faults.late = late;
+    const a = await tab(), b = await tab();
+    b.deafen();
+    grow(a, 'x', `–${much('A')}`);
+    await settled(a);
+    grow(b, 'y', much('B'));
+    assert.match(await b.store.commitDurableWrites(), FULL);
+    assert.equal((await stored()).x.length, 35e4 + 1);
+    // The same for a press, which is made again on what the other tab stored (#5479). Its own refusal keeps its words.
+    const again = (onto) => b.store.durable.setItem(SHOWS, b.store.writeHeld(SHOWS, b.list().map((r) => (r.id === 'y' ? { ...r, name: 'Y2' } : r))), undefined, onto);
+    await settled(b);
+    grow(a, 'z', 'Z2');
+    await settled(a);
+    again((found) => { const list = JSON.parse(found); list.find((r) => r.id === 'y').name = much('B'); return { value: JSON.stringify(list) }; });
+    assert.match(await b.store.commitDurableWrites(), FULL);
+    await settled(b);
+    grow(a, 'z', 'Z3');
+    await settled(a);
+    again(() => ({ refused: 'Gone.' }));
+    assert.equal(await b.store.commitDurableWrites(), 'Gone.');
+    assert.equal((await stored()).x.length, 35e4 + 1);
+  });
+
+  test(`a guarded edit, an undo and an edit of a list written back as text are refused in the same words${how}`, async () => {
+    faults.late = late;
+    const a = await tab();
+    grow(a, 'x', `–${much('A')}`);
+    await settled(a);
+    a.guarded('y', to(much('B')));
+    assert.match(await a.store.commitDurableWrites(), FULL);
+    await settled(a);
+    assert.equal(a.shows().y, 'Y');
+    const undo = await a.store.conditionalDurableWrite(SHOWS, () => ({ value: a.store.writeHeld(SHOWS, a.list().map((r) => (r.id === 'y' ? { ...r, name: much('B') } : r))) }), () => true);
+    assert.equal(undo.status, 'failed');
+    assert.match(undo.error, FULL);
+    assert.equal(a.shows().y, 'Y');
+    // A typed cue puts its proof after the list, into a transaction that may have ended at the list.
+    a.guarded('y', to(much('B')), { cueCommit: { showId: 'y', cueId: 'c', id: { stream: 's', revision: 1 }, submitted: {}, text: () => ({}) } });
+    assert.match(await a.store.commitDurableWrites(), FULL);
+    await settled(a);
+    const typed = await a.store.conditionalDurableWrite(SHOWS, () => ({ value: a.store.writeHeld(SHOWS, a.list().map((r) => (r.id === 'y' ? { ...r, name: much('B') } : r))), receipt: {} }), () => true, { showId: 'y', stream: 's' });
+    assert.equal(typed.status, 'failed');
+    assert.match(typed.error, FULL);
+    assert.equal(a.shows().y, 'Y');
+
+    assert.equal(await a.store.moveLibrary('records'), 'done');
+    const b = await tab();
+    b.deafen();
+    assert.equal(await a.store.moveLibrary('text'), 'done');
+    grow(b, 'y', much('B'));
+    assert.match(await b.store.commitDurableWrites(), FULL);
+    assert.equal((await stored()).y, 'Y');
+  });
+}
+
+test('by record the same list has room, and it is not made one text again', async () => {
+  const a = await tab();
+  assert.equal(await a.store.moveLibrary('records'), 'done');
+  grow(a, 'x', `–${much('A')}`);
+  grow(a, 'y', much('B'));
+  assert.equal(await a.store.commitDurableWrites(), null);
+  assert.equal(await a.store.moveLibrary('text'), 'failed');
+  assert.deepEqual(Object.values(await stored()).map((name) => name.length), [35e4 + 1, 35e4]);
+});
+
+test('a small text refused under the same name, or another document, keeps the plain words', async () => {
+  const a = await tab();
+  faults.refusePut = (key) => { if (key === SHOWS) throw Object.assign(new Error('Internal error.'), { name: 'UnknownError' }); return false; };
+  a.edit('y', to('Y2'));
+  assert.equal(await a.store.commitDurableWrites(), PLAIN);
+  faults.refusePut = null;
+  await settled(a);
+  a.store.durable.setItem('spx-gfx-project', `–${much('A')}${much('B')}`);
+  assert.match(await a.store.commitDurableWrites(), /^The open graphics are too large for this browser to keep\. They are still open here\./);
+  a.store.durable.setItem('spx-gfx-looks', `–${much('A')}${much('B')}`);
+  assert.equal(await a.store.commitDurableWrites(), PLAIN);
 });

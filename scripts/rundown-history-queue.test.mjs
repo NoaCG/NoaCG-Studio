@@ -742,3 +742,130 @@ test('typing goes with a row that somebody else chose, also where the cue looks 
   assert.equal(await hidden.hook.writeDraft('topic', hidden.setValues('topic', { f0: 'Harbour 1' })), true);
   assert.deepEqual([hidden.cue('topic').values.f0, hidden.cancelled.length], ['Harbour 1', 0]);
 });
+
+/** Typing in cue a of a production of one account: `type` gives the text, `save` hands it over as the page does. */
+function typingAlone() {
+  const text = cue => ({ label: cue.label, note: cue.note ?? null, values: { ...cue.values } });
+  let mine, revision = 0;
+  const h = harness({}, (_id, from, to, oneText, rowFields) => {
+    const next = history.carriedCueText(from, mine, to, oneText, rowFields);
+    if (next) mine = next;
+    return !!next;
+  });
+  const type = (name, fresh = false) => {
+    mine = { ...(fresh || !mine ? text(h.cue('a')) : mine) };
+    mine.values = { ...mine.values, name };
+    h.hook.beginGroup('a:name', fresh ? h.cue('a') : null);
+  };
+  const writes = [];
+  /** The checked write of the text as it stood when it was asked for, with what was taken in since. */
+  const write = () => {
+    const fields = mine;
+    return (expected, _options, carry) => {
+      const next = carry ? carry(fields) : fields;
+      writes.push(next?.values.name ?? null);
+      if (!next || history.cueFieldsKey(h.cue('a')) !== expected) return { shows: h.shows(), error: history.RUNDOWN_CHANGED };
+      return h.setValues('a', next.values)();
+    };
+  };
+  const commit = () => ({ stream: 's', revision: ++revision });
+  return { h, type, writes, text: () => mine,
+    save: confirm => h.hook.writeDraft('a', write(), undefined, confirm, commit()),
+    close: confirm => h.hook.retainDraft('a', write(), confirm, commit()),
+    /** What another window stored in cue a, this page's refused write gone. */
+    theirs: values => h.elsewhere(show => { show.cues[0].values = values; return show; }) };
+}
+
+test('one account: a save refused for a change elsewhere is made again over it, and Undo takes back the typing alone (#5476)', async () => {
+  const t = typingAlone(), stalls = [deferred(), deferred()];
+  t.h.holds.push(stalls[0].promise, stalls[1].promise);
+  t.type('typed', true);
+  const saved = t.save();
+  // The editor goes on to another cue, and two changes come, one for each try.
+  t.h.hook.beginGroup('b:name', t.h.cue('b'));
+  for (const [at, score] of ['1', '2'].entries()) {
+    await tick();
+    t.theirs({ name: 'one', score });
+    stalls[at].resolve(history.RUNDOWN_CHANGED);
+  }
+  assert.equal(await saved, true, 'the waiter gets the answer of the last try');
+  assert.deepEqual(t.h.cue('a').values, { name: 'typed', score: '2' });
+  assert.equal(t.writes.length, 3);
+  await t.h.hook.closeGroup();
+  await t.h.hook.settle();
+  assert.equal(await t.h.hook.restore('undo'), true);
+  assert.deepEqual(t.h.cue('a').values, { name: 'one', score: '2' });
+});
+
+test('one account: a store that fails, or the same field changed elsewhere, starts no further try (#5476)', async () => {
+  for (const [error, name, kept] of [['storage is full', 'one', true], [history.RUNDOWN_CHANGED, 'theirs', false]]) {
+    const t = typingAlone(), stall = deferred();
+    t.h.holds.push(stall.promise);
+    t.type('typed', true);
+    const saved = t.save();
+    await tick();
+    t.theirs({ name });
+    stall.resolve(error);
+    assert.equal(await saved, false);
+    assert.equal(t.writes.length, 1, error);
+    assert.equal(t.h.cancelled.length, kept ? 0 : 1);
+    assert.equal(t.h.cue('a').values.name, name);
+  }
+});
+
+test('one account: a save that landed says so, whatever landed on top of it before the answer (#5476)', async () => {
+  for (const [theirs, goesOn] of [[{ name: 'typed', score: '1' }, true], [{ name: 'theirs' }, false]]) {
+    const t = typingAlone(), stall = deferred();
+    t.h.holds.push(stall.promise);
+    t.type('typed', true);
+    const saved = t.save();
+    await tick();
+    t.type('typed on');
+    t.theirs(theirs);
+    stall.resolve();
+    assert.equal(await saved, true);
+    assert.equal(t.h.cancelled.length, goesOn ? 0 : 1);
+    if (!goesOn) continue;
+    assert.equal(await t.save(), true);
+    assert.deepEqual(t.h.cue('a').values, { name: 'typed on', score: '1' });
+  }
+});
+
+test('one account: this page\'s own closing save is no change elsewhere, and a refused one leaves the typing over theirs (#5476)', async () => {
+  const t = typingAlone(), stall = deferred();
+  t.h.holds.push(stall.promise);
+  t.type('typed', true);
+  await t.h.hook.settle();
+  const closed = t.close();
+  t.h.dataChanged();
+  assert.deepEqual([t.h.cancelled.length, t.h.notes.length], [0, 0], 'its own text on the page');
+  t.theirs({ name: 'one', score: '1' });
+  stall.resolve(history.RUNDOWN_CHANGED);
+  assert.equal(await closed, false);
+  await tick();
+  assert.deepEqual(t.text().values, { name: 'typed', score: '1' });
+  assert.equal(t.h.cancelled.length, 0);
+});
+
+test('one account: after two closing saves with a save between them, a change elsewhere is still heard (#5476)', async () => {
+  const t = typingAlone(), [first, second] = [deferred(), deferred()];
+  t.h.holds.push(first.promise, second.promise);
+  t.type('one page', true);
+  await t.h.hook.settle();
+  const closed = [t.close()];
+  t.type('two pages');
+  const saved = t.save();
+  await tick();
+  closed.push(t.close());
+  first.resolve();
+  await tick();
+  second.resolve();
+  await Promise.all([...closed, saved]);
+  await t.h.hook.settle();
+  t.type('two pages and on');
+  const told = t.h.notes.length;
+  t.theirs({ name: t.h.cue('a').values.name, score: '5' });
+  t.h.dataChanged();
+  assert.ok(t.h.notes.length > told, 'heard');
+  assert.deepEqual(t.text().values, { name: 'two pages and on', score: '5' });
+});

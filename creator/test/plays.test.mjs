@@ -8,7 +8,7 @@ import { after, before, test } from 'node:test';
 import vm from 'node:vm';
 import { hear } from '../src/listen.mjs';
 import { fits, mayName, ografPlayer, ografControls, pageControls, pageServer, presses, reads, saidOf, says, spxControls, spxServer, valuesFor } from '../src/plays.mjs';
-import { mayAsk, only } from '../app/frames.mjs';
+import { firstPlay, mayAsk, only } from '../app/frames.mjs';
 import { STUCK, Templates } from '../app/outside.mjs';
 import { aboutTemplate, addressOf, besideItself, LISTENS, serveTemplate } from '../src/serve.mjs';
 
@@ -489,9 +489,13 @@ test('a graphic is named before the first request to it goes out, and nothing el
   const rules = [];
   let ask; let ready; let answer;
   let graphics = ['http://127.0.0.1:1'];
-  only({ setProxy: ({ proxyBypassRules }) => { rules.push(proxyBypassRules); return new Promise((done) => { ready = done; }); }, webRequest: { onHeadersReceived: (_which, hear) => hear({ responseHeaders: { a: ['b'] } }, (said) => { answer = said.responseHeaders; }), onBeforeRequest: (hear) => { ask = hear; } } }, () => graphics);
+  only({ setProxy: ({ proxyBypassRules }) => { rules.push(proxyBypassRules); return new Promise((done) => { ready = done; }); }, webRequest: { onHeadersReceived: (_which, hear) => hear({ responseHeaders: { a: ['b'], 'content-security-policy': ['held'] } }, (said) => { answer = said.responseHeaders; }), onBeforeRequest: (hear) => { ask = hear; } } }, () => graphics);
   assert.deepEqual(rules, ['<-loopback>']);
-  assert.deepEqual(answer, { a: ['b'], 'Origin-Agent-Cluster': ['?1'], 'Connection-Allowlist': ['(response-origin);webrtc=block'] });
+  const { 'Content-Security-Policy': [held, sandbox, ...more], ...others } = answer;
+  assert.deepEqual(others, { a: ['b'], 'Origin-Agent-Cluster': ['?1'], 'Connection-Allowlist': ['(response-origin);webrtc=block'] });
+  assert.deepEqual([held, more], ['held', []], 'the policy of the page stays');
+  assert.match(sandbox, /^sandbox .*allow-scripts/);
+  assert.doesNotMatch(sandbox, /allow-modals/);
   const answers = [];
   const load = (url) => ask({ url, resourceType: 'subFrame', frame: { url: '', parent: { url: 'noacg-creator://app/index.html', parent: null } } }, ({ cancel }) => answers.push(cancel));
   load('noacg-creator://app/style.css');
@@ -658,4 +662,15 @@ test('a page that goes away in the middle leaves no file open', { skip: process.
   }
   for (const end = Date.now() + 5000; held() && Date.now() < end;) await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(held(), 0);
+});
+
+test('a small picture plays its graphic with the typed words, also when the graphic does not take them', () => {
+  const run = (update, values) => {
+    const told = [];
+    vm.runInNewContext(firstPlay(values), { window: {}, setTimeout: (then) => then(), update: (text) => { told.push(text); update(); }, play: () => told.push('play') });
+    return told;
+  };
+  assert.deepEqual(run(() => {}, { name: 'Mira' }), ['{"name":"Mira"}', 'play']);
+  assert.deepEqual(run(() => { throw new Error('no'); }, { name: 'Mira' }), ['{"name":"Mira"}', 'play']);
+  assert.deepEqual(run(() => {}), ['play']);
 });

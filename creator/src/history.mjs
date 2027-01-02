@@ -4,6 +4,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { leadsToAnother } from './brought.mjs';
 
 /** Git has a history of its own, the packages of a program come from its list again, and the systems write
  *  the others by themselves. */
@@ -433,8 +434,9 @@ export class History {
       if (!entry.isDirectory() && [...this.#ours].some((ours) => entry.name.startsWith(ours))) await fs.rm(this.#place(name), { force: true });
       else if (entry.isSymbolicLink()) {
         const at = this.#place(name);
-        const dir = await fs.stat(at).then((target) => target.isDirectory(), () => false);
-        now.files.set(name, { link: await fs.readlink(at), ...(dir && { dir }), mark: mark(await fs.lstat(at, { bigint: true })) });
+        const link = await fs.readlink(at);
+        const dir = !leadsToAnother(link) && await fs.stat(at).then((target) => target.isDirectory(), () => false);
+        now.files.set(name, { link, ...(dir && { dir }), mark: mark(await fs.lstat(at, { bigint: true })) });
       } else if (entry.isDirectory()) {
         now.dirs.add(name);
         await this.#look(name, now);

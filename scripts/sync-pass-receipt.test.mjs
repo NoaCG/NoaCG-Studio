@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as readLog from '../src/backend/readLog.ts';
+import * as listLimit from '../src/model/listLimit.ts';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
@@ -41,11 +42,12 @@ function controller(timers = [], browser = { navigator: {} }, closing = Promise.
     './accountLibrary': { followLibraryChangesInOtherTabs: noop, bindLibraryToAccount: async () => 'ready' },
     '../model/durableStore': { libraryInUse: () => 'owner', canAuthorAccount: () => true,
       commitDurableWrites: async () => null, closingTaken: () => closing, markOwnWritesSynced: noop, setAccountAuthoringEnabled: noop,
-      changeSyncedElsewhere: (event) => event.adopted === true, changeTeamOnly: () => false,
+      changeByPress: (event) => event.press === true, changeSyncedElsewhere: (event) => event.adopted === true, changeTeamOnly: () => false,
       changeWrote: (event) => event.wrote, ownWrites: () => ({ ...writes }) },
     './storage': { LocalStorageProvider: class {} },
     '../model/accountScope': { onReserveCopy: () => false },
     '../model/reserveWords': { LIBRARY_NOT_OPEN: 'The library did not open.' },
+    '../model/listLimit': listLimit,
     '../model/keptWrite': {},
     './supabaseProvider': { SupabaseProvider: class { async purgeTombstones() {} } },
     './sync': { libraryHasArrived: () => true, runSync: () => { const pass = deferred(); passes.push(pass); return pass.promise; } },
@@ -59,6 +61,7 @@ function controller(timers = [], browser = { navigator: {} }, closing = Promise.
   api.startAutoSync();
   return { api, passes, timers, wrote: (key) => ({ [`${tab}/${key}`]: writes[`${tab}/${key}`] }),
     edit: (key = 'graphics') => { writes[`${tab}/${key}`] = (writes[`${tab}/${key}`] ?? 0) + 1; window.dispatchEvent(new Event('spx-data-changed')); },
+    press: () => window.dispatchEvent(Object.assign(new Event('spx-data-changed'), { press: true })),
     // Another tab's latest write reaches this one. Without `writer`, from a build that names none.
     adopt: (writer, key = 'graphics') => window.dispatchEvent(Object.assign(new Event('spx-data-changed'), { adopted: true, wrote: writer?.wrote(key) })),
     loseSession() { user = null; },
@@ -81,6 +84,19 @@ test('a completed read with an unrelated apply failure still answers its caller'
   await tick(); h.passes[0].resolve({ failures: [{ kind: 'graphic', name: 'Other', message: 'not applied' }] });
   assert.equal((await answer).completed, true);
   assert.equal(h.api.getSyncState().phase, 'error');
+});
+
+test('a list that is full is said once, and an edit that is only here is not called safe (#5493)', async () => {
+  const h = controller(), message = listLimit.tooLargeWords('spx-gfx-shows');
+  void h.api.syncNow();
+  await tick();
+  h.passes[0].resolve({ failures: [
+    { op: 'pull', kind: 'show', name: 'A', message }, { op: 'pull', kind: 'show', name: 'B', message },
+    { op: 'conflict-copy', kind: 'show', name: 'C', message }, { op: 'pull', kind: 'graphic', name: 'D', message: 'not applied' },
+  ] });
+  await tick();
+  assert.equal(h.api.getSyncState().detail, "Some productions in your account don't fit in this browser. They are safe in your account. "
+    + "Some changes made here are not in your account yet, because this browser can't hold more productions. 1 record failed to sync — graphic \"D\": not applied");
 });
 
 test('a pass reads the library once what closed pages noted is in it (#5405)', async () => {
@@ -620,4 +636,123 @@ for (const outcome of ['skipped', 'thrown']) test(`a ${outcome} pass keeps liste
   else h.sync.resolve({ completed: false });
   await tick(); assert.equal(settled, false);
   h.arrive(); assert.equal((await answer).status, 'found');
+});
+
+/** A controller on a clock: `after` moves it and fires what falls due, `began` is when each pass started. */
+function onClock() {
+  let at = 1_000_000; const from = at, began = [], timers = [];
+  const plain = timers.push.bind(timers);
+  timers.push = (timer) => { timer.at = at + timer.ms; return plain(timer); };
+  const h = controller(timers, { navigator: {}, Date: class extends Date { static now() { return at; } } });
+  const seen = async () => { await tick(); while (began.length < h.passes.length) began.push((at - from) / 1000); };
+  return Object.assign(h, { began, seen, jump: (ms) => { at += ms; for (const t of timers) t.at += ms; },
+    async after(ms) {
+      for (const end = at + ms; ;) {
+        const next = timers.filter((t) => !t.fired && !t.cleared && t.at <= end).sort((a, b) => a.at - b.at)[0];
+        if (!next) { at = end; return; }
+        at = Math.max(at, next.at); next(); await seen();
+      }
+    },
+    async done() { h.passes.at(-1).resolve(result()); await seen(); },
+    /** `act` every `gap` ms, `times` over; each pass it meets takes `lasts` ms. */
+    async every(act, gap, times, lasts = 0) {
+      let ends = null, known = h.passes.length;
+      for (let i = 0; i < times; i++) {
+        act(i); await seen();
+        for (let left = gap; left > 0; left -= 100) {
+          await h.after(100);
+          if (h.passes.length > known) { known = h.passes.length; ends = at + lasts; }
+          if (ends !== null && at >= ends) { ends = null; await h.done(); }
+        }
+      }
+    } });
+}
+
+test('presses without a pause are saved 10 s after the first and 10 s after each save (#5470)', async () => {
+  const h = onClock();
+  await h.every(h.press, 2000, 16);
+  assert.deepEqual(h.began, [10, 20, 30]);
+  // A press just before that moment moves it once, so the save stays clear of the press's own send.
+  const near = onClock();
+  await near.every(near.press, 1900, 8);      // 9.5 s, then 11.4 s
+  assert.deepEqual(near.began, [10.5]);
+});
+
+test('presses faster than one a second are saved too, and a few quick ones once (#5470)', async () => {
+  const fast = onClock();
+  await fast.every(fast.press, 300, 60);
+  assert.ok(fast.began[0] >= 10 && fast.began[0] <= 11, String(fast.began));
+  const few = onClock();
+  await few.every(few.press, 400, 3); await few.after(5000);
+  assert.deepEqual(few.began, [3.3]);
+});
+
+test('a save never starts in the middle of typing, a press before it or after it (#5470)', async () => {
+  const typed = onClock();
+  typed.press(); await typed.every(() => typed.edit(), 500, 40);
+  assert.deepEqual(typed.began, []);
+  typed.press(); await typed.after(1900);     // the last letter was 0.5 s before the press
+  assert.deepEqual(typed.began, []);
+  await typed.after(200);
+  assert.equal(typed.began.length, 1);
+  // The press had already settled the moment when the typing began.
+  const settled = onClock();
+  await settled.every(settled.press, 1900, 5); settled.press();
+  await settled.every(() => settled.edit(), 500, 6); settled.press(); await settled.after(1500);
+  assert.deepEqual(settled.began, []);
+});
+
+test('a long save is not followed at once by the next one while presses go on (#5470)', async () => {
+  const h = onClock();
+  await h.every(h.press, 1500, 24, 8000);
+  assert.equal(h.began.length, 2);
+  assert.ok(h.began[1] - (h.began[0] + 8) >= 10, String(h.began));
+  const longer = onClock();
+  await longer.every(longer.press, 1500, 24, 13_000);
+  assert.ok(longer.began.length === 2 && longer.began[1] - (longer.began[0] + 13) >= 10, String(longer.began));
+});
+
+test('the next pass after a push refused for a newer version keeps its own wait (#5470)', async () => {
+  const h = onClock();
+  h.press(); await h.after(2500);
+  h.passes[0].resolve({ failures: [], stale: true }); await h.seen();
+  await h.after(2400); assert.equal(h.passes.length, 1);
+  await h.after(100); assert.equal(h.passes.length, 2);
+});
+
+test('a cloud that does not answer is asked by its retries only while presses go on (#5470)', async () => {
+  const h = onClock();
+  h.press(); await h.after(2500);
+  h.passes[0].reject(new Error('The cloud did not answer')); await h.seen();
+  await h.every(h.press, 2000, 7);
+  assert.deepEqual(h.began, [2.5]);
+  await h.every(h.press, 2000, 1);
+  assert.deepEqual(h.began, [2.5, 17.5]);
+});
+
+test('where automatic updates may run, every save waits for a pause (#5470)', async () => {
+  const h = onClock();
+  h.api.savesWaitForPause(true);
+  await h.every(h.press, 2000, 15);
+  assert.deepEqual(h.began, []);
+  await h.after(600); assert.equal(h.began.length, 1);
+});
+
+test('an account that changes leaves the next press its own wait (#5470)', async () => {
+  const h = onClock();
+  await h.every(h.press, 1900, 4); h.press(); h.signOut();
+  await h.after(20_000);
+  const before = h.passes.length;
+  h.press(); await h.after(2400);
+  assert.equal(h.timers.filter((t) => !t.fired && !t.cleared && t.ms === 2500).length, 1);
+  assert.equal(h.passes.length, before);
+});
+
+test('a clock that is set back or forward never makes a save wait longer than a pause (#5470)', async () => {
+  for (const ms of [-3_600_000, 3_600_000]) {
+    const h = onClock();
+    h.press(); await h.after(1000); h.jump(ms); h.press();
+    await h.after(2500);
+    assert.equal(h.passes.length, 1);
+  }
 });

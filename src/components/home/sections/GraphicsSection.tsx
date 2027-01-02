@@ -18,6 +18,7 @@ import { libraryKind } from '../../../model/foreignPackage';
 import { ownGraphic, ownLibrarySource, type LibrarySource } from '../../../community/librarySource';
 import { useAuthState } from '../../auth/useAuthState';
 import SubmitPackSheet from '../../community/SubmitPackSheet';
+import NearlyFull from '../../save/NearlyFull';
 import FolderItem from '../FolderItem';
 import GraphicRow from '../GraphicRow';
 import LibMenu from '../LibMenu';
@@ -457,6 +458,7 @@ export default function GraphicsSection({
           order it, how to look at it. GRID or LIST swaps only the item container — chrome,
           selection, folders and the bulk bar are identical either way, which is what keeps
           this a view preference rather than a second screen. */}
+      <NearlyFull of="spx-gfx-graphics" />
       <div className="lib-viewbar">
         <h2><IconGrid size={18} /> Graphics <span className="muted">({graphics.length})</span></h2>
         <input
