@@ -34,6 +34,8 @@ export interface ListCue {
   aired: Values | null;
   /** The fields that another computer moved on air last, whose save is not here yet: nothing of them waits (#5463). */
   newer?: ReadonlySet<string>;
+  /** The fields that only counts moved on from what the cue holds (#5507). */
+  counted?: ReadonlySet<string>;
 }
 
 /** What this page last chose with one list: what each cue held, what it got, and what was on air then. */
@@ -214,8 +216,9 @@ function staged(r: Read, f: Fill, choice: Choice | undefined, same: SameRow | un
   // The name alone differs, no row has it and the one on air is a row's: put right by hand.
   const pair = JSON.stringify([airs, holds]);
   if (rowsWith(r.table, r.names!, holds).length > 0 || rowsWith(r.table, r.names!, airs).length === 0) return true;
-  if (differ.length === 1) same?.set(cue.id, pair);
-  return differ.length > 1 && same?.get(cue.id) !== pair;
+  const own = differ.filter((key) => !(cue.figures.has(key) && cue.counted?.has(key)));
+  if (own.length === 1) same?.set(cue.id, pair);
+  return own.length > 1 && same?.get(cue.id) !== pair;
 }
 
 /** The two names are two rows of the table, so a figure that differs is the other row's own. */

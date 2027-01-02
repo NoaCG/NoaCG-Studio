@@ -215,6 +215,14 @@ test('a name put right by hand stays the same row through a point, only where no
   assert.equal(staged({ f0: 'West', f1: '90' }, north, new Map()), true);
 });
 
+test('what was only counted on air tells no other row where it is a figure, and does where it is a text (#5507)', () => {
+  const t = table([['North', '40', 'Mia'], ['South', '90', 'Ella'], ['East', '7', 'Mia']].map((cells, i) => row(`r${i}`, ...cells)), ['Name', 'Votes', 'Rival']);
+  const staged = (rival, counted) => stagedFields(t, [up('s', { f0: 'Norht', f1: '40', f2: 'Mia' }, { f0: 'North', f1: '41', f2: rival }, { fields: [NAME, VOTES, { key: 'f2', label: 'Rival' }], counted: new Set(counted) })], undefined, 's', undefined, new Map());
+  assert.deepEqual(staged('Mia', ['f1']), []);
+  assert.deepEqual(staged('Mia', []), ['f0', 'f1', 'f2']);
+  assert.deepEqual(staged('Ella', ['f1', 'f2']), ['f0', 'f1', 'f2']);
+});
+
 test('a candidate put right by hand leaves the counts coming, and waits itself (#5407)', () => {
   const labels = ['Name', 'Name 1', 'Party 1', 'Points 1', 'Name 2', 'Party 2', 'Points 2'];
   const t = table([['North', 'Aino', 'SDP', '31', 'Mia', 'KOK', '38'], ['South', 'Hugo', 'SDP', '31', 'Ella', 'KOK', '11'], ['East', 'Hugo', 'VAS', '5', 'Noa', 'SDP', '1']]

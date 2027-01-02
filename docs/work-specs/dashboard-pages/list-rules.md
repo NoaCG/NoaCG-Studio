@@ -151,6 +151,17 @@ A correction that another computer just put on air is kept by the next press her
 - **After it** the other computer's save still arrives, and its row stays whole in the cue (L6). On air the row sent here stands until the next *Update*.
 - **Limits.** Nothing is asked without a list, in a cue that shows only figures of the row, where the texts of the cue fit several rows or none, for typed OGraf data, and on the published control page. After 15 seconds without the other computer's save, an *Update* sends the cue as it is here, as it always did. Where the only text of a cue that still fits a row is no name, such as a state that one row has, putting that right can look like another row, and is asked about. A plus or minus that got no answer is not in the figure of a row that is sent whole: the figure goes as the cue has it. *Update all* does not come here: it sends only the fields that wait, and asks as L4 says.
 
+## L12. A count made before the row is saved here
+
+Another computer puts the next row on air, and its save arrives some seconds later. A plus pressed here meanwhile counts on the new row, while the cue still holds the one before. The count can't go into that cue (L2), and the save brings the row with its first figures. An *Update* for a corrected name then took the votes back, or sent the old row's figure (#5507).
+
+- **Until the save arrives** the counted field is held as on air, like a correction of another page (#3990), so *Update*, Re-take and Snap leave the count alone. What is held for that graphic then lasts 15 seconds from the newest count, so a row never ends in halves, and five minutes at most. A hold that is over already is not renewed.
+- **When the cue holds the row that was on air at the press,** told by every text that was another one in the cue then, the count is written into it, as a press writes its figure: outside Undo, and saved for everybody. It works the same with a list and without one.
+- **Nothing is written** when the field was typed or edited here, when somebody else changed the figure on air, when another cue is on the layer, when the press is not known to have reached air, or when the cue holds a figure that this row never had on air: somebody put it there since. A press whose answer was lost counts from when it is heard.
+- **A name put right here** while another computer counts is still the same row (L2), so what is counted here after that is in the cue too. Only where nothing but counts moved a figure on from what the cue holds: a figure that came with another row is that row's.
+- A count never goes into a next row that was chosen and not sent, as before.
+- **Limits.** A figure typed on the other computer that is the same as one this row had on air before the count looks like the row's own, and the count replaces it. After a reload the page does not know that the cue is behind. Without a list, a next row that shares every text with the row on air can't be told from it. Names typed on two computers before either is saved still keep one cue whole. A count that only the other cue held goes with it, and the next *Update* then sends the older figure. So does one after a name was put right, sent and put right again while counting, where the other texts fit several rows. Where a name was put right here and not sent, a next row that has exactly the figure on air and the same other texts is taken for this one, until its save arrives: a count on it then goes into the cue.
+
 ## Failure cases
 
 | | Case | Test |
@@ -188,3 +199,7 @@ A correction that another computer just put on air is kept by the next press her
 | 31 | A question about a name, where figures are newer on air too: it names them | Node |
 | 32 | A figure typed for one row, and another computer puts another row on air: *Update*, a Take, after an Out, in a folder, by an agent, a panel or nobody, on both computers, while the press waits | Node, on the real verbs |
 | 33 | Between the two presses another row comes on air, or the other computer's save arrives | Node, on the real verbs |
+| 34 | Votes counted on another computer's new row, then a name corrected: before its save and after it, by plus and by a button, in a list and without one, with the same figure in both rows | Node, two pages on the real verbs and merge |
+| 35 | The same with the save between the press and its answer, a press that did not go, a typed figure, a third row, both computers counting, and no save at all | Node, two pages |
+| 36 | A first count where every figure starts at 0; a row chosen and not sent, also while the count waits to be written; a figure typed back; an answer that was lost; ten minutes of counting over a name that is never saved; a row from the other computer under a name put right here, with the other texts in common | Node, two pages |
+| 37 | Random work on two pages: no *Update* moves a vote that nobody typed, but for the last limits of L12 | Node, two pages |

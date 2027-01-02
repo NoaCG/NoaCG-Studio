@@ -598,6 +598,8 @@ export interface GraphicVerbs {
   rowCame: (cueId: string, fields: readonly string[]) => void;
   /** The fields of the cue on air that another page moved last, so this page's copy is the older one (#5463). */
   newerOnAir: (graphic: string, cueId: string) => ReadonlySet<string>;
+  /** The fields of a cue on air that only counts moved on from what it holds. */
+  countedOnAir: (cueId: string) => ReadonlySet<string>;
   /** Which of two values both sides of a save gave a cue's field is the newer by the presses on air
    *  (model/teamShowMerge.ts `AiredFirst`). */
   airedFirst: AiredFirst;
@@ -2168,8 +2170,20 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const then = stagedOf(p, graphic, cueId);
     return (figures: Record<string, string>): Record<string, string> => {
       const staged = [...then, ...(holding(graphic) === cueId ? stagedOf(p, graphic, cueId) : [])];
+      corrections.landed(graphic, cueId, figures);
+      keepCounts(graphic, cueId);
       return staged.length ? Object.fromEntries(Object.entries(figures).filter(([key]) => !staged.includes(key))) : figures;
     };
+  };
+  /** A count made on a row that the cue did not hold goes in once it does (list-rules.md L12). */
+  const keepCounts = (graphic: string, cueId: string) => {
+    // Asked again as it is written, like `ofItsRow`.
+    const due = () => corrections.due(graphic, cueId, stagedOf(page(), graphic, cueId));
+    if (Object.keys(due()).length === 0) return;
+    lateWrite(graphic, writeAfter(saveAfter(page()), () => {
+      const write = due();
+      if (Object.keys(write).length > 0) page().writeLive(cueId, write);
+    }));
   };
 
   /** What a Take or an Update puts in its update: the cue's values with the live tree and its
@@ -3103,8 +3117,13 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       .then(() => untilWritten(page(), graphic, (tells) => afterPress(graphic, () => run(tells))))
       .then(outcomeOf), false);
   };
+  const cuesBehind = (cues: readonly ShowCue[]) => cues.flatMap((cue) => {
+    const graphic = Object.keys(cue.values ?? {}).some((key) => corrections.missed(cue.id, key)) && page().graphicOf(cue);
+    return graphic ? [{ id: cue.id, graphic }] : [];
+  });
   const cuesRead: GraphicVerbs['cuesRead'] = (cues) => {
     corrections.read(cues);
+    for (const { id, graphic } of cuesBehind(cues)) keepCounts(graphic, id);
     for (const reset of [lastReset, lastReset?.before]) {
       const values = reset && cues.find((cue) => cue.id === reset.cueId)?.values;
       if (values && reset.values?.every(({ key, path, set }) => path || values[key] === set)) reset.written = true;
@@ -3116,6 +3135,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const graphic = cue && p.graphicOf(cue);
     if (graphic) corrections.rowCame(graphic, cueId, fields);
   };
+  const countedOnAir: GraphicVerbs['countedOnAir'] = (cueId) => new Set(Object.keys(page().cueById?.(cueId)?.values ?? {}).filter((key) => corrections.countedOn(cueId, key)));
   const newerOnAir: GraphicVerbs['newerOnAir'] = (graphic, cueId) => new Set(Object.keys(cuesOwn(graphic, cueId, corrections.held(graphic, cueId).kept)));
   const resetNow = (): Reset | null => (lastReset && io.now() - lastReset.at <= RESET_UNDO_MS ? lastReset : null);
 
@@ -3225,5 +3245,5 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     else corrections.typedIn(cueId, values);
   };
 
-  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, onLayer, judgeOut, pressed, takenAfter, outOver, answered, inOrder: sendsOrdered, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, sendOut: (graphic) => (flying.get(graphic) ?? 0) > 0, take, press, update, updateText, updateTexts, rowMeant, rowAsks, cueChosen, cueTyped, followFigures, bump, count, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, heardUp: markers.heardUp, mayBeUp: markers.mayBeUp, takesUnanswered, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, rowCame, newerOnAir, airedFirst, countHeard, cuesEdited, looksEdited };
+  return { send, run, runSent, takeGraphic, pressGraphic, stepOuts, joinGraphic, isUp, onLayer, judgeOut, pressed, takenAfter, outOver, answered, inOrder: sendsOrdered, outOf, allOutPressed, sendsOf: (graphic) => sendsOf.get(graphic) ?? 0, sendOut: (graphic) => (flying.get(graphic) ?? 0) > 0, take, press, update, updateText, updateTexts, rowMeant, rowAsks, cueChosen, cueTyped, followFigures, bump, count, next, step, out, outGraphic, outAll, takeOff, allOut, event, undoReset, resetAt: () => resetNow()?.at ?? null, snap, sendLook, heard, lookStands, markersOut: markers.out, heardUp: markers.heardUp, mayBeUp: markers.mayBeUp, takesUnanswered, under, movedBy: (graphic) => `${movesFrom}${moves.get(graphic) ?? 0}`, cuesRead, rowCame, newerOnAir, countedOnAir, airedFirst, countHeard, cuesEdited, looksEdited };
 }
