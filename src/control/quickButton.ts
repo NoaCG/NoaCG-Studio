@@ -6,11 +6,12 @@
 //
 // Runtime imports carry `.ts`, so scripts/quick-button.test.mjs runs it in Node.
 
-import { pointKey, type ButtonPoint } from '../model/dashboardPages.ts';
+import { pointKey, type ButtonPoint, type DashboardGroup } from '../model/dashboardPages.ts';
 import { actionButtons } from './actionButtons.ts';
 import { cardWords } from './cardWords.ts';
 import type { ControlButton } from './controlModel';
 import type { PressDone } from './panelActions';
+import { takesHold } from './phonePresses.ts';
 import type { QuickMark, QuickPart } from './quickPress.ts';
 import { sourceIdOf } from '../model/productionData.ts';
 import { offAirNote, severalNote, SOURCE_FIGURE, unheldNote } from './liveControls.ts';
@@ -61,6 +62,8 @@ export interface QuickState {
   refused: string | null;
   /** Its option is on air: a press does nothing. */
   on: boolean;
+  /** A reset, or what the graphic calls destructive: what the phone page asks to hold (Q10). */
+  resets?: boolean;
 }
 
 export const CONTROL_GONE = 'Gone';
@@ -73,12 +76,23 @@ export type QuickRun =
   | { is: 'event'; button: ControlButton }
   | { is: 'next' };
 
+/** What a graphic's controls say of it while it is not on air. */
+const airWord = (g: QuickGraphic): string => (g.live ? '' : g.known ? 'Off air' : 'Checking');
+
+/** The word that a group's name line says for its Small buttons (Q10), or '': it holds nothing but controls of one graphic. */
+export function groupWord(group: Pick<DashboardGroup, 'size' | 'buttons'>, graphic: (id: string) => QuickGraphic | undefined): string {
+  const [first] = group.buttons;
+  if (!first || !group.buttons.every((b) => b.kind === 'control' && b.target === first.target)) return '';
+  const g = group.buttons.some((b) => (b.size ?? group.size) === 'S') ? graphic(first.target) : undefined;
+  return g ? airWord(g) : '';
+}
+
 /** `undefined`: the graphic is no longer in the show. */
 export function quickState(g: QuickGraphic | undefined, b: ButtonPoint): QuickState {
   if (!g) return { kind: 'gone', name: '', graphic: '', word: GRAPHIC_GONE, refused: GRAPHIC_GONE, on: false };
   const c = findQuick(g.list, b);
   if (!c) return { kind: 'gone', name: '', graphic: g.name, word: CONTROL_GONE, refused: `${g.name} no longer has this control.`, on: false };
-  const word = g.live ? '' : g.known ? 'Off air' : 'Checking';
+  const word = airWord(g);
   if (c.kind === 'figure') {
     const { key, defaultValue } = c.field;
     const shared = !!g.bound[key];
@@ -109,7 +123,7 @@ export function quickState(g: QuickGraphic | undefined, b: ButtonPoint): QuickSt
           : own
             ? g.legal(own.event) ? null : actionButtons.illegalEventTitle(c.name, g.first(own.event))
             : g.advances ? null : `${g.name} is on its last step.`;
-  return { kind: 'button', name: c.name, graphic: c.of ? `${g.name}, ${c.of}` : g.name, word, refused, on };
+  return { kind: 'button', name: c.name, graphic: c.of ? `${g.name}, ${c.of}` : g.name, word, refused, on, resets: !!own && takesHold(own) };
 }
 
 /** What the button says with the mark of its last press (Q4). A press without an answer keeps the last figure, marked. */

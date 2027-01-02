@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { CONTROL_GONE, GRAPHIC_GONE, ownAction, quickPart, quickState } = await import('../src/control/quickButton.ts');
+const { CONTROL_GONE, GRAPHIC_GONE, groupWord, ownAction, quickPart, quickState } = await import('../src/control/quickButton.ts');
 
 const goal = { event: 'goal', label: 'Goal', section: '', order: 1, adjust: { f1: 1 } };
 const start = { event: 'start', label: 'Start clock', section: '', order: 2 };
@@ -96,4 +96,22 @@ test('what a press is about: the shared place, or the cue on air, or that there 
   assert.deepEqual(of(graphic({ live: null, bound: { f1: 'match.home' } }), SCORE, 1), ['=match.home', 1, true]);
   assert.deepEqual(of(graphic(), point('event:goal'), 0), ['c1', undefined, true]);
   assert.deepEqual(of(graphic(), point('next'), 0), ['c1', undefined, false]);
+});
+
+test('a group\'s name line says that its one graphic is off air, for its Small buttons (Q10)', () => {
+  const group = (size, ...buttons) => ({ size, buttons: buttons.map((b, i) => ({ id: `b${i}`, ...b })) });
+  const word = (g, over = { live: null }) => groupWord(g, () => over && graphic(over));
+  const one = group('S', SCORE, point('next'));
+  assert.deepEqual([word(one), word(one, { known: false, live: null }), word(one, {}), word(one, null)], ['Off air', 'Checking', '', '']);
+  assert.equal(word(group('N', SCORE, point('next'))), '', 'Normal ones say it themselves');
+  assert.equal(word(group('N', SCORE, { ...point('next'), size: 'S' })), 'Off air');
+  assert.equal(word(group('S', { ...SCORE, size: 'L' })), '');
+  assert.equal(word(group('S', SCORE, { ...SCORE, target: 'g2' })), '', 'two graphics');
+  assert.equal(word(group('S', SCORE, { kind: 'cue', target: 'g1' })), '', 'a cue');
+  assert.equal(word(group('S')), '');
+});
+
+test('a reset and a destructive action have an outline of their own (Q10)', () => {
+  const button = (over) => quickState(graphic({ live: null, list: [{ ...LIST[2], button: { ...start, ...over } }] }), point('event:start')).resets;
+  assert.deepEqual([button({}), button({ destructive: true }), button({ event: 'clockReset' })], [false, true, true]);
 });

@@ -16,10 +16,12 @@ export const halfOf = (id: string, half: -1 | 1) => `${id}:${half < 0 ? '-' : '+
  *
  * It reads its own mark, so a press redraws this button and not the board.
  */
-export default function QuickKey({ button, size, state, mark: at, color, marks, chosen, onChoose }: {
+export default function QuickKey({ button, size, state, quiet, mark: at, color, marks, chosen, onChoose }: {
   button: DashboardButton;
   size: 'S' | 'N' | 'L';
   state: QuickState;
+  /** Its group says for it that the graphic is off air (Q10). */
+  quiet: boolean;
   /** Where its marks are, and what a press of it is about now: an older one's mark is not of this. */
   mark: { key: string; about: string | null };
   color: DashboardColor | null;
@@ -35,13 +37,14 @@ export default function QuickKey({ button, size, state, mark: at, color, marks, 
   const refused = !onChoose && !!state.refused;
   const why = mark?.note ?? state.refused ?? undefined;
   const whole = [name || word, graphic].filter(Boolean).join(', ');
-  const className = `pd-key pd-quick pd-key-${size} is-${state.kind}${state.on ? ' is-on' : ''}${chosen ? ' chosen' : ''}${mark?.state === 'said' ? ' said' : ''}${refused ? ' refused' : ''}${word === 'Off air' ? ' is-idle' : ''}`;
+  const className = `pd-key pd-quick pd-key-${size} is-${state.kind}${state.on ? ' is-on' : ''}${chosen ? ' chosen' : ''}${mark?.state === 'said' ? ' said' : ''}${refused ? ' refused' : ''}${size !== 'S' && word === 'Off air' ? ' is-idle' : ''}${state.resets ? ' is-reset' : ''}`;
+  const shown = quiet && word === state.word ? '' : word;
   const style = color && state.kind !== 'gone' ? ({ '--pd-own': BUTTON_COLORS[color] } as CSSProperties) : undefined;
   const middle = (
     <span className="pd-quick-says">
       <span>{name || word}</span>
-      {figure && <b className={cardWords.figureClass(figure.declared, value)}>{value}</b>}
-      {name && word && <i>{word}</i>}
+      {figure && <b className={`${cardWords.figureClass(figure.declared, value)}${value.length > 8 ? ' least' : ''}`}>{value}</b>}
+      {name && shown && <i>{shown}</i>}
     </span>
   );
   if (figure && !onChoose) {
