@@ -85,7 +85,10 @@ async function all() {
   assert.ok(Date.now() - begun < 4000);
   // Its process can be gone at any time.
   for (const pause of [1, 15, 30, 45, 60, 80, 100, 150, 200, 700]) {
-    const crash = setInterval(() => { for (const one of BrowserWindow.getAllWindows()) one.webContents.forcefullyCrashRenderer(); }, pause);
+    const crash = setInterval(() => {
+      // Ended from outside. One that is told to crash itself can hang while it does, and is then slow, not gone.
+      for (const pid of BrowserWindow.getAllWindows().map((one) => one.webContents.getOSProcessId())) if (pid) try { process.kill(pid, 'SIGKILL'); } catch { /* it ended just now */ }
+    }, pause);
     await fails(`crashed after ${pause}.ai`, unfolds, /^(gone|other)$/, { patience: 15_000 });
     clearInterval(crash);
   }
