@@ -739,6 +739,11 @@ When the records do not fit one request, the CLI sends their files over 64 KB to
 first, and the records carry `spx-storage:<user>/s256-<sha-256 of the data URL>` in place of the data:
 the reference the studio's own sync writes. A set that fits goes as it always did.
 
+When that is not enough, the smaller files follow, those that take the most room in the request first and
+only as many as it needs. Graphics of one look each hold the same twenty or so font files, every one under
+64 KB, so eight of them came to 5.1 MB with no picture in them, and sending two font files once is enough.
+What no file can make room for is code, about 0.13 MB a graphic: some 30 graphics fit one request.
+
 1. `{ files: [{ file, type, bytes }] }` answers each file's reference, the parts still to send
    (none for a file the account has) and the storage used.
 2. Each part is a raw body of at most 4 MB, `?file=&type=&bytes=&part=`. The part that completes a file
@@ -759,8 +764,8 @@ checked here. A record may refer only to the caller's own stored files. A team p
 copies in the team's folder.
 
 Parts wait as `part-<file>-<n>`. They go when the file is whole, and a day later when nobody finished
-it, at the account's next upload. No other file is ever removed, here or by the studio: deleting a graphic
-does not make room, so no message says it does.
+it, at the account's next upload. Any other file goes after 30 days in which no record named it (0181). So a
+font that several graphics share stays while one of them is left, and deleting a graphic makes no room at once.
 
 **Rollback.** Revert the code: both routes answer 404, and the CLI saves what fits one request.
 Records with references stay readable, since the studio has always read them.

@@ -1730,6 +1730,53 @@ test('more large files than the door takes in one ask are asked for in batches',
   }
 });
 
+test('a set whose graphics each hold the same small fonts sends the few that make room, once each', async () => {
+  const { fitsOneRequest, sendLargeFiles, whatFills } = await import('../dist/media.js');
+  const font = (n, bytes) => ({ path: `fonts/${n}.woff2`, data: `data:font/woff2;base64,${Buffer.alloc(bytes, `f${n} `).toString('base64')}` });
+  const fonts = [font(0, 48_000), ...Array.from({ length: 19 }, (_, i) => font(i + 1, 20_000 + i))];
+  const docs = Array.from({ length: 8 }, (_, i) => ({ name: `G${i}`, template: { js: 'x'.repeat(100_000), assets: fonts } }));
+  const body = (graphics) => ({ graphics, production: { name: 'Show' } });
+  assert.ok(!fitsOneRequest(docs, body(docs)));
+  const sentParts = [];
+  let held = new Set();
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const answer = (value) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value));
+    const query = new URL(req.url, 'http://x').searchParams;
+    if (query.has('part')) {
+      sentParts.push(query.get('file'));
+      held.add(query.get('file'));
+      return answer({ stored: true });
+    }
+    const { files } = JSON.parse(Buffer.concat(chunks));
+    return answer({ files: files.map(({ file }) => ({ file, data: `spx-storage:u/s256-${file}`, missing: held.has(file) ? [] : [0] })), partBytes: 4_000_000 });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const lines = [];
+    const sent = await sendLargeFiles(origin, 'k', docs, (l) => lines.push(l), body);
+    assert.ok(fitsOneRequest(sent, body(sent)));
+    const named = (d) => d.template.assets.filter((a) => a.data.startsWith('spx-storage:')).map((a) => a.path);
+    assert.equal(named(sent[0])[0], 'fonts/0.woff2', 'the one that takes the most room goes first');
+    assert.ok(sentParts.length < fonts.length && new Set(sentParts).size === sentParts.length, 'each once, and no more than it takes');
+    for (const d of sent) assert.deepEqual(named(d), named(sent[0]));
+    assert.match(lines[0], /a file of 48 kB in one part/);
+    const before = sentParts.length;
+    await sendLargeFiles(origin, 'k', docs, () => undefined, body);
+    assert.equal(sentParts.length, before, 'run again, nothing is sent twice');
+    const few = docs.slice(0, 2);
+    assert.equal(await sendLargeFiles(origin, 'k', few, () => undefined, body), few, 'a set with room keeps its small files');
+    const wordy = docs.map((d, i) => ({ ...d, template: { ...d.template, html: `data:image/png;base64,${'A'.repeat(600_000 + i * 50_000)}` } }));
+    const still = await sendLargeFiles(origin, 'k', wordy, () => undefined, body);
+    assert.ok(!fitsOneRequest(still, body(still)));
+    assert.equal(whatFills(still), 'That is 6.2 MB pictures and fonts written into the code, 0.8 MB code. The largest is "G7" with 1.1 MB.');
+  } finally {
+    server.close();
+  }
+});
+
 test('a rundown file carries shared data to save, sends the field ids it is checked against, and a package refuses it', async (t) => {
   const { savePackages, describeSave } = await import('../dist/commands/save.js');
   const { readRundown, refuseSaveOnly, describeRundown } = await import('../dist/rundown.js');
